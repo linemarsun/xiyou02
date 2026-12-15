@@ -1,0 +1,148 @@
+// 全局常量与调色板（core 纯模块，Node 可直测）
+
+export const VERSION = '0.1.0';
+
+// 内部渲染分辨率（4:3，贴近端游玩家的习惯视野），CSS 整数倍放大
+export const VIEW_W = 512;
+export const VIEW_H = 384;
+
+// 世界 tile
+export const TILE = 16;
+
+// 长安城格网尺寸（76×60 tiles = 1216×960 px）
+export const MAP_W = 76;
+export const MAP_H = 60;
+
+// 移动速度（px/s，端游走路速度感）
+export const WALK_SPEED = 96;
+export const RUN_SPEED = 150;
+
+// 通用调色板 —— 大话西游3 端游色调：写实古风、青砖灰瓦、朱红木构
+export const PAL = {
+  // 线与暗
+  ink: '#141216',
+  outline: '#26222c',
+
+  // 剑侠客
+  hair: '#1c2027',
+  hairHi: '#333a46',
+  bandRed: '#a8342c',
+  bandRedDark: '#7c241f',
+  skin: '#f2c9a0',
+  skinDark: '#d9a97e',
+  eye: '#20242c',
+  robe: '#f4efe4',
+  robeDark: '#ddd3c0',
+  robeShadow: '#c2b8a4',
+  beltBlue: '#2f5d8a',
+  beltBlueHi: '#4f81b5',
+  boot: '#26262e',
+  bootHi: '#3c3c48',
+  blade: '#dfe6ee',
+  bladeDark: '#a8b4c2',
+  hiltGold: '#c9a227',
+  tassel: '#b23a2e',
+  sheath: '#7a4f2a',
+  sheathDark: '#5c3a1e',
+
+  // 猴精
+  furBrown: '#8a5a30',
+  furBrownDark: '#6b4222',
+  furBrownHi: '#a8743f',
+  furFace: '#e0b070',
+  furFaceDark: '#c69a58',
+  furBelly: '#d8ac6c',
+  petEyeWhite: '#f2f0ea',
+  petPupil: '#26242c',
+  tailDark: '#5c3a1e',
+
+  // 建筑城池
+  wallBrick: '#8f8578',
+  wallBrickDark: '#6e6659',
+  wallBrickHi: '#a89e8e',
+  wallBase: '#5a5348',
+  battlement: '#a89e8e',
+  roofTile: '#4a5560',
+  roofTileDark: '#37414b',
+  roofTileHi: '#5c6b78',
+  roofRidge: '#2c343c',
+  woodRed: '#8e3a28',
+  woodRedDark: '#6e2b1e',
+  woodRedHi: '#a84f36',
+  wallPlaster: '#e8e0cf',
+  wallPlasterDark: '#cfc5b0',
+  woodBrown: '#7a5230',
+  woodBrownDark: '#5e3e22',
+  plank: '#8a6a42',
+  windowDark: '#2a2620',
+  signGold: '#d8b34a',
+  signInk: '#3a2c12',
+  clothBlue: '#3e6a96',
+  clothGreen: '#4a7a50',
+
+  // 地面
+  grass: '#5e7a3e',
+  grassDark: '#4e6832',
+  grassHi: '#6e8a4c',
+  stoneRoad: '#a89a86',
+  stoneRoadDark: '#8e806c',
+  stoneRoadHi: '#bcb09c',
+  stoneRoadEdge: '#77694f',
+  dirtPath: '#a08a5e',
+  dirtPathDark: '#8a744e',
+
+  // 树木
+  leaf: '#4a6e34',
+  leafDark: '#3a5a28',
+  leafHi: '#5e8244',
+  trunk: '#6e5232',
+  trunkDark: '#54401f',
+  willow: '#5e8244',
+  willowDark: '#4a6a34',
+
+  // 灯笼 / 摊位
+  lanternRed: '#c23a28',
+  lanternRedHi: '#e05a3a',
+  lanternGold: '#d8b34a',
+  lanternTassel: '#a8342c',
+  poleWood: '#6e5232',
+  poleWoodDark: '#54401f',
+  awningRed: '#a8402c',
+  awningRedHi: '#c65a3c',
+  awningRedDark: '#8a3020',
+  awningStripe: '#e8e0cf',
+
+  // UI
+  uiPanel: '#171310',
+  uiPanelHi: '#2c2318',
+  uiBorder: '#6e5628',
+  uiBorderHi: '#c9a227',
+  uiText: '#e8dcbc',
+  uiTextDim: '#9a8a60',
+  hpRed: '#b03a2e',
+  hpRedDark: '#6e241c',
+  hpRedBg: '#3a1512',
+  mpBlue: '#3a6ea5',
+  mpBlueDark: '#24486e',
+  mpBlueBg: '#12203a',
+  xpGold: '#c9a227',
+  xpGoldDark: '#7a5c1e',
+  xpBg: '#2c2410',
+  mapBg: '#1a2418',
+  mapWall: '#8f8578',
+  mapRoad: '#b0a48e',
+  mapBuilding: '#7a5230',
+  mapHero: '#ffffff',
+  mapPet: '#6ee06e',
+  mapNpc: '#e0c060',
+  mapGate: '#d8b34a',
+
+  // 天空（标题界面）
+  nightSky: '#101828',
+  nightSkyHi: '#1c2a44',
+  moon: '#e8e2c8',
+  moonHi: '#f6f2e0',
+  star: '#c8d4e8',
+  silhouette: '#0c0a10',
+  titleGold: '#d8b34a',
+};

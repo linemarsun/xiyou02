@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>大话西游3 · 像素复刻（同人 Demo）</title>
+  <style>
+    :root {
+      --gold: #c9a227;
+      --gold-dark: #7a5c1e;
+      --ink: #0d0c0a;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%; height: 100%;
+      background: radial-gradient(ellipse at 50% 30%, #1a1712 0%, #0d0c0a 70%);
+      overflow: hidden;
+      font-family: "KaiTi", "STKaiti", "SimSun", serif;
+      user-select: none;
+    }
+    #stage-wrap {
+      position: fixed; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+    }
+    canvas#stage {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      box-shadow: 0 0 40px rgba(0,0,0,.8), 0 0 0 2px #2a2318, 0 0 0 4px #4a3b1e;
+      cursor: default;
+    }
+    /* 角色创建用的 HTML 输入层（canvas 内输入中文不便，IME 用 DOM 输入）；位置由 main.js 按 canvas 缩放同步 */
+    #name-layer {
+      position: fixed;
+      display: none;
+      pointer-events: none;
+    }
+    #name-layer.show { display: block; }
+    #name-box {
+      pointer-events: auto;
+      position: absolute;
+      display: flex; flex-direction: column;
+    }
+    #name-input {
+      width: 100%;
+      height: 30px;
+      background: #14110b;
+      border: 2px solid #7a5c1e;
+      box-sizing: border-box;
+      outline: none;
+      color: #f0e6c8;
+      font-family: "KaiTi", "STKaiti", "SimSun", serif;
+      font-size: 15px;
+      padding: 0 8px;
+      text-align: center;
+      letter-spacing: 2px;
+    }
+    #name-input:focus { border-color: #c9a227; }
+    #name-confirm {
+      margin-top: 8px;
+      height: 32px;
+      background: linear-gradient(#3a2c12, #241a08);
+      border: 2px solid #7a5c1e;
+      color: #c9a227;
+      font-family: "KaiTi", "STKaiti", "SimSun", serif;
+      font-size: 14px;
+      letter-spacing: 6px;
+      cursor: pointer;
+    }
+    #name-confirm:hover { color: #ffe9a0; border-color: #c9a227; background: linear-gradient(#4a3a18, #2c2008); }
+    #name-tip { margin-top: 5px; color: #9a8a60; font-size: 11px; text-align: center; letter-spacing: 1px; }
+  </style>
+</head>
+<body>
+  <div id="stage-wrap"><canvas id="stage"></canvas></div>
+  <div id="name-layer">
+    <div id="name-box">
+      <input id="name-input" maxlength="6" placeholder="侠士名号" autocomplete="off" />
+      <button id="name-confirm">踏 入 长 安</button>
+      <div id="name-tip">1~6 字 · 回车或点击按钮创建</div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
