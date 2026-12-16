@@ -22,33 +22,33 @@ export const BUILDINGS = [
 
   // —— 东市（东北坊）——
   { id: 'grocery',  name: '杂货铺',   sign: '杂货铺',   bx: 72,  by: 7,  bw: 6, bh: 4, roofH: 10 },
-  { id: 'cloth',    name: '锦绣布庄', sign: '锦绣布庄', bx: 80,  by: 7,  bw: 6, bh: 4, roofH: 12 },
+  { id: 'cloth',    name: '锦绣布庄', sign: '锦绣布庄', bx: 80,  by: 7,  bw: 6, bh: 4, roofH: 12, tiers: 2 },
   { id: 'medicine', name: '回春堂',   sign: '回春堂',   bx: 88,  by: 7,  bw: 6, bh: 4, roofH: 12 },
   { id: 'jewelry',  name: '饰品店',   sign: '饰品店',   bx: 96,  by: 7,  bw: 5, bh: 4, roofH: 10 },
   { id: 'toy',      name: '玩具铺',   sign: '玩具铺',   bx: 103, by: 7,  bw: 5, bh: 4, roofH: 10 },
   { id: 'smith',    name: '铁匠铺',   sign: '铁匠铺',   bx: 72,  by: 16, bw: 5, bh: 4, roofH: 10 },
   { id: 'book',     name: '墨香书店', sign: '墨香书店', bx: 79,  by: 16, bw: 5, bh: 4, roofH: 10 },
   { id: 'music',    name: '清音乐器行', sign: '清音乐器行', bx: 86, by: 16, bw: 6, bh: 4, roofH: 12 },
-  { id: 'moon',     name: '月老祠',   sign: '月老祠',   bx: 101, by: 16, bw: 6, bh: 4, roofH: 12 },
+  { id: 'moon',     name: '月老祠',   sign: '月老祠',   bx: 101, by: 16, bw: 6, bh: 4, roofH: 12, tiers: 2 },
   { id: 'pottery',  name: '陶器店',   sign: '陶器店',   bx: 72,  by: 27, bw: 6, bh: 4, roofH: 10 },
   { id: 'flower',   name: '花店',     sign: '花店',     bx: 80,  by: 27, bw: 6, bh: 4, roofH: 10 },
 
   // —— 西市（西北坊）——
   { id: 'inn',      name: '长安客栈', sign: '长安客栈', bx: 4,  by: 7,  bw: 7, bh: 4, roofH: 12, art: 'inn' },
   { id: 'wine',     name: '胡姬酒肆', sign: '胡姬酒肆', bx: 13, by: 7,  bw: 7, bh: 4, roofH: 12, art: 'inn' },
-  { id: 'bank',     name: '长安钱庄', sign: '长安钱庄', bx: 22, by: 7,  bw: 6, bh: 4, roofH: 12 },
+  { id: 'bank',     name: '长安钱庄', sign: '长安钱庄', bx: 22, by: 7,  bw: 6, bh: 4, roofH: 12, tiers: 2 },
   { id: 'pawn',     name: '长安当铺', sign: '长安当铺', bx: 30, by: 7,  bw: 6, bh: 4, roofH: 10 },
   { id: 'furniture', name: '家具店',  sign: '家具店',   bx: 4,  by: 16, bw: 5, bh: 4, roofH: 10 },
   { id: 'spice',    name: '香料店',   sign: '香料店',   bx: 11, by: 16, bw: 6, bh: 4, roofH: 10 },
   { id: 'jewel2',   name: '珠宝店',   sign: '珠宝店',   bx: 19, by: 16, bw: 5, bh: 4, roofH: 12 },
-  { id: 'first',    name: '第一楼',   sign: '第一楼',   bx: 26, by: 16, bw: 6, bh: 4, roofH: 12 },
+  { id: 'first',    name: '第一楼',   sign: '第一楼',   bx: 26, by: 16, bw: 6, bh: 4, roofH: 12, tiers: 2 },
   { id: 'church',   name: '大秦寺',   sign: '大秦寺',   bx: 34, by: 15, bw: 7, bh: 5, roofH: 14, art: 'church' },
   { id: 'house_a',  name: '民居',     sign: '',         bx: 4,  by: 27, bw: 6, bh: 4, roofH: 10 },
   { id: 'house_b',  name: '民居',     sign: '',         bx: 12, by: 27, bw: 6, bh: 4, roofH: 10 },
 
   // —— 西南：坊市与园圃 ——
   { id: 'escort',   name: '长信镖局', sign: '长信镖局', bx: 5,  by: 54, bw: 8, bh: 5, roofH: 12, art: 'yamen' },
-  { id: 'qiqiao',   name: '七巧坊',   sign: '七巧坊',   bx: 18, by: 54, bw: 6, bh: 5, roofH: 12 },
+  { id: 'qiqiao',   name: '七巧坊',   sign: '七巧坊',   bx: 18, by: 54, bw: 6, bh: 5, roofH: 12, tiers: 2 },
   { id: 'mudan',    name: '牡丹坊',   sign: '牡丹坊',   bx: 30, by: 54, bw: 6, bh: 4, roofH: 12 },
   { id: 'shrine',   name: '土地庙',   sign: '土地庙',   bx: 42, by: 55, bw: 5, bh: 4, roofH: 10 },
   { id: 'house_c',  name: '民居',     sign: '',         bx: 5,  by: 65, bw: 6, bh: 4, roofH: 10 },

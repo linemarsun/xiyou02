@@ -1,6 +1,6 @@
 // 世界场景渲染：tile 底图（草/石/广场/市集/御道/渠水/石桥/宫墙）+ 前置门楼牌坊 + 实体 y 排序
 
-import { VIEW_W, VIEW_H, TILE, PAL } from '../core/constants.js';
+import { VIEW_W, VIEW_H, TILE, PAL, WORLD_ZOOM } from '../core/constants.js';
 import {
   T_GRASS, T_STONE, T_WALL, T_CROWN, T_BASE, T_GATE, T_PLAZA,
   T_BRIDGE, T_WATER, T_IMPERIAL, T_REDWALL, T_MARKET,
@@ -226,8 +226,8 @@ export function buildSprites(world) {
   const ART = {
     palace:   { paint: paintPalaceHall, W: 240, H: 168, plaque: PALACE_PLAQUE, color: '#f0d878', shadow: 0.5 },
     pagoda:   { paint: paintPagoda, W: 76, H: 176, shadow: 0.36 },
-    inn:      { paint: () => paintInn(), W: 120, H: 95, plaque: { ...INN_PLAQUE, text: '长安客栈', font: 11 }, shadow: 0.48 },
-    innTea:   { paint: () => paintInn({ tea: true }), W: 120, H: 95, plaque: { ...INN_PLAQUE, font: 10 }, shadow: 0.48 },
+    inn:      { paint: () => paintInn(), W: 136, H: 113, plaque: { ...INN_PLAQUE, text: '长安客栈', font: 11 }, shadow: 0.48 },
+    innTea:   { paint: () => paintInn({ tea: true }), W: 136, H: 113, plaque: { ...INN_PLAQUE, font: 10 }, shadow: 0.48 },
     temple:   { paint: paintTempleHall, W: 148, H: 94, plaque: TEMPLE_PLAQUE, shadow: 0.5 },
     church:   { paint: paintChurch, W: 124, H: 102, plaque: CHURCH_PLAQUE, shadow: 0.46 },
     yamen:    { paint: paintYamen, W: 148, H: 100, plaque: YAMEN_PLAQUE, shadow: 0.5 },
@@ -244,13 +244,18 @@ export function buildSprites(world) {
       continue;
     }
     const wallH = b.bh * TILE - 20;
-    const cfg = { w: b.bw * TILE, h: wallH, roofH: b.roofH, sign: b.sign, id: b.id };
-    const norm = normalize(paintBuilding(cfg), b.bw * TILE / 2, b.bh * TILE);
+    const cfg = { w: b.bw * TILE, h: wallH, roofH: b.roofH, sign: b.sign, id: b.id, tiers: b.tiers };
+    const rs = paintBuilding(cfg);
+    // 建筑底边（含贴地阴影）对齐地块底边：以画师实际最低点作为锚点 y
+    let maxY = 0;
+    for (const r of rs) maxY = Math.max(maxY, r.y + r.h);
+    const ayP = maxY;
+    const norm = normalize(rs, b.bw * TILE / 2, ayP);
     const cv = makeSprite(norm);
     if (b.sign) {
       const sr = buildingSignRect(cfg);
       const sx = sr.x + (norm.ax - b.bw * TILE / 2);
-      const sy = sr.y + (norm.ay - b.bh * TILE);
+      const sy = sr.y + (norm.ay - ayP);
       const c2 = cv.getContext('2d');
       const font = b.sign.length >= 5 ? 8 : 9;
       c2.font = `${font}px "KaiTi", "STKaiti", "SimSun", serif`;
@@ -396,11 +401,16 @@ function pickTile(S, world, tx, ty) {
 /** G: {world, hero, pet, npcs, sprites, cam, moveTo, time} */
 export function drawWorld(ctx, G) {
   const { world, hero, pet, npcs, sprites: S } = G;
-  // 相机取整：所有像素元素都落在整数逻辑像素上，高分屏放大后颗粒均匀不抖动
+  // 相机取整：所有像素元素都落在整数世界像素上，高分屏放大后颗粒均匀不抖动
   const cam = { x: Math.round(G.cam.x), y: Math.round(G.cam.y) };
+  // 镜头缩放：世界层按 WORLD_ZOOM 绘制（HUD 仍在 512×384 逻辑空间，保持小图标不抢戏）
+  const Z = WORLD_ZOOM;
+  const viewW = VIEW_W / Z, viewH = VIEW_H / Z;
+  ctx.save();
+  ctx.scale(Z, Z);
   // 1) 地面 tiles（视口范围）
   const x0 = Math.max(0, Math.floor(cam.x / TILE)), y0 = Math.max(0, Math.floor(cam.y / TILE));
-  const x1 = Math.min(world.w - 1, Math.ceil((cam.x + VIEW_W) / TILE)), y1 = Math.min(world.h - 1, Math.ceil((cam.y + VIEW_H) / TILE));
+  const x1 = Math.min(world.w - 1, Math.ceil((cam.x + viewW) / TILE)), y1 = Math.min(world.h - 1, Math.ceil((cam.y + viewH) / TILE));
   for (let ty = y0; ty <= y1; ty++) {
     for (let tx = x0; tx <= x1; tx++) {
       ctx.drawImage(pickTile(S, world, tx, ty), tx * TILE - cam.x, ty * TILE - cam.y);
@@ -532,7 +542,7 @@ export function drawWorld(ctx, G) {
       draw: () => {
         drawShadow(ctx, n.x - cam.x, n.y - cam.y, 8);
         drawAnchored(ctx, cv, n.x, n.y, cam);
-        drawNameTag(ctx, n.x - cam.x, n.y - cam.y - 53, n.name, '#f0d27a');
+        drawNameTag(ctx, n.x - cam.x, n.y - cam.y - 55, n.name, '#f0d27a');
       },
     });
   }
@@ -546,7 +556,7 @@ export function drawWorld(ctx, G) {
       draw: () => {
         drawShadow(ctx, pet.x - cam.x, pet.y - cam.y, isMonster ? Math.round(cv.width * 0.35) : 7);
         drawAnchored(ctx, cv, pet.x, pet.y, cam);
-        drawNameTag(ctx, pet.x - cam.x, pet.y - cam.y - cv.height - 10, pet.name || '守护', '#9af09a');
+        drawNameTag(ctx, pet.x - cam.x, pet.y - cam.y - cv.height - 8, pet.name || '守护', '#9af09a');
       },
     });
   }
@@ -559,7 +569,7 @@ export function drawWorld(ctx, G) {
       draw: () => {
         drawShadow(ctx, hero.x - cam.x, hero.y - cam.y, 8);
         drawAnchored(ctx, cv, hero.x, hero.y, cam);
-        if (hero.name) drawNameTag(ctx, hero.x - cam.x, hero.y - cam.y - 53, hero.name, '#f4df9a');
+        if (hero.name) drawNameTag(ctx, hero.x - cam.x, hero.y - cam.y - 55, hero.name, '#f4df9a');
       },
     });
   }
@@ -573,7 +583,7 @@ export function drawWorld(ctx, G) {
     if (d.kind !== 'lantern' && d.kind !== 'stonelamp') continue;
     const isLamp = d.kind === 'lantern';
     const lx = d.x * TILE + 8 - cam.x, ly = (d.y + 1) * TILE - (isLamp ? 40 : 24) - cam.y;
-    if (lx < -36 || lx > VIEW_W + 36 || ly < -36 || ly > VIEW_H + 36) continue;
+    if (lx < -36 || lx > viewW + 36 || ly < -36 || ly > viewH + 36) continue;
     const pulse = 0.72 + 0.28 * Math.sin((G.time || 0) * 2.6 + d.x * 1.7);
     const rad = isLamp ? 26 : 18;
     const g = ctx.createRadialGradient(lx, ly, 2, lx, ly, rad);
@@ -584,20 +594,23 @@ export function drawWorld(ctx, G) {
   }
   ctx.restore();
 
-  // 2.6) 全屏暗角（按设备分辨率实时绘制渐变，避免低分辨率贴图放大发糊）
-  drawVignette(ctx);
-
   // 3) 点击移动目标标记
   if (G.moveTo && G.moveTo.t > 0) {
     const mx = G.moveTo.x - cam.x, my = G.moveTo.y - cam.y;
-    const r = 3 + Math.floor((G.moveTo.t * 4) % 3);
+    const r = 2.5 + Math.floor((G.moveTo.t * 4) % 3);
+    ctx.lineWidth = 0.8;
     ctx.strokeStyle = 'rgba(240,220,150,0.9)';
     ctx.beginPath();
-    ctx.arc(mx, my, r + 3, 0, Math.PI * 2);
+    ctx.arc(mx, my, r + 2.5, 0, Math.PI * 2);
     ctx.stroke();
     ctx.fillStyle = 'rgba(240,220,150,0.5)';
     ctx.fillRect(mx - 1, my - 1, 2, 2);
+    ctx.lineWidth = 1;
   }
+  ctx.restore();
+
+  // 2.6) 全屏暗角（按设备分辨率实时绘制渐变，避免低分辨率贴图放大发糊）
+  drawVignette(ctx);
 }
 
 function drawAnchored(ctx, cv, ax, ay, cam) {
@@ -635,19 +648,20 @@ export function drawVignette(ctx) {
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
 }
 
-// 名牌：带底衬 + 描边，字号 10px（高分辨率渲染下清晰可读）
+// 名牌：带底衬 + 描边（世界坐标单位；经 WORLD_ZOOM 放大后约合 10.5 逻辑像素，清晰可读）
 function drawNameTag(ctx, x, y, text, color) {
-  ctx.font = '10px "KaiTi", "STKaiti", "SimSun", serif';
+  ctx.font = '7px "KaiTi", "STKaiti", "SimSun", serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const w = Math.max(34, ctx.measureText(text).width + 10);
+  const w = Math.max(24, ctx.measureText(text).width + 7);
   ctx.fillStyle = 'rgba(12,9,5,0.78)';
-  ctx.fillRect(x - w / 2, y - 8, w, 14);
+  ctx.fillRect(x - w / 2, y - 5.5, w, 11);
   ctx.strokeStyle = 'rgba(201,162,39,0.6)';
+  ctx.lineWidth = 0.6;
+  ctx.strokeRect(x - w / 2 + 0.4, y - 5.1, w - 0.8, 10.2);
   ctx.lineWidth = 1;
-  ctx.strokeRect(x - w / 2 + 0.5, y - 7.5, w - 1, 13);
   ctx.fillStyle = 'rgba(0,0,0,0.85)';
-  ctx.fillText(text, x + 0.8, y + 0.8);
+  ctx.fillText(text, x + 0.6, y + 0.6);
   ctx.fillStyle = color;
   ctx.fillText(text, x, y);
   ctx.textBaseline = 'alphabetic';

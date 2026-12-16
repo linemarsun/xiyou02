@@ -261,7 +261,7 @@ section('长安专属画师（地标 / 新地砖 / 市井装饰）');
   ok(JSON.stringify(paintBridgeTile(5, { railN: true })) !== JSON.stringify(paintBridgeTile(5, { railN: true, railS: true })), '石桥南北栏杆变体不同');
   const landmarks = [
     ['含元殿', paintPalaceHall, 240, 168], ['朱雀门', paintPalaceGate, 136, 118], ['大雁塔', paintPagoda, 76, 176],
-    ['客栈茶楼', () => paintInn({ tea: true }), 120, 95], ['慈恩寺', paintTempleHall, 148, 94],
+    ['客栈茶楼', () => paintInn({ tea: true }), 136, 113], ['慈恩寺', paintTempleHall, 148, 94],
     ['大秦寺', paintChurch, 124, 102], ['长信镖局', paintYamen, 148, 100], ['亭', paintPavilion, 72, 86],
     ['牌坊', paintArchway, 136, 68], ['比武台', paintArenaBig, 120, 92],
   ];
@@ -369,7 +369,7 @@ section('像素基建（tiles/建筑/装饰）');
   ok(b.length > 40, '建筑工厂输出丰富');
   ok(b.some(r => r.c === PAL.signGold), '匾额金字存在');
   const xs = b.map(r => r.x), ys = b.map(r => r.y);
-  ok(Math.min(...xs) >= -8 && Math.max(...ys.map((_, i) => ys[i])) <= 100, '建筑坐标合理');
+  ok(Math.min(...xs) >= -20 && Math.max(...b.map(r => r.y + r.h)) <= 112, '建筑坐标合理（含出檐/翘角外扩约 20px）');
 }
 ok(paintGateTower().some(r => r.w >= 100), '长安门楼墩台横跨御街');
 ok(paintArena().length > 30, '比武台构件齐备');
@@ -395,6 +395,19 @@ ok(seeded(1)() !== seeded(2)(), '种子随机稳定性');
   ok(bC.length > 200 && !bC.some(r => r.c === PAL.signGold), '民居无金匾但构件齐全');
   const sr = buildingSignRect({ w: 96, roofH: 10, sign: '杂货铺' });
   ok(bA.some(r => r.x === sr.x && r.y === sr.y && r.w === sr.w && r.h === sr.h && r.c === PAL.signGold), '匾额几何与 buildingSignRect 一致');
+}
+{
+  // v0.9：大屋顶屋舍（单层 / 两层重檐）
+  const one = paintBuilding({ w: 96, h: 44, roofH: 10, sign: '杂货铺', id: 'grocery' });
+  const two = paintBuilding({ w: 96, h: 44, roofH: 10, sign: '长安钱庄', id: 'bank', tiers: 2 });
+  const span = rs => Math.max(...rs.map(r => r.y + r.h)) - Math.min(...rs.map(r => r.y));
+  ok(span(one) >= 80, '单层屋舍总高 ≥ 80px（大屋顶约占立面一半）');
+  ok(span(two) >= span(one) + 15, '两层重檐楼明显高于单层');
+  const sr2 = buildingSignRect({ w: 96, roofH: 10, sign: '长安钱庄', tiers: 2 });
+  ok(two.some(r => r.x === sr2.x && r.y === sr2.y && r.w === sr2.w && r.h === sr2.h && r.c === PAL.signGold), '两层楼匾额几何一致');
+  const xMin = Math.min(...one.map(r => r.x)), xMax = Math.max(...one.map(r => r.x + r.w));
+  ok(xMin <= -9 && xMax >= 96 + 9, '屋檐出挑超出台基两侧（不再是一堵平墙）');
+  ok(paintBuilding({ w: 80, h: 44, roofH: 10, sign: '铁匠铺', id: 'smith' }).length > 800, '80 宽店铺构件齐全');
 }
 ok(offset([R(1, 1, 1, 1, '#fff')], 2, 3)[0].x === 3, 'offset 平移正确');
 ok(merge([R(1, 1, 1, 1, '#fff')], null, [R(2, 2, 1, 1, '#000')]).length === 2, 'merge 过滤空组');
@@ -457,13 +470,15 @@ section('行为逻辑（移动/碰撞/跟随/动画）');
 /* ============ 6. UI 常量与标题界面 ============ */
 section('UI 常量与标题界面');
 ok(ACTION_BAR.btns.length === 6, '操作栏 6 个功能按钮');
+ok(ACTION_BAR.w <= 260 && ACTION_BAR.h <= 32, '操作栏已收小（≤ 260×32）');
+ok(ACTION_BAR.btns.every(b => paintIcon(b.id).every(r => r.x >= 0 && r.y >= 0 && r.x + r.w <= 8 && r.y + r.h <= 8)), '图标为 8×8 像素网格');
 ok(ACTION_BAR.btns.every(b => b.x >= 0 && b.x + b.w <= VIEW_W && b.y >= 0 && b.y + b.h <= VIEW_H), '操作栏按钮都在视口内');
 ok(['person', 'skill', 'pet', 'bag', 'quest', 'system'].every(id => paintIcon(id).length > 0), '6 个像素图标非空');
 ok(paintTitleBackdrop().length > 80, '标题夜色长安背景构件丰富');
 ok(TITLE_BUTTONS.length === 1 && TITLE_BUTTONS_WITH_SAVE.length === 2, '标题按钮布局完整');
 ok(NAME_BOX.y + NAME_BOX.h + 8 === NAME_BTN.y, '输入框与确认按钮纵向对齐（间距 8px）');
 ok(NAME_BOX.x + NAME_BOX.w <= VIEW_W && NAME_BTN.y + NAME_BTN.h <= VIEW_H, '输入框与按钮在视口内');
-ok(VERSION === '0.8.0', '版本号 v0.8.0');
+ok(VERSION === '0.9.0', '版本号 v0.9.0');
 {
   // 换行工具（用假 ctx 按 10px/字测量）
   const fake = { measureText: t => ({ width: String(t).length * 10 }) };

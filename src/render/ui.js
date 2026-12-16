@@ -7,41 +7,41 @@ import { worldMinimapColors } from '../core/world.js';
 
 const FONT = '"KaiTi", "STKaiti", "FangSong", "SimSun", serif';
 
-// —— 底部操作栏布局（供渲染与命中检测共用）——
+// —— 底部操作栏布局（供渲染与命中检测共用；v0.9 整体收小，给场景让位）——
 export const ACTION_BAR = {
-  x: VIEW_W / 2 - 171, y: VIEW_H - 44, w: 342, h: 40,
+  x: VIEW_W / 2 - 128, y: VIEW_H - 33, w: 256, h: 31,
   btns: [],
 };
 {
   const ids = ['person', 'skill', 'pet', 'bag', 'quest', 'system'];
   const labels = ['人物', '技能', '守护', '包裹', '任务', '系统'];
   ids.forEach((id, i) => {
-    ACTION_BAR.btns.push({ id, label: labels[i], x: ACTION_BAR.x + 17 + i * 52, y: ACTION_BAR.y + 5, w: 48, h: 30 });
+    ACTION_BAR.btns.push({ id, label: labels[i], x: ACTION_BAR.x + 8 + i * 41, y: ACTION_BAR.y + 5, w: 37, h: 23 });
   });
 }
 
-// —— 像素图标（10×10 rects）——
+// —— 像素图标（8×8 rects）——
 export function paintIcon(kind) {
   const o = [];
   const c = '#d8c48a', d = '#8a7442';
   switch (kind) {
     case 'person': // 人形
-      o.push({ x: 3, y: 0, w: 4, h: 4, c }, { x: 2, y: 4, w: 6, h: 5, c }, { x: 3, y: 9, w: 1, h: 1, c }, { x: 6, y: 9, w: 1, h: 1, c });
+      o.push({ x: 2, y: 0, w: 4, h: 4, c }, { x: 1, y: 4, w: 6, h: 3, c }, { x: 2, y: 7, w: 1, h: 1, c }, { x: 5, y: 7, w: 1, h: 1, c });
       break;
     case 'skill': // 闪电
-      o.push({ x: 5, y: 0, w: 3, h: 3, c }, { x: 3, y: 3, w: 3, h: 3, c }, { x: 4, y: 6, w: 3, h: 3, c }, { x: 2, y: 9, w: 2, h: 1, d });
+      o.push({ x: 4, y: 0, w: 3, h: 2, c }, { x: 3, y: 2, w: 3, h: 2, c }, { x: 2, y: 4, w: 3, h: 2, c }, { x: 3, y: 6, w: 2, h: 2, d });
       break;
     case 'pet': // 爪印
-      o.push({ x: 3, y: 4, w: 4, h: 4, c }, { x: 1, y: 1, w: 2, h: 2, c }, { x: 4, y: 0, w: 2, h: 2, c }, { x: 7, y: 1, w: 2, h: 2, c });
+      o.push({ x: 2, y: 3, w: 4, h: 4, c }, { x: 1, y: 1, w: 2, h: 2, c }, { x: 3, y: 0, w: 2, h: 2, c }, { x: 5, y: 1, w: 2, h: 2, c });
       break;
     case 'bag': // 袋
-      o.push({ x: 2, y: 3, w: 6, h: 6, c }, { x: 3, y: 1, w: 4, h: 2, d }, { x: 4, y: 5, w: 2, h: 2, d });
+      o.push({ x: 1, y: 2, w: 6, h: 5, c }, { x: 2, y: 1, w: 4, h: 1, d }, { x: 3, y: 4, w: 2, h: 2, d });
       break;
     case 'quest': // 卷轴
-      o.push({ x: 1, y: 1, w: 8, h: 8, c }, { x: 2, y: 3, w: 6, h: 1, d }, { x: 2, y: 5, w: 6, h: 1, d }, { x: 2, y: 7, w: 4, h: 1, d });
+      o.push({ x: 1, y: 1, w: 6, h: 6, c }, { x: 2, y: 2, w: 4, h: 1, d }, { x: 2, y: 4, w: 4, h: 1, d }, { x: 2, y: 6, w: 3, h: 1, d });
       break;
     case 'system': // 齿轮
-      o.push({ x: 3, y: 2, w: 4, h: 6, c }, { x: 2, y: 3, w: 6, h: 4, c }, { x: 4, y: 4, w: 2, h: 2, d }, { x: 4, y: 0, w: 2, h: 2, c }, { x: 4, y: 8, w: 2, h: 2, c }, { x: 0, y: 4, w: 2, h: 2, c }, { x: 8, y: 4, w: 2, h: 2, c });
+      o.push({ x: 2, y: 2, w: 4, h: 4, c }, { x: 3, y: 0, w: 2, h: 2, c }, { x: 3, y: 6, w: 2, h: 2, c }, { x: 0, y: 3, w: 2, h: 2, c }, { x: 6, y: 3, w: 2, h: 2, c }, { x: 3, y: 3, w: 2, h: 2, d });
       break;
   }
   return o;
@@ -74,7 +74,7 @@ function shadowText(ctx, text, x, y, color) {
   ctx.fillText(text, x, y);
 }
 
-function bar(ctx, x, y, w, h, color, bg, ratio, label) {
+function bar(ctx, x, y, w, h, color, bg, ratio, label, fs = 7) {
   ctx.fillStyle = bg;
   ctx.fillRect(x, y, w, h);
   ctx.fillStyle = color;
@@ -87,7 +87,7 @@ function bar(ctx, x, y, w, h, color, bg, ratio, label) {
   ctx.strokeStyle = 'rgba(201,162,39,0.45)';
   ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
   if (label) {
-    ctx.font = `9px ${FONT}`;
+    ctx.font = `${fs}px ${FONT}`;
     ctx.textAlign = 'left';
     ctx.fillStyle = 'rgba(0,0,0,0.8)';
     ctx.fillText(label, x + 4, y + h - 1.5);
@@ -114,79 +114,83 @@ export function wrapText(ctx, text, maxWidth) {
 export function drawHUD(ctx, G) {
   const { world, hero, pet, sprites: S, chat, hoverBtn, heroName } = G;
 
-  /* 左上：头像 + 气血法力 */
-  panel(ctx, 4, 4, 180, 76);
-  // 头像（取精灵头部+肩部）
+  /* 左上：头像 + 气血法力（紧凑版 142×54） */
+  panel(ctx, 4, 4, 142, 54);
+  // 头像（取精灵头部特写；新版精灵 24×52，头部在 y≈2..26）
   const headCv = S.hero['down0'];
-  ctx.fillStyle = '#000';
-  ctx.fillRect(9, 10, 44, 46);
+  ctx.fillStyle = '#0d0a07';
+  ctx.fillRect(8, 8, 32, 34);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(headCv, 0, 0, 22, 24, 10, 11, 42, 44);
+  ctx.drawImage(headCv, 0, 2, 24, 26, 9, 9, 30, 32.5);
   ctx.strokeStyle = PAL.uiBorderHi;
   ctx.lineWidth = 1;
-  ctx.strokeRect(9.5, 10.5, 43, 45);
+  ctx.strokeRect(8.5, 8.5, 31, 33);
   // 名字 / 等级
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.font = `bold 12px ${FONT}`;
+  ctx.font = `bold 11px ${FONT}`;
   ctx.fillStyle = '#f4df9a';
-  ctx.fillText(heroName || '剑侠客', 58, 24);
-  ctx.font = `9px ${FONT}`;
+  ctx.fillText(heroName || '剑侠客', 45, 21);
+  ctx.font = `8px ${FONT}`;
   ctx.fillStyle = '#b8a882';
-  ctx.fillText('人族 · 大唐官府', 58, 35);
+  ctx.fillText('人族 · 大唐官府', 45, 31);
   // 条
-  bar(ctx, 58, 38, 118, 10, PAL.hpRed, PAL.hpRedBg, 1, '气血 100/100');
-  bar(ctx, 58, 50, 118, 10, PAL.mpBlue, PAL.mpBlueBg, 1, '法力 100/100');
-  bar(ctx, 58, 62, 118, 6, PAL.xpGold, PAL.xpBg, 0.12, '');
+  bar(ctx, 45, 35, 95, 8, PAL.hpRed, PAL.hpRedBg, 1, '气血 100/100', 7);
+  bar(ctx, 45, 44, 95, 8, PAL.mpBlue, PAL.mpBlueBg, 1, '法力 100/100', 7);
+  bar(ctx, 45, 53, 95, 3, PAL.xpGold, PAL.xpBg, 0.12, '', 7);
 
-  /* 右上：罗盘小地图（112×88 原尺寸贴合，面板随城扩为 140×116） */
+  /* 右上：小地图（0.75× 缩放，面板仅 98×88，不再占掉右上角一大块） */
   const mw = world.w, mh = world.h;
-  const panelW = Math.max(136, mw + 28), panelH = mh + 28;
+  const MS = 0.75;
+  const mW = Math.round(mw * MS), mH = Math.round(mh * MS);
+  const panelW = mW + 14, panelH = mH + 22;
   const mx = VIEW_W - panelW - 4, my = 4;
   panel(ctx, mx, my, panelW, panelH);
-  ctx.font = `11px ${FONT}`;
+  ctx.font = `9px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.fillStyle = '#f4df9a';
-  ctx.fillText((world.name || '').split('').join(' '), mx + panelW / 2, my + 16);
+  ctx.fillText((world.name || '').split('').join(' '), mx + panelW / 2, my + 12);
   ctx.strokeStyle = PAL.uiBorder;
-  ctx.beginPath(); ctx.moveTo(mx + 8, my + 21); ctx.lineTo(mx + panelW - 8, my + 21); ctx.stroke();
-  ctx.textAlign = 'left';
-  const mmx = mx + Math.floor((panelW - mw) / 2), mmy = my + 23;
-  ctx.drawImage(G.minimapCv, mmx, mmy);
-  ctx.strokeStyle = 'rgba(201,162,39,0.55)';
   ctx.lineWidth = 1;
-  ctx.strokeRect(mmx - 0.5, mmy - 0.5, mw + 1, mh + 1);
-  const px = n => Math.round(n / TILE);
+  ctx.beginPath(); ctx.moveTo(mx + 6, my + 15.5); ctx.lineTo(mx + panelW - 6, my + 15.5); ctx.stroke();
+  ctx.textAlign = 'left';
+  const mmx = mx + Math.floor((panelW - mW) / 2), mmy = my + 18;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(G.minimapCv, 0, 0, mw, mh, mmx, mmy, mW, mH);
+  ctx.strokeStyle = 'rgba(201,162,39,0.55)';
+  ctx.strokeRect(mmx - 0.5, mmy - 0.5, mW + 1, mH + 1);
+  const mapX = n => mmx + Math.round(n / TILE * MS);
+  const mapY = n => mmy + Math.round(n / TILE * MS);
   // NPC 黄点
   for (const n of world.npcs) {
     ctx.fillStyle = PAL.mapNpc;
-    ctx.fillRect(mmx + px(n.x) - 1, mmy + px(n.y) - 1, 2, 2);
+    ctx.fillRect(mapX(n.x) - 0.5, mapY(n.y) - 0.5, 1.5, 1.5);
   }
   // 守护绿点
   ctx.fillStyle = PAL.mapPet;
-  ctx.fillRect(mmx + px(pet.x) - 1, mmy + px(pet.y) - 1, 2, 2);
+  ctx.fillRect(mapX(pet.x) - 0.5, mapY(pet.y) - 0.5, 1.5, 1.5);
   // 主角白点（呼吸闪烁）
   if (Math.floor(G.time * 2) % 2 === 0) {
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(mmx + px(hero.x) - 2, mmy + px(hero.y) - 2, 3, 3);
+    ctx.fillRect(mapX(hero.x) - 1, mapY(hero.y) - 1, 2, 2);
     ctx.strokeStyle = 'rgba(201,162,39,0.9)';
-    ctx.strokeRect(mmx + px(hero.x) - 2.5, mmy + px(hero.y) - 2.5, 4, 4);
+    ctx.strokeRect(mapX(hero.x) - 1.5, mapY(hero.y) - 1.5, 3, 3);
   }
 
   /* 顶中：场景名 */
-  ctx.font = `bold 15px ${FONT}`;
+  ctx.font = `bold 12px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(0,0,0,0.65)';
   const sceneName = '— ' + (world.name || '').split('').join(' ') + ' —';
-  ctx.fillText(sceneName, VIEW_W / 2 + 1, 21);
+  ctx.fillText(sceneName, VIEW_W / 2 + 1, 17);
   ctx.fillStyle = '#f2e6c8';
-  ctx.fillText(sceneName, VIEW_W / 2, 20);
+  ctx.fillText(sceneName, VIEW_W / 2, 16);
   ctx.textAlign = 'left';
 
-  /* 底部操作栏 */
+  /* 底部操作栏（小图标 + 小字） */
   const AB = ACTION_BAR;
   panel(ctx, AB.x, AB.y, AB.w, AB.h, 0.92);
-  ctx.font = `11px ${FONT}`;
+  ctx.font = `9px ${FONT}`;
   for (const b of AB.btns) {
     const hov = hoverBtn === b.id;
     ctx.fillStyle = hov ? '#4a3a1e' : '#2c2115';
@@ -197,40 +201,47 @@ export function drawHUD(ctx, G) {
     ctx.fillRect(b.x + 1, b.y + b.h - 2, b.w - 2, 1);
     ctx.strokeStyle = hov ? '#ffe9a0' : 'rgba(201,162,39,0.55)';
     ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
-    // 图标（居中）
+    // 图标（8×8 居中）
     for (const r of paintIcon(b.id)) {
       ctx.fillStyle = hov ? '#ffe9a0' : r.c;
-      ctx.fillRect(b.x + Math.floor(b.w / 2) - 5 + r.x, b.y + 3 + r.y, r.w, r.h);
+      ctx.fillRect(b.x + Math.floor((b.w - 8) / 2) + r.x, b.y + 2 + r.y, r.w, r.h);
     }
     ctx.textAlign = 'center';
     ctx.fillStyle = hov ? '#ffe9a0' : PAL.uiText;
-    ctx.fillText(b.label, b.x + b.w / 2, b.y + 25);
+    ctx.fillText(b.label, b.x + b.w / 2, b.y + 20);
     ctx.textAlign = 'left';
   }
 
-  /* 左下：聊天/系统消息（不压底部操作栏；无消息不画板） */
+  /* 左下：聊天/系统消息（紧凑 8px 自动换行，取最近 4 行；无消息不画板） */
   if (chat.length) {
-    const cx = 6, cy = AB.y - 66, cw = 240, ch = 62;
+    const cx = 6, cw = 208;
+    ctx.font = `8px ${FONT}`;
+    const lines = [];
+    for (const m of chat.slice(-8)) {
+      for (const ln of wrapText(ctx, m.text, cw - 12)) lines.push({ text: ln, color: m.color || '#d8ccb0' });
+    }
+    const show = lines.slice(-4);
+    const ch = show.length * 10 + 6;
+    const cy = AB.y - ch - 3;
     ctx.fillStyle = 'rgba(10,8,6,0.58)';
     ctx.fillRect(cx, cy, cw, ch);
     ctx.strokeStyle = 'rgba(110,86,40,0.65)';
     ctx.strokeRect(cx + 0.5, cy + 0.5, cw - 1, ch - 1);
-    ctx.font = `10px ${FONT}`;
-    chat.slice(-4).forEach((m, i) => {
-      ctx.globalAlpha = 0.62 + 0.13 * i;
+    show.forEach((m, i) => {
+      ctx.globalAlpha = 0.62 + 0.12 * i;
       ctx.fillStyle = 'rgba(0,0,0,0.9)';
-      ctx.fillText(m.text, cx + 7, cy + 16 + i * 14 + 1);
-      ctx.fillStyle = m.color || '#d8ccb0';
-      ctx.fillText(m.text, cx + 6, cy + 16 + i * 14);
+      ctx.fillText(m.text, cx + 7, cy + 12 + i * 10 + 1);
+      ctx.fillStyle = m.color;
+      ctx.fillText(m.text, cx + 6, cy + 12 + i * 10);
     });
     ctx.globalAlpha = 1;
   }
 
   /* 右下坐标 */
-  ctx.font = `10px ${FONT}`;
+  ctx.font = `9px ${FONT}`;
   ctx.textAlign = 'right';
-  const tx = Math.floor(hero.x / TILE), ty = Math.floor(hero.y / TILE);
-  shadowText(ctx, `长安 (${tx}, ${ty})`, VIEW_W - 8, VIEW_H - 8, 'rgba(232,220,190,0.9)');
+  const htx = Math.floor(hero.x / TILE), hty = Math.floor(hero.y / TILE);
+  shadowText(ctx, `长安 (${htx}, ${hty})`, VIEW_W - 6, VIEW_H - 6, 'rgba(232,220,190,0.9)');
   ctx.textAlign = 'left';
 }
 

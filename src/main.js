@@ -1,6 +1,6 @@
 // 装配入口：状态机 title → select → game ⇄ battle、输入、存档、聊天、地图切换、对话、面板、主循环
 
-import { VIEW_W, VIEW_H, TILE, VERSION } from './core/constants.js';
+import { VIEW_W, VIEW_H, TILE, VERSION, WORLD_ZOOM } from './core/constants.js';
 import { buildWorld, isBlocked, exitAt, inBattleZone, rollEncounter } from './core/world.js';
 import { makeActor, makeFollower, moveActor, seekVector, updateFollower } from './core/actors.js';
 import {
@@ -127,8 +127,9 @@ function switchMap(mapId, sx, sy, sdir) {
 }
 
 function centerCam(snap = false) {
-  const tcx = clamp(hero.x - VIEW_W / 2, 0, world.w * TILE - VIEW_W);
-  const tcy = clamp(hero.y - VIEW_H / 2, 0, world.h * TILE - VIEW_H);
+  const vw = VIEW_W / WORLD_ZOOM, vh = VIEW_H / WORLD_ZOOM;
+  const tcx = clamp(hero.x - vw / 2, 0, world.w * TILE - vw);
+  const tcy = clamp(hero.y - vh / 2, 0, world.h * TILE - vh);
   if (snap) { G.cam.x = tcx; G.cam.y = tcy; }
   else { G.cam.x += (tcx - G.cam.x) * 1; G.cam.y += (tcy - G.cam.y) * 1; }
 }
@@ -315,18 +316,14 @@ nameInput.addEventListener('keydown', e => {
 function layout() {
   const dpr = Math.max(1, window.devicePixelRatio || 1);
   const raw = Math.min(window.innerWidth / VIEW_W, window.innerHeight / VIEW_H);
-  const steps = Math.floor(raw * dpr);
-  let sc = raw;
-  if (steps >= 2) {
-    const hi = Math.min(6, steps);
-    setBacking(hi);
-    sc = hi / dpr; // 保证 后备缓冲 = CSS 尺寸 × dpr
-  } else {
-    // 窗口极小 / 缩得很小：保持至少 2× 后备缓冲，由 CSS 缩回
-    setBacking(Math.max(2, Math.min(6, Math.ceil(raw * dpr))));
-  }
-  canvas.style.width = (VIEW_W * sc) + 'px';
-  canvas.style.height = (VIEW_H * sc) + 'px';
+  const target = raw * dpr;                      // 每个逻辑像素占用的物理像素
+  // 后备缓冲取最接近的整数倍（2..6），文字/线条按高分绘制；CSS 尺寸铺满窗口
+  const hi = Math.max(2, Math.min(6, Math.round(target)));
+  setBacking(hi);
+  canvas.style.width = (VIEW_W * raw) + 'px';
+  canvas.style.height = (VIEW_H * raw) + 'px';
+  // 后备缓冲大于显示尺寸时交给浏览器平滑缩小（避免最近邻丢线）；其余保持像素锐利
+  canvas.style.imageRendering = (hi > target + 0.05) ? 'auto' : 'pixelated';
   syncNameLayer();
 }
 window.addEventListener('resize', layout);
@@ -484,7 +481,7 @@ canvas.addEventListener('mousedown', e => {
   }
   // 点击 NPC → 走过去交谈
   for (const n of npcs) {
-    const nx = p.x + G.cam.x, ny = p.y + G.cam.y;
+    const nx = p.x / WORLD_ZOOM + G.cam.x, ny = p.y / WORLD_ZOOM + G.cam.y;
     if (Math.abs(nx - n.x) < 18 && ny > n.y - 56 && ny < n.y + 8) {
       const d = Math.hypot(n.x - hero.x, n.y - hero.y);
       if (d < 52) openDialog(n);
@@ -493,7 +490,7 @@ canvas.addEventListener('mousedown', e => {
     }
   }
   // 点击地面 → 行走
-  const wx = p.x + G.cam.x, wy = p.y + G.cam.y;
+  const wx = p.x / WORLD_ZOOM + G.cam.x, wy = p.y / WORLD_ZOOM + G.cam.y;
   if (wx >= 0 && wy >= 0 && wx < world.w * TILE && wy < world.h * TILE) {
     G.moveTo = { x: wx, y: wy, t: 6 };
     G.pendingTalk = null;
@@ -624,8 +621,9 @@ function updateWorldTick(dt) {
     return;
   }
   // 相机平滑跟随
-  const tcx = clamp(hero.x - VIEW_W / 2, 0, world.w * TILE - VIEW_W);
-  const tcy = clamp(hero.y - VIEW_H / 2, 0, world.h * TILE - VIEW_H);
+  const vw = VIEW_W / WORLD_ZOOM, vh = VIEW_H / WORLD_ZOOM;
+  const tcx = clamp(hero.x - vw / 2, 0, world.w * TILE - vw);
+  const tcy = clamp(hero.y - vh / 2, 0, world.h * TILE - vh);
   G.cam.x += (tcx - G.cam.x) * Math.min(1, dt * 6);
   G.cam.y += (tcy - G.cam.y) * Math.min(1, dt * 6);
 }

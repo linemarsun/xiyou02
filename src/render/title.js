@@ -163,7 +163,7 @@ export function drawTitle(ctx, backdropCv, hasSave, hoverId) {
   // 版本
   ctx.font = `10px ${FONT}`;
   ctx.fillStyle = 'rgba(170,152,108,0.92)';
-  ctx.fillText(`v${VERSION}「丹青焕彩」· 含元殿 · 东西市 · 曲江池 · 东郊历练`, 8, VIEW_H - 7);
+  ctx.fillText(`v${VERSION}「飞檐画栋」· 含元殿 · 东西市 · 曲江池 · 东郊历练`, 8, VIEW_H - 7);
   ctx.textAlign = 'right';
   ctx.fillText('WASD 移动 · 鼠标点击行走', VIEW_W - 8, VIEW_H - 7);
   ctx.textAlign = 'left';
