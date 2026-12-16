@@ -99,7 +99,7 @@ export function drawHUD(ctx, G) {
   panel(ctx, mx, my, 136, 104);
   ctx.font = '10px "KaiTi", "SimSun", serif';
   ctx.fillStyle = '#f4df9a';
-  ctx.fillText('长 安 城', mx + 52, my + 14);
+  ctx.fillText((world.name || '').split('').join(' '), mx + 52, my + 14);
   ctx.strokeStyle = PAL.uiBorder;
   ctx.beginPath(); ctx.moveTo(mx + 6, my + 18); ctx.lineTo(mx + 130, my + 18); ctx.stroke();
   // 地图（76×60 → 1:1 像素，居中偏移）
@@ -126,9 +126,10 @@ export function drawHUD(ctx, G) {
   ctx.font = '13px "KaiTi", "SimSun", serif';
   ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(0,0,0,0.5)';
-  ctx.fillText('— 长 安 城 —', VIEW_W / 2 + 1, 17);
+  const sceneName = '— ' + (world.name || '').split('').join(' ') + ' —';
+  ctx.fillText(sceneName, VIEW_W / 2 + 1, 17);
   ctx.fillStyle = '#e8dcbc';
-  ctx.fillText('— 长 安 城 —', VIEW_W / 2, 16);
+  ctx.fillText(sceneName, VIEW_W / 2, 16);
   ctx.textAlign = 'left';
 
   /* 底部操作栏 */
@@ -180,4 +181,96 @@ export function buildMinimap(world) {
     ctx.fillRect(i % world.w, Math.floor(i / world.w), 1, 1);
   }
   return cv;
+}
+
+/* ================= v0.2.0 追加：NPC 对话框 / 人物面板 / 背包面板 ================= */
+
+// 对话框布局（供渲染与命中检测共用）
+export const DIALOG_BOX = { x: 40, y: VIEW_H - 118, w: VIEW_W - 80, h: 76 };
+
+export function drawDialog(ctx, npcName, line, idx, total) {
+  const { x, y, w, h } = DIALOG_BOX;
+  panel(ctx, x, y, w, h, 0.9);
+  // 名字
+  ctx.font = '11px "KaiTi", "SimSun", serif';
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText(npcName, x + 10, y + 16);
+  // 台词（简单换行：每 30 字）
+  ctx.font = '10px "KaiTi", "SimSun", serif';
+  ctx.fillStyle = '#e8dcc0';
+  const text = line || '';
+  for (let i = 0; i * 30 < text.length; i++) {
+    ctx.fillText(text.slice(i * 30, i * 30 + 30), x + 12, y + 34 + i * 14);
+  }
+  // 进度与提示
+  ctx.fillStyle = '#8a7442';
+  ctx.fillText(`${idx + 1}/${total}`, x + w - 46, y + 16);
+  if ((idx + 1) < total) ctx.fillText('点击继续 ▼', x + w - 76, y + h - 8);
+  else ctx.fillText('点击关闭 ✕', x + w - 76, y + h - 8);
+}
+
+// —— 人物面板 ——
+export const PERSON_PANEL = { x: VIEW_W / 2 - 110, y: 40, w: 220, h: 190 };
+
+export function drawPersonPanel(ctx, hero) {
+  const { x, y, w, h } = PERSON_PANEL;
+  panel(ctx, x, y, w, h, 0.92);
+  ctx.font = '12px "KaiTi", "SimSun", serif';
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText('人物 · ' + hero.name, x + 12, y + 20);
+  ctx.font = '10px "KaiTi", "SimSun", serif';
+  ctx.fillStyle = '#d8ccb0';
+  const rows = [
+    ['门派', '大唐官府'],
+    ['等级', 'Lv.' + hero.lv],
+    ['气血', `${hero.hp} / ${hero.maxHp}`],
+    ['法力', `${hero.mp} / ${hero.maxMp}`],
+    ['攻击', String(hero.atk)],
+    ['防御', String(hero.def)],
+    ['敏捷', String(hero.spd)],
+    ['经验', `${hero.xp} / ${xpNeededStr(hero.lv)}`],
+    ['银两', String(hero.gold) + ' 文'],
+  ];
+  rows.forEach(([k, v], i) => {
+    ctx.fillStyle = '#8a7442';
+    ctx.fillText(k, x + 18, y + 40 + i * 16);
+    ctx.fillStyle = '#e8dcc0';
+    ctx.fillText(v, x + 90, y + 40 + i * 16);
+  });
+  ctx.fillStyle = '#8a7442';
+  ctx.fillText('点击空白处关闭', x + w / 2 - 42, y + h - 8);
+}
+function xpNeededStr(lv) { return String(lv * 80); }
+
+// —— 背包面板 ——
+export const BAG_PANEL = { x: VIEW_W / 2 - 110, y: 40, w: 220, h: 160 };
+// 物品行命中区（供 main 使用）：第 i 行
+export function bagItemRect(i) {
+  return { x: BAG_PANEL.x + 8, y: BAG_PANEL.y + 32 + i * 26, w: BAG_PANEL.w - 16, h: 22 };
+}
+
+export function drawBagPanel(ctx, hero) {
+  const { x, y, w, h } = BAG_PANEL;
+  panel(ctx, x, y, w, h, 0.92);
+  ctx.font = '12px "KaiTi", "SimSun", serif';
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText('包裹 · 银两 ' + hero.gold + ' 文', x + 12, y + 20);
+  ctx.font = '10px "KaiTi", "SimSun", serif';
+  const items = Object.entries(hero.items || {}).filter(([, n]) => n > 0);
+  if (!items.length) {
+    ctx.fillStyle = '#8a7442';
+    ctx.fillText('空空如也……', x + 18, y + 46);
+  }
+  items.forEach(([name, count], i) => {
+    const iy = y + 36 + i * 26;
+    // 行底（可点击）
+    ctx.fillStyle = 'rgba(201,162,39,0.12)';
+    ctx.fillRect(x + 8, iy - 4, w - 16, 22);
+    ctx.strokeStyle = 'rgba(201,162,39,0.4)';
+    ctx.strokeRect(x + 8.5, iy - 3.5, w - 17, 21);
+    ctx.fillStyle = '#e8dcc0';
+    ctx.fillText(name + ' ×' + count, x + 16, iy + 9);
+    ctx.fillStyle = '#8a7442';
+    ctx.fillText('点击使用', x + w - 62, iy + 9);
+  });
 }

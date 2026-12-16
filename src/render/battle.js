@@ -1,0 +1,235 @@
+// 回合制战斗场景渲染 —— 大话式横版对峙：我方左、敌方右，底部命令菜单
+// 与 core/battle.js 的状态机配合：命令菜单/目标选择命中区导出给 main.js。
+
+import { VIEW_W, VIEW_H, PAL } from '../core/constants.js';
+import { SKILL, ITEMS } from '../core/battle.js';
+
+// 单位站位（战斗画面坐标，绘制锚点 = 底部中心）
+export function unitPos(B, unit) {
+  const idx = B.units.indexOf(unit);
+  if (unit.side === 'ally') {
+    return idx === 0 ? { x: 150, y: 268 } : { x: 82, y: 302 };
+  }
+  const enemyIdx = B.units.filter(u => u.side === 'enemy').indexOf(unit);
+  const spots = [{ x: 372, y: 210 }, { x: 436, y: 258 }, { x: 340, y: 158 }];
+  return spots[enemyIdx] || spots[0];
+}
+
+// 精灵缩放（整数倍保持像素感）
+const SCALE = 2;
+
+// 单位绘制尺寸（按精灵）
+function unitDrawSize(unit, S) {
+  let cv;
+  if (unit.side === 'ally') cv = unit.sprite === 'hero' ? S.hero['down0'] : S.pet['down0'];
+  else cv = S.monsters[unit.sprite];
+  return { cv, w: cv.width * SCALE, h: cv.height * SCALE };
+}
+
+// —— 底部命令菜单 ——
+export const BATTLE_MENU = { x: VIEW_W / 2 - 200, y: VIEW_H - 66, w: 400, h: 60, btns: [] };
+{
+  const defs = [
+    { id: 'attack', label: '攻击' },
+    { id: 'skill', label: '技能' },
+    { id: 'item', label: '道具' },
+    { id: 'guard', label: '防御' },
+    { id: 'flee', label: '逃跑' },
+  ];
+  defs.forEach((d, i) => {
+    BATTLE_MENU.btns.push({ ...d, x: BATTLE_MENU.x + 10 + i * 77, y: BATTLE_MENU.y + 26, w: 70, h: 26 });
+  });
+}
+
+// 命中：敌人单位（用于目标选择）
+export function hitEnemy(B, mx, my, S) {
+  for (const u of B.units) {
+    if (u.side !== 'enemy' || !u.alive) continue;
+    const p = unitPos(B, u);
+    const { w, h } = unitDrawSize(u, S);
+    if (mx >= p.x - w / 2 - 4 && mx <= p.x + w / 2 + 4 && my >= p.y - h - 8 && my <= p.y + 6) return u;
+  }
+  return null;
+}
+
+/** 主战斗绘制。G: {battle, sprites, mouse, time} */
+export function drawBattle(ctx, G) {
+  const { battle: B, sprites: S, mouse, time } = G;
+  const groundY = 320;
+
+  // 1) 天空渐变（分段色带模拟）
+  const skyBands = [['#2a3448', 0, 34], ['#3a4a62', 34, 78], ['#5a6a80', 78, 120], ['#8a9aa8', 120, 160]];
+  for (const [c, y0, y1] of skyBands) { ctx.fillStyle = c; ctx.fillRect(0, y0, VIEW_W, y1 - y0); }
+  // 云
+  ctx.fillStyle = 'rgba(240,238,230,0.55)';
+  for (const [cx, cy, cw] of [[60, 40, 60], [200, 70, 80], [400, 34, 50], [310, 100, 44]]) {
+    ctx.fillRect(cx, cy, cw, 8);
+    ctx.fillRect(cx + 8, cy - 5, cw - 20, 5);
+  }
+  // 远山（两层）
+  ctx.fillStyle = '#4a5568';
+  for (const [mx, mw, mh] of [[0, 140, 60], [120, 110, 84], [260, 150, 66], [390, 130, 88]]) {
+    ctx.beginPath();
+    ctx.moveTo(mx - 10, 160); ctx.lineTo(mx + mw / 2, 160 - mh); ctx.lineTo(mx + mw + 10, 160);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = '#5a6878';
+  for (const [mx, mw, mh] of [[40, 120, 40], [220, 140, 52], [380, 110, 44]]) {
+    ctx.beginPath();
+    ctx.moveTo(mx - 10, 160); ctx.lineTo(mx + mw / 2, 160 - mh); ctx.lineTo(mx + mw + 10, 160);
+    ctx.closePath(); ctx.fill();
+  }
+  // 地面
+  ctx.fillStyle = '#4e6e34';
+  ctx.fillRect(0, 160, VIEW_W, VIEW_H - 160);
+  ctx.fillStyle = '#44622c';
+  ctx.fillRect(0, groundY - 40, VIEW_W, 40);
+  // 地面草簇纹理
+  ctx.fillStyle = 'rgba(120,150,80,0.4)';
+  for (let i = 0; i < 40; i++) {
+    const gx = (i * 53 + (i % 7) * 31) % VIEW_W, gy = 170 + (i * 37) % 150;
+    ctx.fillRect(gx, gy, 3, 2);
+  }
+  // 站位阴影
+  for (const u of B.units) {
+    if (!u.alive) continue;
+    const p = unitPos(B, u);
+    const { w } = unitDrawSize(u, S);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y + 3, w / 2.4, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 2) 单位（y 大者后画）
+  const sorted = [...B.units].sort((a, b) => unitPos(B, a).y - unitPos(B, b).y);
+  for (const u of sorted) {
+    if (!u.alive) continue;
+    const p = unitPos(B, u);
+    const { cv, w, h } = unitDrawSize(u, S);
+    // idle 呼吸浮动（敌人随机相位）
+    const bob = u.side === 'enemy' ? Math.round(Math.sin(time * 3 + p.x) * 2) : Math.round(Math.sin(time * 2.2) * 1);
+    const dx = Math.round(p.x - w / 2), dy = Math.round(p.y - h + bob);
+    ctx.drawImage(cv, dx, dy, w, h);
+    // 受击闪白
+    if (u.flash > 0) {
+      ctx.globalAlpha = Math.min(0.75, u.flash * 2.4);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(dx, dy, w, h);
+      ctx.globalAlpha = 1;
+    }
+    // 目标高亮（targeting 模式下 hover 敌人）
+    if (G.targeting && u.side === 'enemy' && mouse.inside) {
+      const hover = hitEnemy(B, mouse.x, mouse.y, S);
+      if (hover === u) {
+        ctx.strokeStyle = '#f4df9a';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(dx - 2.5, dy - 2.5, w + 5, h + 5);
+        ctx.setLineDash([3, 3]);
+        ctx.strokeRect(dx - 5.5, dy - 5.5, w + 11, h + 11);
+        ctx.setLineDash([]);
+      }
+    }
+    // 名牌 + 血条
+    ctx.font = '9px "KaiTi", "SimSun", serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = u.side === 'enemy' ? '#ff9a8a' : '#f4df9a';
+    ctx.fillText(`${u.name} Lv.${u.lv}`, p.x, p.y - h - 16);
+    // 血条
+    const bw = 44, bx = p.x - bw / 2, by = p.y - h - 12;
+    ctx.fillStyle = '#1a0e0a';
+    ctx.fillRect(bx, by, bw, 5);
+    ctx.fillStyle = u.side === 'enemy' ? '#c04a3a' : '#4aa85a';
+    ctx.fillRect(bx + 1, by + 1, Math.round((bw - 2) * Math.max(0, u.hp / u.maxHp)), 3);
+    ctx.textAlign = 'left';
+  }
+
+  // 3) 飘字（伤害/恢复）
+  for (const f of B.floats) {
+    const u = B.units[f.unit];
+    if (!u) continue;
+    const p = unitPos(B, u);
+    const { h } = unitDrawSize(u, S);
+    const alpha = Math.max(0, 1 - f.t / 1.1);
+    ctx.globalAlpha = alpha;
+    ctx.font = 'bold 13px "KaiTi", "SimSun", serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#000';
+    ctx.fillText(f.text, p.x + 1, p.y - h - 22 - f.t * 26 + 1);
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, p.x, p.y - h - 22 - f.t * 26);
+    ctx.textAlign = 'left';
+    ctx.globalAlpha = 1;
+  }
+
+  // 4) 左上战报
+  panelB(ctx, 6, 6, 250, 52, 0.5);
+  ctx.font = '9px "KaiTi", "SimSun", serif';
+  B.log.slice(-4).forEach((t, i) => {
+    ctx.fillStyle = i === B.log.slice(-4).length - 1 ? '#f4df9a' : '#b0a080';
+    ctx.fillText(t.slice(0, 26), 12, 18 + i * 12);
+  });
+
+  // 5) 回合数（右上）
+  ctx.font = '10px "KaiTi", "SimSun", serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#d8ccb0';
+  ctx.fillText(`第 ${B.round} 回合`, VIEW_W - 60, 16);
+  ctx.textAlign = 'left';
+
+  // 6) 命令菜单 / 结果覆盖层
+  if (B.phase === 'command') {
+    panelB(ctx, BATTLE_MENU.x, BATTLE_MENU.y, BATTLE_MENU.w, BATTLE_MENU.h, 0.86);
+    // 提示行
+    ctx.font = '9px "KaiTi", "SimSun", serif';
+    ctx.fillStyle = G.targeting ? '#f4df9a' : '#8a7442';
+    ctx.fillText(G.targeting ? '请点击要攻击的敌人……' : `${G.heroName} 的回合，请下达指令`, BATTLE_MENU.x + 10, BATTLE_MENU.y + 16);
+    // MP 提示
+    const heroU = B.units[0];
+    ctx.fillStyle = '#8ab8ff';
+    ctx.fillText(`MP ${heroU.mp}/${heroU.maxMp}`, BATTLE_MENU.x + BATTLE_MENU.w - 70, BATTLE_MENU.y + 16);
+    for (const b of BATTLE_MENU.btns) {
+      const hover = mouse.inside && mouse.x >= b.x && mouse.x <= b.x + b.w && mouse.y >= b.y && mouse.y <= b.y + b.h;
+      ctx.fillStyle = hover ? 'rgba(201,162,39,0.35)' : 'rgba(60,44,20,0.8)';
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+      ctx.strokeStyle = PAL.uiBorder;
+      ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+      ctx.font = '11px "KaiTi", "SimSun", serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = hover ? '#ffe9a0' : '#e8dcc0';
+      let label = b.label;
+      if (b.id === 'skill') label = `技能(${SKILL.mp}蓝)`;
+      if (b.id === 'item') label = `金创药×${(G.items && G.items['金创药']) || 0}`;
+      ctx.fillText(label, b.x + b.w / 2, b.y + 17);
+      ctx.textAlign = 'left';
+    }
+  } else if (B.phase === 'win' || B.phase === 'lose' || B.phase === 'fled') {
+    ctx.fillStyle = 'rgba(8,6,4,0.55)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    const msg = B.phase === 'win' ? '战斗胜利！' : B.phase === 'lose' ? '我方溃败……' : '逃跑成功！';
+    ctx.font = 'bold 22px "KaiTi", "SimSun", serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = B.phase === 'win' ? '#f4df9a' : B.phase === 'lose' ? '#c04a3a' : '#8ae08a';
+    ctx.fillText(msg, VIEW_W / 2, 150);
+    if (B.phase === 'win') {
+      ctx.font = '12px "KaiTi", "SimSun", serif';
+      ctx.fillStyle = '#e8dcc0';
+      ctx.fillText(`获得经验 ${B.rewards.xp}，银两 ${B.rewards.gold} 文`, VIEW_W / 2, 180);
+    }
+    ctx.font = '10px "KaiTi", "SimSun", serif';
+    ctx.fillStyle = '#8a7442';
+    ctx.fillText('点击任意处继续', VIEW_W / 2, 214);
+    ctx.textAlign = 'left';
+  }
+}
+
+// 局部面板底（战斗场景内，不与 ui.js panel 重复导出）
+function panelB(ctx, x, y, w, h, alpha = 0.86) {
+  ctx.fillStyle = `rgba(16,12,8,${alpha})`;
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = PAL.uiBorder;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  ctx.strokeStyle = 'rgba(201,162,39,0.35)';
+  ctx.strokeRect(x + 2.5, y + 2.5, w - 5, h - 5);
+}

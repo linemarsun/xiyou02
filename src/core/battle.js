@@ -1,0 +1,249 @@
+// 回合制战斗状态机 —— 大话西游式回合制（敏序行动 / 攻击·技能·道具·防御·逃跑 / 经验金币奖励 / 升级）
+// 纯逻辑，Node 可直测。渲染表现（飘字/闪白）由 battle.floats 与 unit.flash 驱动。
+
+import { seeded } from './pixel.js';
+
+// —— 数值配置 ——
+export const HERO_BASE = { lv: 1, xp: 0, maxHp: 100, maxMp: 50, atk: 14, def: 6, spd: 10 };
+export const PET_BASE = { lv: 1, xp: 0, maxHp: 70, maxMp: 20, atk: 12, def: 4, spd: 12 };
+export const SKILL = { id: 'swordQuad', name: '剑荡四方', mp: 12, mult: 1.6, desc: '剑气纵横，1.6 倍伤害' };
+export const FLEE_RATE = 0.7;
+export const CRIT_RATE = 0.08, CRIT_MULT = 1.5;
+
+// 怪物模板（lv 缩放：每级 hp+18% atk+15%）
+export const MONSTERS = {
+  treant:  { name: '树妖', baseHp: 55, atk: 13, def: 5, spd: 7,  xp: 20, gold: 8 },
+  wildDog: { name: '野狗', baseHp: 40, atk: 15, def: 3, spd: 11, xp: 16, gold: 5 },
+  bandit:  { name: '山贼', baseHp: 85, atk: 18, def: 7, spd: 9,  xp: 40, gold: 22 },
+};
+
+// 物品表
+export const ITEMS = {
+  '金创药': { desc: '疗伤圣药，恢复 120 点气血', heal: 120, price: 15 },
+  '回魔丹': { desc: '凝神静气，恢复 30 点法力', mana: 30, price: 12 },
+};
+
+export function xpNeeded(lv) { return lv * 80; }
+
+export function monsterAt(id, lv) {
+  const t = MONSTERS[id];
+  const k = Math.pow(1.18, lv - 1), ka = Math.pow(1.15, lv - 1);
+  return {
+    id, name: t.name, lv,
+    maxHp: Math.round(t.baseHp * k), atk: Math.round(t.atk * ka), def: t.def, spd: t.spd,
+    xp: Math.round(t.xp * ka), gold: Math.round(t.gold * ka),
+  };
+}
+
+// —— 我方状态工厂（hero/pet 长期状态，战斗内外共用）——
+export function makeHeroState(name) {
+  return { name: name || '剑侠客', ...HERO_BASE, hp: HERO_BASE.maxHp, mp: HERO_BASE.maxMp, gold: 50, items: { '金创药': 3, '回魔丹': 1 } };
+}
+export function makePetState() {
+  return { name: '猴精', ...PET_BASE, hp: PET_BASE.maxHp };
+}
+
+// 升级：xp 累计，need = lv*80；升级全恢复并提升属性
+export function gainXp(state, xp, isPet = false) {
+  state.xp += xp;
+  const ups = [];
+  while (state.xp >= xpNeeded(state.lv)) {
+    state.xp -= xpNeeded(state.lv);
+    state.lv += 1;
+    state.maxHp += isPet ? 15 : 20;
+    state.maxMp += isPet ? 5 : 10;
+    state.atk += isPet ? 2 : 3;
+    state.def += isPet ? 1 : 2;
+    state.spd += 1;
+    state.hp = state.maxHp;
+    state.mp = state.maxMp;
+    ups.push(state.lv);
+  }
+  return ups;
+}
+
+// 使用物品（战斗内外通用）
+export function useItem(state, item, units = null) {
+  const def = ITEMS[item];
+  if (!def || !state.items[item]) return { ok: false, msg: '没有' + item };
+  state.items[item] -= 1;
+  if (def.heal) {
+    const before = state.hp;
+    state.hp = Math.min(state.maxHp, state.hp + def.heal);
+    return { ok: true, msg: `${state.name} 服用${item}，气血 +${state.hp - before}` };
+  }
+  if (def.mana) {
+    const before = state.mp;
+    state.mp = Math.min(state.maxMp, state.mp + def.mana);
+    return { ok: true, msg: `${state.name} 服用${item}，法力 +${state.mp - before}` };
+  }
+  return { ok: true, msg: '' };
+}
+
+// —— 战斗状态 ——
+// hero/pet 传入长期状态（读取属性），战斗结束由 endBattle 回写
+export function startBattle(hero, pet, enemies, seed = 20260101) {
+  const B = {
+    round: 1,
+    phase: 'command', // command | targeting | win | lose | fled
+    units: [],
+    pending: null, // 主角命令 {type, target}
+    rng: seeded(seed),
+    log: [],
+    floats: [],
+    rewards: { xp: 0, gold: 0 },
+    hint: '',
+  };
+  const mkUnit = (u, side, name, lv, st, sprite) => {
+    const unit = { side, name, lv, sprite, ...st, alive: true, flash: 0, guarding: false };
+    unit.maxHp = st.maxHp; unit.maxMp = st.maxMp || 1;
+    B.units.push(unit);
+    return unit;
+  };
+  mkUnit(null, 'ally', hero.name, hero.lv, { hp: hero.hp, maxHp: hero.maxHp, mp: hero.mp, maxMp: hero.maxMp, atk: hero.atk, def: hero.def, spd: hero.spd }, 'hero');
+  if (pet && pet.hp > 0) mkUnit(null, 'ally', pet.name, pet.lv, { hp: pet.hp, maxHp: pet.maxHp, mp: pet.mp, maxMp: pet.maxMp, atk: pet.atk, def: pet.def, spd: pet.spd }, 'pet');
+  for (const e of enemies) {
+    mkUnit(null, 'enemy', e.name, e.lv, { hp: e.maxHp, maxHp: e.maxHp, mp: 10, maxMp: 10, atk: e.atk, def: e.def, spd: e.spd }, e.id);
+    B.rewards.xp += e.xp; B.rewards.gold += e.gold;
+  }
+  pushLog(B, `遭遇 ${enemies.map(e => e.name).join('、')}！`);
+  return B;
+}
+
+function pushLog(B, text) {
+  B.log.push(text);
+  if (B.log.length > 6) B.log.shift();
+}
+
+function rollFloat(B, unit, text, color) {
+  B.floats.push({ unit: B.units.indexOf(unit), text, color, t: 0 });
+}
+
+// 伤害结算
+function dealDamage(B, from, to, mult = 1, tag = '') {
+  if (!to.alive) return;
+  let dmg = Math.max(1, Math.round((from.atk * mult * (0.85 + B.rng() * 0.3) - to.def * 0.6)));
+  let crit = false;
+  if (B.rng() < CRIT_RATE) { dmg = Math.round(dmg * CRIT_MULT); crit = true; }
+  if (to.guarding) dmg = Math.max(1, Math.round(dmg * 0.5));
+  to.hp -= dmg;
+  to.flash = 0.28;
+  rollFloat(B, to, (tag ? tag + ' ' : '') + dmg + (crit ? '！' : ''), crit ? '#ff9a3c' : '#ffdca8');
+  const act = `${from.name}${tag ? '施展' + tag : '攻击'} → ${to.name}，伤害 ${dmg}${crit ? '（会心）' : ''}`;
+  if (to.hp <= 0) { to.hp = 0; to.alive = false; pushLog(B, act + '，击倒！'); }
+}
+
+// 敌方 AI：60% 打血最少的我方，否则随机
+function enemyPickTarget(B, enemy) {
+  const allies = B.units.filter(u => u.side === 'ally' && u.alive);
+  if (!allies.length) return null;
+  if (B.rng() < 0.6) return allies.reduce((a, b) => (a.hp <= b.hp ? a : b));
+  return allies[Math.floor(B.rng() * allies.length)];
+}
+
+// 玩家为主角下命令（target 为敌方 unit 或 null；cmd.type: attack|skill|item|guard|flee）
+export function command(B, cmd) {
+  if (B.phase !== 'command') return;
+  B.pending = cmd;
+  resolveRound(B);
+}
+
+// 整回合结算：敏序行动（我方指令 + 敌方 AI）
+export function resolveRound(B) {
+  const hero = B.units[0], pet = B.units[1] || null;
+  const aliveEnemies = () => B.units.filter(u => u.side === 'enemy' && u.alive);
+  const aliveAllies = () => B.units.filter(u => u.side === 'ally' && u.alive);
+
+  // 组装行动序列 [{unit, act}]
+  const acts = [];
+  if (hero.alive) acts.push({ unit: hero, act: B.pending || { type: 'attack' } });
+  if (pet && pet.alive) acts.push({ unit: pet, act: { type: 'attack' } });
+  for (const e of aliveEnemies()) acts.push({ unit: e, act: { type: 'enemy' } });
+  acts.sort((a, b) => b.unit.spd - a.unit.spd);
+
+  let fled = false;
+  for (const { unit, act } of acts) {
+    if (!unit.alive) continue;
+    if (unit.side === 'enemy') {
+      const tgt = enemyPickTarget(B, unit);
+      if (tgt) dealDamage(B, unit, tgt);
+      continue;
+    }
+    switch (act.type) {
+      case 'attack': {
+        const tgt = act.target && act.target.alive ? act.target : aliveEnemies()[0];
+        if (tgt) dealDamage(B, unit, tgt);
+        break;
+      }
+      case 'skill': {
+        if (unit.mp < SKILL.mp) { pushLog(B, `${unit.name} 法力不足，改为普通攻击`); const tgt = aliveEnemies()[0]; if (tgt) dealDamage(B, unit, tgt); break; }
+        unit.mp -= SKILL.mp;
+        const tgt = act.target && act.target.alive ? act.target : aliveEnemies()[0];
+        if (tgt) dealDamage(B, unit, tgt, SKILL.mult, SKILL.name);
+        break;
+      }
+      case 'item': {
+        // 战斗中使用物品：作用于主角
+        const def = ITEMS[act.item];
+        if (def) {
+          const r = useItem({ ...unit, items: act.inv, hp: unit.hp, maxHp: unit.maxHp, mp: unit.mp, maxMp: unit.maxMp, name: unit.name }, act.item);
+          // 回写（items 是外部引用）
+          if (r.ok && def.heal) { const healed = Math.min(unit.maxHp - unit.hp, def.heal); unit.hp += healed; rollFloat(B, unit, '+' + healed, '#8ae08a'); }
+          if (r.ok && def.mana) { const healed = Math.min(unit.maxMp - unit.mp, def.mana); unit.mp += healed; rollFloat(B, unit, '+' + healed + ' MP', '#8ab8ff'); }
+          pushLog(B, r.msg || `${unit.name} 使用了${act.item}`);
+        }
+        break;
+      }
+      case 'guard': {
+        unit.guarding = true;
+        unit.mp = Math.min(unit.maxMp, unit.mp + 5);
+        pushLog(B, `${unit.name} 摆出防御架势`);
+        break;
+      }
+      case 'flee': {
+        if (B.rng() < FLEE_RATE) {
+          pushLog(B, '逃跑成功！');
+          B.phase = 'fled';
+          fled = true;
+        } else {
+          pushLog(B, '逃跑失败！');
+        }
+        break;
+      }
+      default: break;
+    }
+    if (fled) break;
+    if (!aliveEnemies().length) break;
+  }
+
+  // 清理防御标记
+  for (const u of B.units) u.guarding = false;
+  B.pending = null;
+  if (fled) return;
+
+  // 胜负判定
+  if (!aliveEnemies().length) { B.phase = 'win'; pushLog(B, `战斗胜利！经验 +${B.rewards.xp}，银两 +${B.rewards.gold}`); }
+  else if (!aliveAllies().length) { B.phase = 'lose'; pushLog(B, '我方溃败……'); }
+  else B.round += 1;
+}
+
+// 帧推进：飘字上浮计时与受击闪白衰减（渲染表现）
+export function battleTick(B, dt) {
+  for (const u of B.units) if (u.flash > 0) u.flash = Math.max(0, u.flash - dt);
+  for (const f of B.floats) f.t += dt;
+  B.floats = B.floats.filter(f => f.t < 1.1);
+}
+
+// 战斗结束回写长期状态（胜利时结算经验金币）
+export function endBattle(B, hero, pet) {
+  const heroU = B.units[0], petU = B.units[1] || null;
+  hero.hp = heroU.hp; hero.mp = heroU.mp;
+  if (pet && petU) pet.hp = petU.hp;
+  let ups = [];
+  if (B.phase === 'win') {
+    hero.gold += B.rewards.gold;
+    ups = ups.concat(gainXp(hero, B.rewards.xp, false).map(lv => `${hero.name} 升到 ${lv} 级！`));
+    if (petU && pet) ups = ups.concat(gainXp(pet, Math.round(B.rewards.xp * 0.8), true).map(lv => `${pet.name} 升到 ${lv} 级！`));
+  }
+  return ups;
+}

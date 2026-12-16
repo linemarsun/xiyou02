@@ -1,14 +1,19 @@
-// 装配入口：状态机 title → select → game、输入、存档、聊天、主循环
+// 装配入口：状态机 title → select → game ⇄ battle、输入、存档、聊天、地图切换、对话、面板、主循环
 
 import { VIEW_W, VIEW_H, TILE, VERSION } from './core/constants.js';
-import { buildWorld } from './core/world.js';
+import { buildWorld, exitAt, inBattleZone, rollEncounter } from './core/world.js';
 import { makeActor, makeFollower, moveActor, seekVector, updateFollower } from './core/actors.js';
+import {
+  makeHeroState, makePetState, monsterAt, startBattle, command, battleTick, endBattle,
+  SKILL, ITEMS, useItem,
+} from './core/battle.js';
 import { buildSprites, drawWorld } from './render/game.js';
-import { drawHUD, buildMinimap, ACTION_BAR } from './render/ui.js';
+import { drawHUD, buildMinimap, ACTION_BAR, drawDialog, drawPersonPanel, drawBagPanel, bagItemRect } from './render/ui.js';
+import { drawBattle, BATTLE_MENU, hitEnemy } from './render/battle.js';
 import { drawTitle, drawSelect, paintTitleBackdrop, TITLE_BUTTONS, TITLE_BUTTONS_WITH_SAVE, NAME_BOX } from './render/title.js';
 import { makeSprite, normalize } from './render/sprites.js';
 
-const SAVE_KEY = 'dahua3pixel_save_v1';
+const SAVE_KEY = 'dahua3pixel_save_v2';
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
 ctx.imageSmoothingEnabled = false;
@@ -19,19 +24,6 @@ const nameBox = document.getElementById('name-box');
 const nameInput = document.getElementById('name-input');
 const nameConfirm = document.getElementById('name-confirm');
 
-/* ---------- 存档 ---------- */
-function saveGame(G) {
-  try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({
-      name: G.heroName, x: G.hero.x, y: G.hero.y, dir: G.hero.dir,
-      petX: G.pet.x, petY: G.pet.y, v: VERSION, ts: Date.now(),
-    }));
-  } catch (e) { /* 忽略隐私模式 */ }
-}
-function loadSave() {
-  try { return JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { return null; }
-}
-
 /* ---------- 聊天 ---------- */
 const chat = [];
 function pushMsg(text, color) {
@@ -39,22 +31,23 @@ function pushMsg(text, color) {
   if (chat.length > 40) chat.shift();
 }
 
-/* ---------- 世界与实体 ---------- */
-const world = buildWorld();
-const sprites = buildSprites(world);
-const minimapCv = buildMinimap(world);
+/* ---------- 世界与实体（多地图） ---------- */
+const SPR_CACHE = {};
+const MINIMAP_CACHE = {};
+let world = null;
+let sprites = null;
+let minimapCv = null;
+let npcs = [];
+
 const backdropCv = makeSprite(normalize(paintTitleBackdrop(), 0, 0));
 
-const hero = makeActor(world.spawn.x, world.spawn.y, world.spawn.dir);
-const pet = makeFollower(world.petSpawn.x, world.petSpawn.y);
-const npcs = world.npcs.map((n, i) => ({
-  ...makeActor(n.x, n.y, n.dir),
-  name: n.name,
-  skin: ['guard', 'guard', 'vendor', 'escort'][i] || 'hero',
-}));
+// 长期状态（跨地图/跨战斗）
+const hero = Object.assign(makeActor(0, 0, 'up'), makeHeroState('剑侠客'));
+const pet = Object.assign(makeFollower(0, 0), makePetState());
 
 const G = {
-  world, sprites, minimapCv, hero, pet, npcs, chat,
+  get world() { return world; },
+  sprites, hero, pet, npcs, chat,
   cam: { x: 0, y: 0 },
   keys: new Set(),
   mouse: { x: 0, y: 0, inside: false },
@@ -62,11 +55,83 @@ const G = {
   heroName: '剑侠客',
   time: 0,
   hoverBtn: null,
+  panel: null,          // null | 'person' | 'bag'
+  dialog: null,         // {npc, idx}
+  pendingTalk: null,    // 走近后要对话的 NPC
+  battle: null,         // 战斗状态
+  targeting: null,      // 'attack' | 'skill'
 };
 
-// 主角/守护名牌由 drawWorld 内绘制（game.js 读取 G.hero.name）
-hero.name = '剑侠客';
-pet.name = '猴精';
+// 精灵引用后置（构建地图时填充）
+Object.defineProperty(G, 'sprites', { get() { return sprites; } });
+Object.defineProperty(G, 'battle', { get() { return battle; }, set(v) { battle = v; } });
+let battle = null;
+
+// 主角足迹（守护跟随用；switchMap/调试注入都会用到，需提前声明）
+const trail = [];
+
+/* ---------- 地图切换 ---------- */
+function switchMap(mapId, sx, sy, sdir) {
+  world = buildWorld(mapId);
+  if (!SPR_CACHE[mapId]) { SPR_CACHE[mapId] = buildSprites(world); MINIMAP_CACHE[mapId] = buildMinimap(world); }
+  sprites = SPR_CACHE[mapId];
+  minimapCv = MINIMAP_CACHE[mapId];
+  G.minimapCv = minimapCv;
+  npcs = world.npcs.map(n => ({
+    ...makeActor(n.x, n.y, n.dir),
+    name: n.name, skin: n.skin, dialog: n.dialog,
+  }));
+  G.npcs = npcs;
+  hero.x = sx !== undefined ? sx : world.spawn.x;
+  hero.y = sy !== undefined ? sy : world.spawn.y;
+  hero.dir = sdir || world.spawn.dir || 'down';
+  pet.x = hero.x + 26; pet.y = hero.y + 10;
+  trail.length = 0;
+  G.moveTo = null;
+  G.dialog = null;
+  G.pendingTalk = null;
+  G.panel = null;
+  centerCam(true);
+}
+
+function centerCam(snap = false) {
+  const tcx = clamp(hero.x - VIEW_W / 2, 0, world.w * TILE - VIEW_W);
+  const tcy = clamp(hero.y - VIEW_H / 2, 0, world.h * TILE - VIEW_H);
+  if (snap) { G.cam.x = tcx; G.cam.y = tcy; }
+  else { G.cam.x += (tcx - G.cam.x) * 1; G.cam.y += (tcy - G.cam.y) * 1; }
+}
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+/* ---------- 存档 ---------- */
+function saveGame() {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      name: hero.name, map: world.id, x: hero.x, y: hero.y, dir: hero.dir,
+      petX: pet.x, petY: pet.y,
+      lv: hero.lv, xp: hero.xp, hp: hero.hp, mp: hero.mp,
+      gold: hero.gold, items: hero.items,
+      petLv: pet.lv, petXp: pet.xp, petHp: pet.hp,
+      v: VERSION, ts: Date.now(),
+    }));
+  } catch (e) { /* 忽略隐私模式 */ }
+}
+function loadSave() {
+  try { return JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { return null; }
+}
+function applySave(save) {
+  if (!save) return;
+  hero.name = save.name || '剑侠客';
+  G.heroName = hero.name;
+  hero.lv = save.lv || 1; hero.xp = save.xp || 0;
+  hero.hp = save.hp != null ? save.hp : hero.maxHp;
+  hero.mp = save.mp != null ? save.mp : hero.maxMp;
+  hero.gold = save.gold != null ? save.gold : hero.gold;
+  hero.items = save.items || hero.items;
+  pet.lv = save.petLv || 1; pet.xp = save.petXp || 0;
+  pet.hp = save.petHp != null ? save.petHp : pet.maxHp;
+  switchMap(save.map || 'changan', save.x, save.y, save.dir);
+  if (typeof save.petX === 'number') { pet.x = save.petX; pet.y = save.petY; }
+}
 
 /* ---------- 状态机 ---------- */
 let state = 'title';
@@ -81,20 +146,25 @@ function toSelect() {
 function leaveSelect() { nameLayer.classList.remove('show'); }
 
 function startGame(name, fromSave) {
-  if (name) { G.heroName = name; hero.name = name; }
   if (fromSave && save) {
-    hero.x = save.x; hero.y = save.y; hero.dir = save.dir || 'down';
-    if (typeof save.petX === 'number') { pet.x = save.petX; pet.y = save.petY; }
-    G.heroName = save.name || '剑侠客';
-    hero.name = G.heroName;
+    applySave(save);
+  } else {
+    if (name) { hero.name = name; G.heroName = name; }
+    // 新档重置状态
+    Object.assign(hero, makeHeroState(hero.name));
+    Object.assign(pet, makePetState());
+    switchMap('changan');
+    hero.x = world.spawn.x; hero.y = world.spawn.y; hero.dir = world.spawn.dir;
+    pet.x = world.petSpawn.x; pet.y = world.petSpawn.y;
   }
   leaveSelect();
   state = 'game';
-  centerCam();
-  pushMsg('【系统】欢迎来到长安城，「' + G.heroName + '」！', '#f4df9a');
-  pushMsg('【系统】守护·猴精 已随行，它会一直跟着你。', '#8ae08a');
-  pushMsg('【系统】WASD / 方向键移动，或鼠标点击地面行走。', '#d8ccb0');
-  pushMsg('【系统】本期开放：剑侠客 · 猴精 · 长安城。战斗与门派在后续版本到来。', '#9a8a60');
+  centerCam(true);
+  pushMsg('【系统】欢迎来到「' + (world.name || '长安城') + '」，' + hero.name + '（Lv.' + hero.lv + '）！', '#f4df9a');
+  if (!fromSave) {
+    pushMsg('【系统】守护·猴精 已随行。出东门可去郊外历练，小心遇敌！', '#8ae08a');
+    pushMsg('【系统】WASD/方向键移动，或鼠标点击地面；点击 NPC 可交谈。', '#d8ccb0');
+  }
 }
 
 function confirmCreate() {
@@ -102,27 +172,66 @@ function confirmCreate() {
   if (!name) name = '剑侠客';
   save = null;
   startGame(name, false);
-  saveGame(G);
+  saveGame();
 }
 
-/* ---------- 调试注入（截图/回归用，不落盘不写存档） ---------- */
-const qs = new URLSearchParams(location.search);
-if (qs.get('debug') === '1') {
-  const st = qs.get('state') || 'title';
-  if (st === 'select') {
-    toSelect();
-    nameInput.value = qs.get('name') || '';
-  } else if (st === 'game') {
-    hero.x = parseFloat(qs.get('x') || String(hero.x));
-    hero.y = parseFloat(qs.get('y') || String(hero.y));
-    hero.dir = qs.get('dir') || 'up';
-    pet.x = hero.x + 26; pet.y = hero.y + 10;
-    startGame(qs.get('name') || '剑侠客', false);
-    chat.length = 0;
-    pushMsg('【系统】调试注入模式（不落盘）。', '#9a8a60');
+/* ---------- 战斗流程 ---------- */
+function enterBattle(enemyDefs) {
+  const enemies = enemyDefs.map(d => monsterAt(d.id, d.lv));
+  battle = startBattle(hero, pet, enemies, (Date.now() % 100000) | 0);
+  G.targeting = null;
+  state = 'battle';
+  pushMsg('【战斗】遭遇 ' + enemies.map(e => `${e.name} Lv.${e.lv}`).join('、') + '！', '#ff9a8a');
+}
+
+function finishBattle() {
+  const ups = endBattle(battle, hero, pet);
+  if (battle.phase === 'win') {
+    pushMsg('【战斗】胜利！经验 +' + battle.rewards.xp + '，银两 +' + battle.rewards.gold + ' 文。', '#f4df9a');
+    for (const u of ups) pushMsg('【升级】' + u, '#ffd700');
+  } else if (battle.phase === 'fled') {
+    pushMsg('【战斗】成功脱离战斗。', '#d8ccb0');
+  } else if (battle.phase === 'lose') {
+    // 复活回城：气血减半
+    hero.hp = Math.max(1, Math.floor(hero.maxHp / 2));
+    hero.mp = Math.floor(hero.maxMp / 2);
+    pushMsg('【系统】你在悦来客栈醒来，守门兵把你抬了回来……', '#9a8a60');
+    switchMap('changan');
+    hero.x = 39.5 * TILE; hero.y = 49 * TILE; hero.dir = 'up';
+    centerCam(true);
+  }
+  battle = null;
+  G.targeting = null;
+  saveGame();
+  state = 'game';
+}
+
+// 遇敌检测（在野外遇敌区内移动时掷骰）
+const encRng = Math.random;
+let encTimer = 0;
+function tryEncounter(dt) {
+  const tx = Math.floor(hero.x / TILE), ty = Math.floor(hero.y / TILE);
+  if (!inBattleZone(world, tx, ty)) return;
+  encTimer += dt;
+  if (encTimer < 0.7) return;
+  encTimer = 0;
+  if (encRng() < 0.11) {
+    enterBattle(rollEncounter(world.monsterPool, encRng));
   }
 }
-const FROZEN = qs.get('paused') === '1';
+
+/* ---------- 对话 ---------- */
+function openDialog(npc) {
+  G.dialog = { npc, idx: 0 };
+  G.moveTo = null;
+  G.pendingTalk = null;
+}
+function advanceDialog() {
+  if (!G.dialog) return;
+  G.dialog.idx += 1;
+  if (G.dialog.idx >= G.dialog.npc.dialog.length) G.dialog = null;
+}
+
 
 nameConfirm.addEventListener('click', confirmCreate);
 nameInput.addEventListener('keydown', e => {
@@ -144,7 +253,7 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-// HTML 输入层跟随 canvas 缩放定位（对齐 canvas 内画出的输入框底座）
+// HTML 输入层跟随 canvas 缩放定位
 function syncNameLayer() {
   const r = canvas.getBoundingClientRect();
   const sc = r.width / VIEW_W;
@@ -157,24 +266,34 @@ function syncNameLayer() {
   nameBox.style.width = Math.round(NAME_BOX.w * sc) + 'px';
 }
 
-function centerCam() {
-  G.cam.x = clamp(hero.x - VIEW_W / 2, 0, world.w * TILE - VIEW_W);
-  G.cam.y = clamp(hero.y - VIEW_H / 2, 0, world.h * TILE - VIEW_H);
-}
-function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
-
 /* ---------- 输入 ---------- */
 const MOVE_KEYS = {
   KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right',
   ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
 };
 window.addEventListener('keydown', e => {
+  if (e.code === 'Escape') {
+    if (state === 'battle') { G.targeting = null; return; }
+    if (G.dialog) { G.dialog = null; return; }
+    if (G.panel) { G.panel = null; return; }
+  }
+  if (e.code === 'KeyE') {
+    if (G.dialog) { advanceDialog(); return; }
+    if (state !== 'game') return;
+    // 走近最近 NPC 交谈
+    let best = null, bd = 56;
+    for (const n of npcs) {
+      const d = Math.hypot(n.x - hero.x, n.y - hero.y);
+      if (d < bd) { bd = d; best = n; }
+    }
+    if (best) openDialog(best);
+    return;
+  }
   if (MOVE_KEYS[e.code]) { G.keys.add(MOVE_KEYS[e.code]); e.preventDefault(); }
 });
 window.addEventListener('keyup', e => {
   if (MOVE_KEYS[e.code]) G.keys.delete(MOVE_KEYS[e.code]);
 });
-// 切窗口时清键，防卡走
 window.addEventListener('blur', () => G.keys.clear());
 
 function toInner(e) {
@@ -195,11 +314,10 @@ canvas.addEventListener('mousemove', e => {
   const p = toInner(e);
   G.mouse.x = p.x; G.mouse.y = p.y; G.mouse.inside = true;
   if (state === 'title') G.hoverBtn = hitBtn(save ? TITLE_BUTTONS_WITH_SAVE : TITLE_BUTTONS, p.x, p.y);
-  else if (state === 'select') G.hoverBtn = null;
-  else if (state === 'game') {
-    G.hoverBtn = hitBtn(ACTION_BAR.btns, p.x, p.y);
-    canvas.style.cursor = G.hoverBtn ? 'pointer' : 'default';
-  }
+  else if (state === 'battle') G.hoverBtn = (!G.targeting && battle && battle.phase === 'command') ? hitBtn(BATTLE_MENU.btns, p.x, p.y) : null;
+  else if (state === 'game') G.hoverBtn = hitBtn(ACTION_BAR.btns, p.x, p.y);
+  const cursorHover = state === 'battle' && G.targeting && hitEnemy(battle, p.x, p.y, sprites);
+  canvas.style.cursor = (G.hoverBtn || cursorHover) ? 'pointer' : 'default';
 });
 canvas.addEventListener('mouseleave', () => { G.mouse.inside = false; G.hoverBtn = null; });
 
@@ -210,33 +328,99 @@ canvas.addEventListener('mousedown', e => {
     if (id === 'enter') { toSelect(); }
     else if (id === 'continue') startGame(null, true);
     else if (id === 'new') { try { localStorage.removeItem(SAVE_KEY); } catch (_) {} save = null; toSelect(); }
-  } else if (state === 'select') {
-    // 输入框与按钮为 HTML 层（pointer-events 由 name-box 承接），canvas 点击不处理
-  } else if (state === 'game') {
-    const id = hitBtn(ACTION_BAR.btns, p.x, p.y);
-    if (id) {
-      const tips = {
-        person: '【系统】人物面板将在后续版本开放（属性/加点/称号）。',
-        skill: '【系统】门派技能将在后续版本开放（大唐官府·横扫千军）。',
-        pet: '【系统】守护面板将在后续版本开放（看更多守护与培养）。',
-        bag: '【系统】包裹将在后续版本开放。',
-        quest: '【系统】任务系统将在后续版本开放。',
-        system: '【系统】存档已保存。', // 系统按钮顺手当存档按钮
-      };
-      if (id === 'system') saveGame(G);
-      pushMsg(tips[id] || '…', '#9a8a60');
+    return;
+  }
+  if (state === 'battle') { handleBattleClick(p); return; }
+  if (state !== 'game') return;
+
+  // 对话优先
+  if (G.dialog) { advanceDialog(); return; }
+  // 面板内点击
+  if (G.panel) {
+    if (G.panel === 'person') { G.panel = null; return; }
+    if (G.panel === 'bag') {
+      const items = Object.entries(hero.items || {}).filter(([, n]) => n > 0);
+      for (let i = 0; i < items.length; i++) {
+        const r = bagItemRect(i);
+        if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) {
+          const [name] = items[i];
+          const res = useItem(hero, name);
+          if (res.ok) pushMsg('【物品】' + res.msg, '#8ae08a');
+          else pushMsg('【物品】使用失败。', '#9a8a60');
+          saveGame();
+          return;
+        }
+      }
+      G.panel = null;
       return;
     }
-    // 点击地面 → 行走目标
-    const wx = p.x + G.cam.x, wy = p.y + G.cam.y;
-    if (wx >= 0 && wy >= 0 && wx < world.w * TILE && wy < world.h * TILE) {
-      G.moveTo = { x: wx, y: wy, t: 0.9 };
+    G.panel = null;
+    return;
+  }
+  // 操作栏
+  const id = hitBtn(ACTION_BAR.btns, p.x, p.y);
+  if (id) {
+    const tips = {
+      skill: '【系统】门派技能面板将在后续版本开放（大唐官府·横扫千军）。',
+      pet: '【系统】守护培养将在后续版本开放（猴精已随行出战）。',
+      quest: '【系统】任务系统将在后续版本开放。',
+      system: '【系统】存档已保存。',
+    };
+    if (id === 'person') G.panel = G.panel === 'person' ? null : 'person';
+    else if (id === 'bag') G.panel = G.panel === 'bag' ? null : 'bag';
+    else if (id === 'system') saveGame();
+    if (tips[id]) pushMsg(tips[id], '#9a8a60');
+    return;
+  }
+  // 点击 NPC → 走过去交谈
+  for (const n of npcs) {
+    const nx = p.x + G.cam.x, ny = p.y + G.cam.y;
+    if (Math.abs(nx - n.x) < 18 && ny > n.y - 56 && ny < n.y + 8) {
+      const d = Math.hypot(n.x - hero.x, n.y - hero.y);
+      if (d < 52) openDialog(n);
+      else { G.moveTo = { x: n.x, y: n.y + 6, t: 6 }; G.pendingTalk = n; }
+      return;
     }
+  }
+  // 点击地面 → 行走
+  const wx = p.x + G.cam.x, wy = p.y + G.cam.y;
+  if (wx >= 0 && wy >= 0 && wx < world.w * TILE && wy < world.h * TILE) {
+    G.moveTo = { x: wx, y: wy, t: 6 };
+    G.pendingTalk = null;
   }
 });
 
+function handleBattleClick(p) {
+  if (!battle) return;
+  if (battle.phase === 'command') {
+    if (G.targeting) {
+      const enemy = hitEnemy(battle, p.x, p.y, sprites);
+      if (enemy) {
+        command(battle, { type: G.targeting, target: enemy });
+        G.targeting = null;
+      } else if (hitBtn(BATTLE_MENU.btns, p.x, p.y)) {
+        G.targeting = null; // 点菜单取消选目标
+      }
+      return;
+    }
+    const id = hitBtn(BATTLE_MENU.btns, p.x, p.y);
+    if (!id) return;
+    if (id === 'attack' || id === 'skill') { G.targeting = id; return; }
+    if (id === 'item') {
+      if (!hero.items['金创药']) { pushMsg('【战斗】金创药用完了！', '#9a8a60'); return; }
+      command(battle, { type: 'item', item: '金创药', inv: hero.items });
+      return;
+    }
+    command(battle, { type: id });
+    return;
+  }
+  // 结果等待点击
+  if (battle.phase === 'win' || battle.phase === 'lose' || battle.phase === 'fled') {
+    finishBattle();
+  }
+}
+
 /* ---------- 主循环 ---------- */
-const trail = [];
 let last = performance.now();
 let saveTimer = 0;
 
@@ -249,42 +433,104 @@ function frame(now) {
     drawTitle(ctx, backdropCv, !!save, G.hoverBtn);
   } else if (state === 'select') {
     syncNameLayer();
-    drawSelect(ctx, sprites.hero['down0'], nameInput.value);
+    drawSelect(ctx, sprites ? sprites.hero['down0'] : null, nameInput.value);
   } else if (state === 'game') {
-    // 输入向量（键盘优先，其次点击目标）
-    let vx = 0, vy = 0;
-    if (G.keys.has('left')) vx -= 1;
-    if (G.keys.has('right')) vx += 1;
-    if (G.keys.has('up')) vy -= 1;
-    if (G.keys.has('down')) vy += 1;
-    if (vx === 0 && vy === 0 && G.moveTo) {
-      const sv = seekVector(hero, G.moveTo.x, G.moveTo.y, 3);
-      vx = sv.vx; vy = sv.vy;
-      if (vx === 0 && vy === 0) G.moveTo = null;
-    }
-    const moved = moveActor(hero, vx, vy, world, dt);
-    if (moved && Math.floor(hero.animT * 30) % 2 === 0) trail.push({ x: hero.x, y: hero.y });
-    if (trail.length > 160) trail.splice(0, trail.length - 160);
-    updateFollower(pet, trail, dt);
-    // NPC 呼吸动画
-    for (const n of npcs) n.animT += dt;
-    // 目标标记衰减
-    if (G.moveTo) { G.moveTo.t -= dt; if (G.moveTo.t <= 0) G.moveTo = null; }
-    // 相机平滑跟随
-    const tcx = clamp(hero.x - VIEW_W / 2, 0, world.w * TILE - VIEW_W);
-    const tcy = clamp(hero.y - VIEW_H / 2, 0, world.h * TILE - VIEW_H);
-    G.cam.x += (tcx - G.cam.x) * Math.min(1, dt * 6);
-    G.cam.y += (tcy - G.cam.y) * Math.min(1, dt * 6);
-
+    updateGame(dt);
     drawWorld(ctx, G);
     drawHUD(ctx, { ...G, heroName: G.heroName });
-
+    // 面板与对话框画在 HUD 之上
+    if (G.panel === 'person') drawPersonPanel(ctx, hero);
+    else if (G.panel === 'bag') drawBagPanel(ctx, hero);
+    if (G.dialog) drawDialog(ctx, G.dialog.npc.name, G.dialog.npc.dialog[G.dialog.idx], G.dialog.idx, G.dialog.npc.dialog.length);
     // 定时存档
     saveTimer += dt;
-    if (saveTimer > 8) { saveTimer = 0; saveGame(G); }
+    if (saveTimer > 8) { saveTimer = 0; saveGame(); }
+  } else if (state === 'battle' && battle) {
+    battleTick(battle, dt);
+    drawBattle(ctx, { battle, sprites, mouse: G.mouse, time: G.time, targeting: G.targeting, heroName: hero.name, items: hero.items });
   }
-  if (FROZEN) return; // 调试冻结：首帧后停循环，便于无头截图
+  if (FROZEN) return; // 调试冻结：首帧后停循环
   requestAnimationFrame(frame);
 }
-window.addEventListener('beforeunload', () => { if (state === 'game') saveGame(G); });
+
+function updateGame(dt) {
+  // 输入向量（键盘优先，其次点击目标）
+  let vx = 0, vy = 0;
+  if (G.keys.has('left')) vx -= 1;
+  if (G.keys.has('right')) vx += 1;
+  if (G.keys.has('up')) vy -= 1;
+  if (G.keys.has('down')) vy += 1;
+  if (vx === 0 && vy === 0 && G.moveTo) {
+    const sv = seekVector(hero, G.moveTo.x, G.moveTo.y, 3);
+    vx = sv.vx; vy = sv.vy;
+    if (vx === 0 && vy === 0) {
+      // 到达目标：附近 NPC 则交谈
+      if (G.pendingTalk) {
+        const d = Math.hypot(G.pendingTalk.x - hero.x, G.pendingTalk.y - hero.y);
+        if (d < 56) { openDialog(G.pendingTalk); return updateWorldTick(dt); }
+      }
+      G.moveTo = null;
+    }
+  }
+  const moved = moveActor(hero, vx, vy, world, dt);
+  if (moved && Math.floor(hero.animT * 30) % 2 === 0) trail.push({ x: hero.x, y: hero.y });
+  if (trail.length > 160) trail.splice(0, trail.length - 160);
+  updateWorldTick(dt);
+  if (moved) tryEncounter(dt);
+}
+
+function updateWorldTick(dt) {
+  updateFollower(pet, trail, dt);
+  for (const n of npcs) n.animT += dt;
+  if (G.moveTo) { G.moveTo.t -= dt; if (G.moveTo.t <= 0) G.moveTo = null; }
+  // 传送门
+  const ex = exitAt(world, Math.floor(hero.x / TILE), Math.floor(hero.y / TILE));
+  if (ex) {
+    pushMsg('【系统】前往' + (ex.to === 'east' ? '长安东郊' : '长安城') + '……', '#d8ccb0');
+    switchMap(ex.to, ex.sx, ex.sy, ex.sdir);
+    return;
+  }
+  // 相机平滑跟随
+  const tcx = clamp(hero.x - VIEW_W / 2, 0, world.w * TILE - VIEW_W);
+  const tcy = clamp(hero.y - VIEW_H / 2, 0, world.h * TILE - VIEW_H);
+  G.cam.x += (tcx - G.cam.x) * Math.min(1, dt * 6);
+  G.cam.y += (tcy - G.cam.y) * Math.min(1, dt * 6);
+}
+
+window.addEventListener('beforeunload', () => { if (state === 'game') saveGame(); });
+
+/* ---------- 启动 ---------- */
+switchMap('changan'); // 先建好长安（title 背景独立，选人立绘用 sprites）
+
+/* ---------- 调试注入（截图/回归用，不落盘不写存档；必须在启动 switchMap 之后执行） ---------- */
+const qs = new URLSearchParams(location.search);
+if (qs.get('debug') === '1') {
+  const st = qs.get('state') || 'title';
+  if (st === 'select') {
+    toSelect();
+    nameInput.value = qs.get('name') || '';
+  } else if (st === 'game') {
+    startGame(qs.get('name') || '剑侠客', false);
+    chat.length = 0;
+    pushMsg('【系统】调试注入模式（不落盘）。', '#9a8a60');
+    if (qs.get('map') === 'east') switchMap('east');
+    hero.x = parseFloat(qs.get('x') || String(hero.x));
+    hero.y = parseFloat(qs.get('y') || String(hero.y));
+    hero.dir = qs.get('dir') || hero.dir;
+    if (qs.get('talk') === '1' && npcs.length) openDialog(npcs[2]);
+    if (qs.get('panel') === 'person') G.panel = 'person';
+    if (qs.get('panel') === 'bag') G.panel = 'bag';
+  } else if (st === 'battle') {
+    startGame('云飞扬', false);
+    chat.length = 0;
+    switchMap('east');
+    enterBattle([
+      { id: qs.get('e1') || 'treant', lv: 1 },
+      { id: qs.get('e2') || 'wildDog', lv: 1 },
+    ]);
+    battle.rng = (() => { let i = 0; const seq = [0.2, 0.9, 0.5, 0.3, 0.8, 0.4]; return () => seq[i++ % seq.length]; })();
+  }
+}
+const FROZEN = qs.get('paused') === '1';
+
 requestAnimationFrame(frame);

@@ -1,7 +1,7 @@
 {
   "name": "dahuangxiyou3-pixel",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "大话西游3 端游像素风 Web 复刻（同人致敬项目）：剑侠客 + 守护猴精 + 长安城",
   "scripts": {

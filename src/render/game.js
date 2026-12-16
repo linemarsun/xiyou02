@@ -6,6 +6,8 @@ import { paintGrassTile, paintStoneTile, paintWallTile, paintBuilding, buildingS
 import { normalize, makeSprite, makeTileSprite, mirrorSprite } from './sprites.js';
 import { paintHero } from '../core/art_hero.js';
 import { paintPet } from '../core/art_pet.js';
+import { paintTreant, paintWildDog, paintBandit } from '../core/art_monster.js';
+import { paintFlower, paintRock } from '../core/pixel.js';
 import { HERO_W, HERO_H } from '../core/art_hero.js';
 import { PET_W, PET_H } from '../core/art_pet.js';
 import { phaseFor, dirOf, mirrored } from '../core/actors.js';
@@ -20,7 +22,7 @@ export const NPC_SKINS = {
 
 // 全量精灵缓存（游戏启动时构建一次）
 export function buildSprites(world) {
-  const S = { hero: {}, pet: {}, npc: {}, tiles: {}, buildings: {}, decor: {} };
+  const S = { hero: {}, pet: {}, npc: {}, tiles: {}, buildings: {}, decor: {}, monsters: {} };
   // 角色（left=side 原始，right=镜像）
   for (const dir of ['down', 'up', 'side']) {
     for (let ph = 0; ph < 6; ph++) {
@@ -108,6 +110,12 @@ export function buildSprites(world) {
   S.decor.lantern = makeSprite(normalize(paintLantern(), 4, 46));
   S.decor.well = makeSprite(normalize(paintWell(), 11, 20));
   S.decor.stall = makeSprite(normalize(paintStall(13), 15, 26));
+  S.decor.flower = [0, 1, 2, 3].map(i => makeSprite(normalize(paintFlower(31 + i * 89), 4, 4)));
+  S.decor.rock = [0, 1].map(i => makeSprite(normalize(paintRock(71 + i * 53), 6, 9)));
+  // 战斗怪物精灵（战斗内 idle 单帧）
+  S.monsters.treant = makeSprite(normalize(paintTreant(), 13, 36));
+  S.monsters.wildDog = makeSprite(normalize(paintWildDog(), 14, 18));
+  S.monsters.bandit = makeSprite(normalize(paintBandit(), 11, 48));
   return S;
 }
 
@@ -141,19 +149,28 @@ export function drawWorld(ctx, G) {
   for (const b of world.buildings) {
     ents.push({ y: (b.by + b.bh) * TILE, draw: () => drawAnchored(ctx, S.buildings[b.id], (b.bx + b.bw / 2) * TILE, (b.by + b.bh) * TILE, cam) });
   }
-  {
+  if (world.arena) {
     const a = world.arena;
     ents.push({ y: (a.by + a.bh) * TILE, draw: () => drawAnchored(ctx, S.buildings.arena, (a.bx + a.bw / 2) * TILE, (a.by + a.bh) * TILE, cam) });
   }
-  // 门楼（南门横跨御街，底边贴地图南缘）
-  ents.push({ y: (GATE_S.cy + 1) * TILE, draw: () => drawAnchored(ctx, S.decor.gateTower, GATE_S.cx * TILE + 8, (GATE_S.cy + 1) * TILE, cam) });
-  ents.push({ y: (GATE_N.cy + 1) * TILE, draw: () => drawAnchored(ctx, S.decor.gateTower, GATE_N.cx * TILE + 8, (GATE_N.cy + 1) * TILE, cam) });
+  // 门楼（南/北门横跨御街，底边贴地图南缘/北缘）
+  for (const gt of world.gates || []) {
+    ents.push({ y: (gt.cy + 1) * TILE, draw: () => drawAnchored(ctx, S.decor.gateTower, gt.cx * TILE + 8, (gt.cy + 1) * TILE, cam) });
+  }
   for (const d of world.decors) {
     const px = (d.x * TILE + 8), py = ((d.y + 1) * TILE);
     if (d.kind === 'tree') ents.push({ y: py, draw: () => drawAnchored(ctx, S.decor.tree[d.tree], px, py, cam) });
     else if (d.kind === 'lantern') ents.push({ y: py, draw: () => drawAnchored(ctx, S.decor.lantern, px, py, cam) });
     else if (d.kind === 'well') ents.push({ y: py, draw: () => drawAnchored(ctx, S.decor.well, px, py, cam) });
     else if (d.kind === 'stall') ents.push({ y: py, draw: () => drawAnchored(ctx, S.decor.stall, px, py, cam) });
+    else if (d.kind === 'flower') ents.push({ y: py - 4, draw: () => {
+      const cv = S.decor.flower[d.seed % 4];
+      ctx.drawImage(cv, d.x * TILE + 4 - cam.x, d.y * TILE + 6 - cam.y);
+    } });
+    else if (d.kind === 'rock') ents.push({ y: py - 3, draw: () => {
+      const cv = S.decor.rock[d.seed % 2];
+      ctx.drawImage(cv, d.x * TILE + 2 - cam.x, d.y * TILE + 5 - cam.y);
+    } });
   }
   for (const n of npcs) {
     const ph = phaseFor(n);

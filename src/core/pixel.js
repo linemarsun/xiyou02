@@ -313,6 +313,34 @@ export function paintGateTower() {
   return out;
 }
 
+// 野花草簇（8×8，不阻挡）：几株小草 + 红/黄花头
+export function paintFlower(seed) {
+  const rng = seeded(seed);
+  const out = [];
+  const heads = ['#c85a4a', '#d8b93a', '#d8d0c0', '#b06ac0'];
+  for (let i = 0; i < 3; i++) {
+    const x = 1 + Math.floor(rng() * 5), y = 3 + Math.floor(rng() * 3);
+    out.push(R(x, y + 1, 1, 2, '#4a7e34'));
+    out.push(R(x - 1, y, 3, 1, heads[Math.floor(rng() * heads.length)]));
+    out.push(R(x, y - 1, 1, 1, heads[0]));
+  }
+  out.push(R(0, 6, 2, 1, '#3e6e2a'), R(5, 5, 2, 1, '#3e6e2a'));
+  return out;
+}
+
+// 石块（12×9，不阻挡）：两块灰石
+export function paintRock(seed) {
+  const out = [
+    R(1, 3, 7, 5, '#8a8a84'),
+    R(2, 2, 5, 2, '#a0a09a'),
+    R(1, 7, 7, 1, '#5e5e58'),
+    R(7, 4, 5, 4, '#78786e'),
+    R(8, 3, 3, 2, '#90908a'),
+    R(7, 7, 5, 1, '#52524a'),
+  ];
+  return out;
+}
+
 // 匾额几何（供浏览器端 fillText 金字定位；与 paintBuilding 内部公式保持一致）
 export function buildingSignRect(cfg) {
   const sw = Math.max(16, cfg.sign.length * 10 + 6);
