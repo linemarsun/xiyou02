@@ -91,7 +91,7 @@ export function paintGrassTile(seed) {
 export function paintStoneTile(seed, edges) {
   const rnd = seeded(seed + 3);
   const out = [R(0, 0, 16, 16, PAL.stoneRoad)];
-  // 两行石板，第二行错缝
+  // 两行石板，第二行错缝；石板四角 1px 切角（圆润感）
   const rows = [[0, 8, 0], [8, 8, 4]];
   for (const [ry, rh, off] of rows) {
     for (let sx = -off; sx < 16; sx += 7) {
@@ -101,27 +101,32 @@ export function paintStoneTile(seed, edges) {
       const shade = rnd();
       if (shade > 0.72) out.push(R(x0, ry, w2, rh, PAL.stoneRoadHi));
       else if (shade < 0.22) out.push(R(x0, ry, w2, rh, PAL.stoneRoadDark));
-      out.push(R(x0, ry, w2, 1, PAL.stoneRoadHi)); // 石板上沿高光
+      out.push(R(x0, ry, w2, 1, PAL.stoneRoadHi));
+      if (x0 > 0) out.push(R(x0, ry, 1, 1, PAL.stoneRoadEdge));
+      if (x0 + w2 < 16) out.push(R(x0 + w2 - 1, ry, 1, 1, PAL.stoneRoadEdge));
     }
-    out.push(R(0, ry + rh - 1, 16, 1, PAL.stoneRoadEdge)); // 行缝
+    out.push(R(0, ry + rh - 1, 16, 1, PAL.stoneRoadEdge));
+    // 石缝苔藓点
+    for (let i = 0; i < 2; i++) {
+      const mx = Math.floor(rnd() * 15);
+      if (rnd() > 0.5) out.push(R(mx, ry + rh - 1, 1, 1, PAL.moss));
+    }
   }
   noise(out, 0, 0, 16, 16, [PAL.stoneRoadDark, PAL.stoneRoadHi], 8, seed + 3);
   // 草缘过渡（邻接草地的方向：草皮咬进石板边缘）
   if (edges) {
     const fringe = (side, bx, by, bw, bh) => {
       out.push(R(bx, by, bw, bh, PAL.grass));
-      // 不规则咬边
       const rnd2 = seeded(seed + (side === 'n' ? 1 : side === 's' ? 2 : side === 'w' ? 3 : 4));
       if (side === 'n' || side === 's') {
         for (let x = 0; x < 16; x += 2) if (rnd2() > 0.45) out.push(R(x, side === 'n' ? by + bh : by - 1, 2, 1, PAL.grass));
       } else {
         for (let y = 0; y < 16; y += 2) if (rnd2() > 0.45) out.push(R(side === 'w' ? bx + bw : bx - 1, y, 1, 2, PAL.grass));
       }
-      // 零星草叶
       for (let i = 0; i < 3; i++) {
         const tx = side === 'n' || side === 's' ? 2 + Math.floor(rnd2() * 12) : side === 'w' ? bx + 1 : bx + bw - 2;
         const ty = side === 'n' || side === 's' ? (side === 'n' ? by + 1 : by + bh - 2) : 2 + Math.floor(rnd2() * 12);
-        out.push(R(tx, ty, 1, 1, '#5e8a3e'));
+        out.push(R(tx, ty, 1, 1, '#86a45a'));
       }
     };
     if (edges.n) fringe('n', 0, 0, 16, 2);
@@ -131,8 +136,6 @@ export function paintStoneTile(seed, edges) {
   }
   return out;
 }
-
-// 城墙砖 tile：普通段 / 顶部垛口段 / 基座段
 export function paintWallTile(seed, variant) {
   const out = [
     R(0, 0, 16, 16, PAL.wallBrick),
@@ -184,32 +187,44 @@ export function paintTree(kind, seed) {
   const isWillow = kind === 'willow';
   const crown = isWillow ? PAL.willow : PAL.leaf;
   const crownDark = isWillow ? PAL.willowDark : PAL.leafDark;
-  const crownHi = isWillow ? PAL.leafHi : PAL.leafHi;
+  const crownHi = PAL.leafHi;
+  const trunk = PAL.trunk, trunkDark = PAL.trunkDark;
   if (isWillow) {
-    // 垂柳：宽垂枝
-    out.push(R(2, 10, 30, 12, crown));
-    out.push(R(5, 7, 24, 6, crown));
-    out.push(R(10, 4, 14, 5, crown));
-    out.push(R(1, 22, 6, 14, crownDark), R(27, 22, 6, 14, crownDark));
-    out.push(R(9, 22, 5, 18, crownDark), R(20, 22, 5, 16, crownDark));
-    noise(out, 2, 10, 30, 24, [crownDark, crownHi, crownDark], 60, seed);
-    out.push(R(14, 4, 4, 2, crownHi));
+    // 垂柳：五团簇树冠（顶1 + 中2 + 垂2），边缘锯齿垂丝
+    out.push(R(12, 2, 12, 5, crown), R(14, 0, 8, 3, crown));
+    out.push(R(6, 6, 22, 8, crown), R(3, 12, 28, 9, crown));
+    out.push(R(9, 3, 8, 3, crownHi), R(18, 7, 6, 3, crownHi), R(6, 8, 5, 2, crownHi));
+    out.push(R(8, 5, 3, 2, crownDark), R(20, 12, 6, 4, crownDark), R(5, 15, 5, 4, crownDark));
+    // 锯齿垂缘
+    for (let dx = 3; dx < 31; dx += 3) {
+      const dy = 21 + ((dx * 7) % 3);
+      out.push(R(dx, dy, 2, 3 + (dx % 4), crownDark));
+      if (dx % 6 === 0) out.push(R(dx, dy + 3, 1, 3, crown));
+    }
+    noise(out, 3, 2, 28, 20, [crownDark, crownHi, crownDark], 55, seed);
   } else {
-    out.push(R(4, 8, 26, 16, crown));
-    out.push(R(7, 4, 20, 8, crown));
-    out.push(R(2, 14, 8, 8, crownDark), R(24, 12, 8, 10, crownDark));
-    noise(out, 3, 4, 28, 20, [crownDark, crownHi, crownDark], 50, seed);
+    // 国槐：团状树冠
+    out.push(R(10, 3, 14, 6, crown), R(12, 1, 9, 3, crown));
+    out.push(R(5, 8, 24, 9, crown), R(2, 14, 30, 10, crown));
+    out.push(R(13, 4, 6, 3, crownHi), R(7, 10, 7, 3, crownHi), R(19, 15, 6, 3, crownHi));
+    out.push(R(4, 17, 6, 5, crownDark), R(23, 10, 6, 5, crownDark), R(11, 20, 8, 4, crownDark));
+    // 冠缘锯齿
+    for (let dx = 2; dx < 32; dx += 4) {
+      out.push(R(dx, 23 + (dx % 3), 3, 2, dx % 8 === 0 ? crownDark : crown));
+    }
+    noise(out, 2, 1, 30, 24, [crownDark, crownHi, crownDark], 60, seed);
   }
-  // 树干
-  out.push(R(15, isWillow ? 38 : 30, 5, isWillow ? 6 : 14, PAL.trunk));
-  out.push(R(15, isWillow ? 38 : 30, 1, isWillow ? 6 : 14, PAL.trunkDark));
-  out.push(R(19, isWillow ? 38 : 30, 1, isWillow ? 6 : 14, PAL.trunkDark));
+  // 树干（三阶 + 根部展开 + 皮纹）
+  const ty = isWillow ? 36 : 30, th = isWillow ? 8 : 14;
+  out.push(R(14, ty, 6, th, trunk));
+  out.push(R(14, ty, 1, th, trunkDark), R(19, ty, 1, th, trunkDark));
+  out.push(R(15, ty, 1, th, PAL.trunkHi));
+  out.push(R(12, ty + th - 2, 3, 2, trunkDark), R(19, ty + th - 2, 3, 2, trunkDark)); // 根
+  out.push(R(16, ty + 2, 1, 3, trunkDark)); // 皮纹
   // 贴地阴影
-  out.push(R(10, 43, 15, 1, 'rgba(0,0,0,0.28)'));
+  out.push(R(9, ty + th, 17, 1, 'rgba(0,0,0,0.28)'));
   return out;
 }
-
-// 灯笼杆（8×46，锚点底部中点）
 export function paintLantern() {
   return [
     R(3, 10, 2, 34, PAL.poleWood),

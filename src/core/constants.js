@@ -33,6 +33,7 @@ export const PAL = {
   eye: '#20242c',
   robe: '#f4efe4',
   robeDark: '#ddd3c0',
+  robeHi: '#fdfbf4',
   robeShadow: '#c2b8a4',
   beltBlue: '#2f5d8a',
   beltBlueHi: '#4f81b5',
@@ -81,13 +82,15 @@ export const PAL = {
   clothGreen: '#4a7a50',
 
   // 地面
-  grass: '#5e7a3e',
-  grassDark: '#4e6832',
-  grassHi: '#6e8a4c',
-  stoneRoad: '#a89a86',
-  stoneRoadDark: '#8e806c',
-  stoneRoadHi: '#bcb09c',
-  stoneRoadEdge: '#77694f',
+  grass: '#6a844a',
+  grassDark: '#586e3a',
+  grassHi: '#7e9a58',
+  grassSun: '#94ac66',
+  stoneRoad: '#a09684',
+  stoneRoadDark: '#847a68',
+  stoneRoadHi: '#b8ac98',
+  stoneRoadEdge: '#6e6250',
+  moss: '#5e7a44',
   dirtPath: '#a08a5e',
   dirtPathDark: '#8a744e',
 
@@ -97,6 +100,7 @@ export const PAL = {
   leafHi: '#5e8244',
   trunk: '#6e5232',
   trunkDark: '#54401f',
+  trunkHi: '#8a6a44',
   willow: '#5e8244',
   willowDark: '#4a6a34',
 

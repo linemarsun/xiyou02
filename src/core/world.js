@@ -177,8 +177,8 @@ function buildChangAn() {
     w: MAP_W, h: MAP_H, tiles, blocked,
     buildings: BUILDINGS, arena: ARENA, decors,
     gates: [GATE_S, GATE_N],
-    spawn: { x: 39.5 * TILE, y: 50 * TILE, dir: 'up' },
-    petSpawn: { x: 42.5 * TILE, y: 50.5 * TILE },
+    spawn: { x: 39.5 * TILE, y: 51.5 * TILE, dir: 'up' },
+    petSpawn: { x: 42.5 * TILE, y: 52 * TILE },
     npcs,
     exits: [
       // 东门 → 长安东郊

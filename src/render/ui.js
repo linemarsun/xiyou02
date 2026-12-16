@@ -168,7 +168,8 @@ export function drawHUD(ctx, G) {
     ctx.fillText(b.label, b.x + 13, b.y + 22);
   }
 
-  /* 左下：聊天/系统消息（不压底部操作栏） */
+  /* 左下：聊天/系统消息（不压底部操作栏；无消息不画板） */
+  if (chat.length) {
   const cx = 4, cy = VIEW_H - 106, cw = 216, ch = 62;
   ctx.fillStyle = 'rgba(10,8,6,0.5)';
   ctx.fillRect(cx, cy, cw, ch);
@@ -181,6 +182,7 @@ export function drawHUD(ctx, G) {
     ctx.fillText(m.text, cx + 6, cy + 14 + i * 14);
   });
   ctx.globalAlpha = 1;
+  }
 
   /* 右下坐标 */
   ctx.font = '9px "KaiTi", "SimSun", serif';
