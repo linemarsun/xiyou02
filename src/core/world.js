@@ -43,12 +43,18 @@ const CHANGAN_NPCS = [
   { name: '守门兵',   skin: 'guard',  x: 41.5, y: 56.5, dir: 'up',
     dialog: ['站住——哦，是自己人，失礼了。',
              '官府正悬赏捉拿东郊的山贼呢，斩获必有重赏。'] },
-  { name: '货郎·张',  skin: 'vendor', x: 38.5, y: 47.5, dir: 'down',
+  { name: '货郎·张',  skin: 'vendor', x: 38.5, y: 47.5, dir: 'down', shop: 'grocery',
     dialog: ['客官上眼瞧瞧，针头线脑、金创药，通通有咧！',
              '出门在外，穷家富路，药可不能省。'] },
   { name: '镖师·李',  skin: 'escort', x: 39.5, y: 27.5, dir: 'down',
     dialog: ['这条御街，老子走过千百回喽。',
              '东郊野狗成群，行走江湖靠的是拳头硬！少侠多加小心。'] },
+  { name: '回春堂掌柜', skin: 'vendor', x: 46.5, y: 51.5, dir: 'down', shop: 'medicine',
+    dialog: ['本堂药材地道，金创药比别家便宜两文。',
+             '伤病无小事，少了药可寸步难行哖。'] },
+  { name: '张铁匠',   skin: 'smith',  x: 23.5, y: 22.5, dir: 'down', shop: 'smith',
+    dialog: ['好剑配侠客。我这儿的剑，削铁如泥！',
+             '银两攒够了来换青锋剑，东郊的妖物惹不起硬刚。'] },
 ];
 
 // —— 长安东郊规格 ——

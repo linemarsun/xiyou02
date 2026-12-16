@@ -1,0 +1,75 @@
+// 商店系统 —— 杂货铺 / 回春堂 / 铁匠铺（纯逻辑，Node 可直测）
+// 大话式消费循环：战斗产出银两 → 药品补给 / 武器升级。
+
+import { ITEMS } from './battle.js';
+
+// 武器表（买了自动装备，攻击力永久加成；只可佩戴更好的）
+export const WEAPONS = {
+  '铁剑':  { price: 80,  atk: 6,  desc: '百炼铁剑，攻击 +6' },
+  '青锋剑': { price: 260, atk: 14, desc: '寒光凛冽，攻击 +14' },
+  '七星宝剑': { price: 700, atk: 26, desc: '剑气如虹，攻击 +26' },
+};
+
+// 商店注册表
+export const SHOPS = {
+  grocery: {
+    name: '杂货铺 · 货郎张',
+    goods: [
+      { kind: 'item', id: '金创药', price: 15 },
+      { kind: 'item', id: '回魔丹', price: 12 },
+      { kind: 'item', id: '山贼情报', price: 30, flavor: '听闻东郊山贼最爱现身御道北段' },
+    ],
+  },
+  medicine: {
+    name: '回春堂 · 掌柜',
+    goods: [
+      { kind: 'item', id: '金创药', price: 13 },
+      { kind: 'item', id: '回魔丹', price: 11 },
+    ],
+  },
+  smith: {
+    name: '铁匠铺 · 张铁匠',
+    goods: [
+      { kind: 'weapon', id: '铁剑', price: 80 },
+      { kind: 'weapon', id: '青锋剑', price: 260 },
+      { kind: 'weapon', id: '七星宝剑', price: 700 },
+    ],
+  },
+};
+
+// 购买物品
+export function buyItem(hero, shopId, goodsId) {
+  const shop = SHOPS[shopId];
+  if (!shop) return { ok: false, msg: '没有这家店铺' };
+  const g = shop.goods.find(x => x.id === goodsId);
+  if (!g) return { ok: false, msg: '店里没有这件货' };
+  if (hero.gold < g.price) return { ok: false, msg: `银两不足（还差 ${g.price - hero.gold} 文）` };
+  if (g.kind === 'item') {
+    hero.gold -= g.price;
+    hero.items[goodsId] = (hero.items[goodsId] || 0) + 1;
+    return { ok: true, msg: `买下${goodsId} ×1，花费 ${g.price} 文` };
+  }
+  if (g.kind === 'weapon') {
+    const w = WEAPONS[goodsId];
+    if (!w) return { ok: false, msg: '此剑尚未铸好' };
+    if (hero.weapon && WEAPONS[hero.weapon].atk >= w.atk) {
+      return { ok: false, msg: `你已有更趁手的兵刃（${hero.weapon}）` };
+    }
+    hero.gold -= g.price;
+    const oldAtk = hero.weapon ? WEAPONS[hero.weapon].atk : 0;
+    hero.atk = hero.atk - oldAtk + w.atk;
+    hero.weapon = goodsId;
+    return { ok: true, msg: `装备${goodsId}（攻击 +${w.atk - oldAtk}），花费 ${g.price} 文` };
+  }
+  return { ok: false, msg: '未知货物' };
+}
+
+// 商品显示文案
+export function goodsLabel(g) {
+  if (g.kind === 'item') {
+    const def = ITEMS[g.id];
+    return { name: g.id, detail: def ? def.desc : '', price: g.price };
+  }
+  const w = WEAPONS[g.id];
+  return { name: g.id, detail: w ? w.desc : '', price: g.price };
+}

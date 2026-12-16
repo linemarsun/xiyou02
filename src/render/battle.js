@@ -27,17 +27,18 @@ function unitDrawSize(unit, S) {
 }
 
 // —— 底部命令菜单 ——
-export const BATTLE_MENU = { x: VIEW_W / 2 - 200, y: VIEW_H - 66, w: 400, h: 60, btns: [] };
+export const BATTLE_MENU = { x: VIEW_W / 2 - 238, y: VIEW_H - 66, w: 476, h: 60, btns: [] };
 {
   const defs = [
     { id: 'attack', label: '攻击' },
     { id: 'skill', label: '技能' },
     { id: 'item', label: '道具' },
     { id: 'guard', label: '防御' },
+    { id: 'capture', label: '捕捉' },
     { id: 'flee', label: '逃跑' },
   ];
   defs.forEach((d, i) => {
-    BATTLE_MENU.btns.push({ ...d, x: BATTLE_MENU.x + 10 + i * 77, y: BATTLE_MENU.y + 26, w: 70, h: 26 });
+    BATTLE_MENU.btns.push({ ...d, x: BATTLE_MENU.x + 10 + i * 76, y: BATTLE_MENU.y + 26, w: 70, h: 26 });
   });
 }
 
@@ -183,7 +184,7 @@ export function drawBattle(ctx, G) {
     // 提示行
     ctx.font = '9px "KaiTi", "SimSun", serif';
     ctx.fillStyle = G.targeting ? '#f4df9a' : '#8a7442';
-    ctx.fillText(G.targeting ? '请点击要攻击的敌人……' : `${G.heroName} 的回合，请下达指令`, BATTLE_MENU.x + 10, BATTLE_MENU.y + 16);
+    ctx.fillText(G.targeting ? (G.targeting === 'capture' ? '请点击要捕捉的妖物（残血更容易收服）……' : '请点击要攻击的敌人……') : `${G.heroName} 的回合，请下达指令`, BATTLE_MENU.x + 10, BATTLE_MENU.y + 16);
     // MP 提示
     const heroU = B.units[0];
     ctx.fillStyle = '#8ab8ff';

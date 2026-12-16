@@ -4,11 +4,12 @@ import { VIEW_W, VIEW_H, TILE, VERSION } from './core/constants.js';
 import { buildWorld, exitAt, inBattleZone, rollEncounter } from './core/world.js';
 import { makeActor, makeFollower, moveActor, seekVector, updateFollower } from './core/actors.js';
 import {
-  makeHeroState, makePetState, monsterAt, startBattle, command, battleTick, endBattle,
-  SKILL, ITEMS, useItem,
+  makeHeroState, makePetState, makeGuardian, monsterAt, startBattle, command, battleTick, endBattle,
+  SKILL, ITEMS, useItem, gainXp,
 } from './core/battle.js';
+import { SHOPS, goodsLabel, buyItem } from './core/shop.js';
 import { buildSprites, drawWorld } from './render/game.js';
-import { drawHUD, buildMinimap, ACTION_BAR, drawDialog, drawPersonPanel, drawBagPanel, bagItemRect } from './render/ui.js';
+import { drawHUD, buildMinimap, ACTION_BAR, drawDialog, drawPersonPanel, drawBagPanel, bagItemRect, drawShopPanel, drawGuardiansPanel, shopRowRect, guardRowRect } from './render/ui.js';
 import { drawBattle, BATTLE_MENU, hitEnemy } from './render/battle.js';
 import { drawTitle, drawSelect, paintTitleBackdrop, TITLE_BUTTONS, TITLE_BUTTONS_WITH_SAVE, NAME_BOX } from './render/title.js';
 import { makeSprite, normalize } from './render/sprites.js';
@@ -41,9 +42,27 @@ let npcs = [];
 
 const backdropCv = makeSprite(normalize(paintTitleBackdrop(), 0, 0));
 
-// 长期状态（跨地图/跨战斗）
+// 长期状态（跨地图/跨战斗）：守护栏 roster，出战守护 pet 直接引用 roster 元素
 const hero = Object.assign(makeActor(0, 0, 'up'), makeHeroState('剑侠客'));
-const pet = Object.assign(makeFollower(0, 0), makePetState());
+let roster = [makeGuardian('monkey', '猴精', 1)];
+let activeGuard = 0;
+let pet = attachActorFields(roster[0], 0, 0);
+
+function attachActorFields(g, x, y) {
+  if (g.x === undefined) {
+    g.x = x; g.y = y; g.dir = 'down'; g.state = 'idle'; g.animT = 0;
+  }
+  return g;
+}
+// 切换出战守护
+function switchGuardian(i) {
+  if (!roster[i] || roster[i] === pet) return { ok: false, msg: '' };
+  pet = attachActorFields(roster[i], hero.x + 26, hero.y + 10);
+  activeGuard = i;
+  G.pet = pet;
+  trail.length = 0;
+  return { ok: true, msg: `${pet.name}（Lv.${pet.lv}）出战！` };
+}
 
 const G = {
   get world() { return world; },
@@ -55,11 +74,13 @@ const G = {
   heroName: '剑侠客',
   time: 0,
   hoverBtn: null,
-  panel: null,          // null | 'person' | 'bag'
+  panel: null,          // null | 'person' | 'bag' | 'shop' | 'guardians'
   dialog: null,         // {npc, idx}
   pendingTalk: null,    // 走近后要对话的 NPC
+  shopData: null,       // {id, name, goods}
+  shopRows: null,       // 商店行渲染数据
   battle: null,         // 战斗状态
-  targeting: null,      // 'attack' | 'skill'
+  targeting: null,      // 'attack' | 'skill' | 'capture'
 };
 
 // 精灵引用后置（构建地图时填充）
@@ -79,7 +100,7 @@ function switchMap(mapId, sx, sy, sdir) {
   G.minimapCv = minimapCv;
   npcs = world.npcs.map(n => ({
     ...makeActor(n.x, n.y, n.dir),
-    name: n.name, skin: n.skin, dialog: n.dialog,
+    name: n.name, skin: n.skin, dialog: n.dialog, shop: n.shop,
   }));
   G.npcs = npcs;
   hero.x = sx !== undefined ? sx : world.spawn.x;
@@ -107,10 +128,9 @@ function saveGame() {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       name: hero.name, map: world.id, x: hero.x, y: hero.y, dir: hero.dir,
-      petX: pet.x, petY: pet.y,
+      roster: roster.map(g => ({ ...g })), activeGuard,
       lv: hero.lv, xp: hero.xp, hp: hero.hp, mp: hero.mp,
-      gold: hero.gold, items: hero.items,
-      petLv: pet.lv, petXp: pet.xp, petHp: pet.hp,
+      gold: hero.gold, items: hero.items, weapon: hero.weapon,
       v: VERSION, ts: Date.now(),
     }));
   } catch (e) { /* 忽略隐私模式 */ }
@@ -127,10 +147,14 @@ function applySave(save) {
   hero.mp = save.mp != null ? save.mp : hero.maxMp;
   hero.gold = save.gold != null ? save.gold : hero.gold;
   hero.items = save.items || hero.items;
-  pet.lv = save.petLv || 1; pet.xp = save.petXp || 0;
-  pet.hp = save.petHp != null ? save.petHp : pet.maxHp;
+  hero.weapon = save.weapon || null;
+  roster = Array.isArray(save.roster) && save.roster.length
+    ? save.roster.map(g => attachActorFields(Object.assign(makeGuardian(g.id, g.name, g.lv), g), save.x, save.y))
+    : [makeGuardian('monkey', '猴精', 1)];
+  activeGuard = Math.min(save.activeGuard || 0, roster.length - 1);
+  pet = roster[activeGuard];
+  G.pet = pet;
   switchMap(save.map || 'changan', save.x, save.y, save.dir);
-  if (typeof save.petX === 'number') { pet.x = save.petX; pet.y = save.petY; }
 }
 
 /* ---------- 状态机 ---------- */
@@ -152,7 +176,10 @@ function startGame(name, fromSave) {
     if (name) { hero.name = name; G.heroName = name; }
     // 新档重置状态
     Object.assign(hero, makeHeroState(hero.name));
-    Object.assign(pet, makePetState());
+    roster = [makeGuardian('monkey', '猴精', 1)];
+    activeGuard = 0;
+    pet = attachActorFields(roster[0], world ? world.petSpawn.x : 0, world ? world.petSpawn.y : 0);
+    G.pet = pet;
     switchMap('changan');
     hero.x = world.spawn.x; hero.y = world.spawn.y; hero.dir = world.spawn.dir;
     pet.x = world.petSpawn.x; pet.y = world.petSpawn.y;
@@ -162,8 +189,8 @@ function startGame(name, fromSave) {
   centerCam(true);
   pushMsg('【系统】欢迎来到「' + (world.name || '长安城') + '」，' + hero.name + '（Lv.' + hero.lv + '）！', '#f4df9a');
   if (!fromSave) {
-    pushMsg('【系统】守护·猴精 已随行。出东门可去郊外历练，小心遇敌！', '#8ae08a');
-    pushMsg('【系统】WASD/方向键移动，或鼠标点击地面；点击 NPC 可交谈。', '#d8ccb0');
+    pushMsg('【系统】守护·猴精 已随行。出东门历练，战斗中可捕捉妖物扩充守护栏！', '#8ae08a');
+    pushMsg('【系统】WASD/方向键移动，或鼠标点击地面；点击 NPC 可交谈与购物。', '#d8ccb0');
   }
 }
 
@@ -200,6 +227,12 @@ function finishBattle() {
     hero.x = 39.5 * TILE; hero.y = 49 * TILE; hero.dir = 'up';
     centerCam(true);
   }
+  // 捕获的守护入库
+  if (battle.captured) {
+    const c = battle.captured;
+    roster.push(attachActorFields(makeGuardian(c.id, c.name, c.lv), hero.x + 30, hero.y + 12));
+    pushMsg('【守护】' + c.name + '（Lv.' + c.lv + '）加入守护栏！', '#8ae08a');
+  }
   battle = null;
   G.targeting = null;
   saveGame();
@@ -229,7 +262,21 @@ function openDialog(npc) {
 function advanceDialog() {
   if (!G.dialog) return;
   G.dialog.idx += 1;
-  if (G.dialog.idx >= G.dialog.npc.dialog.length) G.dialog = null;
+  if (G.dialog.idx >= G.dialog.npc.dialog.length) {
+    const npc = G.dialog.npc;
+    G.dialog = null;
+    if (npc.shop) openShop(npc); // 带商店的 NPC 翻完台词直接进店
+  }
+}
+
+// 打开商店面板
+function openShop(npc) {
+  const shop = SHOPS[npc.shop];
+  if (!shop) return;
+  G.shopData = { id: npc.shop, ...shop };
+  G.shopRows = shop.goods.map(goodsLabel);
+  G.panel = 'shop';
+  pushMsg('【商店】欢迎光临' + shop.name, '#d8ccb0');
 }
 
 
@@ -354,6 +401,34 @@ canvas.addEventListener('mousedown', e => {
       G.panel = null;
       return;
     }
+    if (G.panel === 'shop') {
+      const goods = G.shopData ? G.shopData.goods : [];
+      for (let i = 0; i < goods.length; i++) {
+        const r = shopRowRect(i);
+        if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) {
+          const res = buyItem(hero, G.shopData.id, goods[i].id);
+          if (res.ok) pushMsg('【购买】' + res.msg, '#8ae08a');
+          else pushMsg('【商店】' + res.msg, '#9a8a60');
+          saveGame();
+          return;
+        }
+      }
+      G.panel = null;
+      return;
+    }
+    if (G.panel === 'guardians') {
+      for (let i = 0; i < roster.length; i++) {
+        const r = guardRowRect(i);
+        if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) {
+          const res = switchGuardian(i);
+          if (res.ok) pushMsg('【守护】' + res.msg, '#8ae08a');
+          saveGame();
+          return;
+        }
+      }
+      G.panel = null;
+      return;
+    }
     G.panel = null;
     return;
   }
@@ -362,12 +437,13 @@ canvas.addEventListener('mousedown', e => {
   if (id) {
     const tips = {
       skill: '【系统】门派技能面板将在后续版本开放（大唐官府·横扫千军）。',
-      pet: '【系统】守护培养将在后续版本开放（猴精已随行出战）。',
+
       quest: '【系统】任务系统将在后续版本开放。',
       system: '【系统】存档已保存。',
     };
     if (id === 'person') G.panel = G.panel === 'person' ? null : 'person';
     else if (id === 'bag') G.panel = G.panel === 'bag' ? null : 'bag';
+    else if (id === 'pet') G.panel = G.panel === 'guardians' ? null : 'guardians';
     else if (id === 'system') saveGame();
     if (tips[id]) pushMsg(tips[id], '#9a8a60');
     return;
@@ -405,7 +481,7 @@ function handleBattleClick(p) {
     }
     const id = hitBtn(BATTLE_MENU.btns, p.x, p.y);
     if (!id) return;
-    if (id === 'attack' || id === 'skill') { G.targeting = id; return; }
+    if (id === 'attack' || id === 'skill' || id === 'capture') { G.targeting = id; return; }
     if (id === 'item') {
       if (!hero.items['金创药']) { pushMsg('【战斗】金创药用完了！', '#9a8a60'); return; }
       command(battle, { type: 'item', item: '金创药', inv: hero.items });
@@ -441,7 +517,13 @@ function frame(now) {
     // 面板与对话框画在 HUD 之上
     if (G.panel === 'person') drawPersonPanel(ctx, hero);
     else if (G.panel === 'bag') drawBagPanel(ctx, hero);
-    if (G.dialog) drawDialog(ctx, G.dialog.npc.name, G.dialog.npc.dialog[G.dialog.idx], G.dialog.idx, G.dialog.npc.dialog.length);
+    else if (G.panel === 'shop') drawShopPanel(ctx, G);
+    else if (G.panel === 'guardians') drawGuardiansPanel(ctx, roster, pet);
+    if (G.dialog) {
+      const npc = G.dialog.npc;
+      const last = G.dialog.idx >= npc.dialog.length - 1;
+      drawDialog(ctx, npc.name, npc.dialog[G.dialog.idx], G.dialog.idx, npc.dialog.length, !!(last && npc.shop));
+    }
     // 定时存档
     saveTimer += dt;
     if (saveTimer > 8) { saveTimer = 0; saveGame(); }
@@ -518,8 +600,12 @@ if (qs.get('debug') === '1') {
     hero.y = parseFloat(qs.get('y') || String(hero.y));
     hero.dir = qs.get('dir') || hero.dir;
     if (qs.get('talk') === '1' && npcs.length) openDialog(npcs[2]);
+    if (qs.get('guard') === '1') roster.push(attachActorFields(makeGuardian('treant', '树妖', 2), hero.x + 30, hero.y + 12));
+    if (qs.get('shop') === '1' && npcs.length) openShop(npcs[2]);
     if (qs.get('panel') === 'person') G.panel = 'person';
     if (qs.get('panel') === 'bag') G.panel = 'bag';
+    if (qs.get('panel') === 'guardians') G.panel = 'guardians';
+    if (qs.get('panel') === 'shop' && npcs.length) openShop(npcs[2]);
   } else if (st === 'battle') {
     startGame('云飞扬', false);
     chat.length = 0;

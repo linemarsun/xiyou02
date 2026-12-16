@@ -9,6 +9,13 @@ export const PET_BASE = { lv: 1, xp: 0, maxHp: 70, maxMp: 20, atk: 12, def: 4, s
 export const SKILL = { id: 'swordQuad', name: '剑荡四方', mp: 12, mult: 1.6, desc: '剑气纵横，1.6 倍伤害' };
 export const FLEE_RATE = 0.7;
 export const CRIT_RATE = 0.08, CRIT_MULT = 1.5;
+// 捕捉：基础概率 + 残血加成；山贼（人形）不可捕捉
+export const CAPTURE_FLOOR = 0.22, CAPTURE_BLEED = 0.55;
+const CAPTURABLE = { treant: true, wildDog: true, bandit: false };
+export function captureRate(target) {
+  if (!CAPTURABLE[target.sprite]) return 0;
+  return CAPTURE_FLOOR + (1 - target.hp / target.maxHp) * CAPTURE_BLEED;
+}
 
 // 怪物模板（lv 缩放：每级 hp+18% atk+15%）
 export const MONSTERS = {
@@ -37,11 +44,30 @@ export function monsterAt(id, lv) {
 
 // —— 我方状态工厂（hero/pet 长期状态，战斗内外共用）——
 export function makeHeroState(name) {
-  return { name: name || '剑侠客', ...HERO_BASE, hp: HERO_BASE.maxHp, mp: HERO_BASE.maxMp, gold: 50, items: { '金创药': 3, '回魔丹': 1 } };
+  return { name: name || '剑侠客', ...HERO_BASE, hp: HERO_BASE.maxHp, mp: HERO_BASE.maxMp, gold: 50, items: { '金创药': 3, '回魔丹': 1 }, weapon: null, roster: null };
 }
-export function makePetState() {
-  return { name: '猴精', ...PET_BASE, hp: PET_BASE.maxHp };
+
+// 守护成长曲线（每级：气血+15 法力+5 攻+2 防+1 敏+1）——全部守护通用
+export const GUARDIAN_GROWTH = { maxHp: 15, maxMp: 5, atk: 2, def: 1, spd: 1 };
+
+// 任意守护工厂：monkey = 猴精（初始守护）；怪物守护 id 同 MONSTERS
+export function makeGuardian(id = 'monkey', name = '猴精', lv = 1) {
+  const g = {
+    id, name,
+    monsterId: id === 'monkey' ? null : id, // null → 用猴精多帧精灵渲染
+    lv: 1, xp: 0,
+    maxHp: PET_BASE.maxHp, maxMp: PET_BASE.maxMp, atk: PET_BASE.atk, def: PET_BASE.def, spd: PET_BASE.spd,
+  };
+  for (let i = 1; i < lv; i++) {
+    g.lv += 1;
+    g.maxHp += GUARDIAN_GROWTH.maxHp; g.maxMp += GUARDIAN_GROWTH.maxMp;
+    g.atk += GUARDIAN_GROWTH.atk; g.def += GUARDIAN_GROWTH.def; g.spd += GUARDIAN_GROWTH.spd;
+  }
+  g.hp = g.maxHp;
+  g.mp = g.maxMp;
+  return g;
 }
+export function makePetState() { return makeGuardian('monkey', '猴精', 1); }
 
 // 升级：xp 累计，need = lv*80；升级全恢复并提升属性
 export function gainXp(state, xp, isPet = false) {
@@ -101,7 +127,7 @@ export function startBattle(hero, pet, enemies, seed = 20260101) {
     return unit;
   };
   mkUnit(null, 'ally', hero.name, hero.lv, { hp: hero.hp, maxHp: hero.maxHp, mp: hero.mp, maxMp: hero.maxMp, atk: hero.atk, def: hero.def, spd: hero.spd }, 'hero');
-  if (pet && pet.hp > 0) mkUnit(null, 'ally', pet.name, pet.lv, { hp: pet.hp, maxHp: pet.maxHp, mp: pet.mp, maxMp: pet.maxMp, atk: pet.atk, def: pet.def, spd: pet.spd }, 'pet');
+  if (pet && pet.hp > 0) mkUnit(null, 'ally', pet.name, pet.lv, { hp: pet.hp, maxHp: pet.maxHp, mp: pet.mp, maxMp: pet.maxMp, atk: pet.atk, def: pet.def, spd: pet.spd }, pet.monsterId || 'pet');
   for (const e of enemies) {
     mkUnit(null, 'enemy', e.name, e.lv, { hp: e.maxHp, maxHp: e.maxHp, mp: 10, maxMp: 10, atk: e.atk, def: e.def, spd: e.spd }, e.id);
     B.rewards.xp += e.xp; B.rewards.gold += e.gold;
@@ -198,6 +224,22 @@ export function resolveRound(B) {
         unit.guarding = true;
         unit.mp = Math.min(unit.maxMp, unit.mp + 5);
         pushLog(B, `${unit.name} 摆出防御架势`);
+        break;
+      }
+      case 'capture': {
+        const tgt = act.target;
+        if (!tgt || !tgt.alive) { pushLog(B, '目标已倒下，无从捕捉'); break; }
+        const rate = captureRate(tgt);
+        if (B.rng() < rate) {
+          tgt.hp = Math.max(1, Math.round(tgt.maxHp * 0.5));
+          tgt.alive = false;
+          B.captured = { id: tgt.sprite, lv: tgt.lv, name: tgt.name };
+          rollFloat(B, tgt, '收服！', '#8ae08a');
+          pushLog(B, `${tgt.name} 被收服，加入守护栏！`);
+        } else {
+          rollFloat(B, tgt, '挣脱了！', '#ff9a8a');
+          pushLog(B, `${tgt.name} 挣脱了绳索……`);
+        }
         break;
       }
       case 'flee': {

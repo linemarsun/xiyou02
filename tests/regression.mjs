@@ -26,6 +26,9 @@ import {
 import { MAPS, EAST_W, EAST_H, exitAt, inBattleZone, rollEncounter } from '../src/core/world.js';
 import { paintTreant, paintWildDog, paintBandit, MONSTER_ART } from '../src/core/art_monster.js';
 import { BATTLE_MENU, hitEnemy, unitPos } from '../src/render/battle.js';
+import { SHOPS, WEAPONS, buyItem, goodsLabel } from '../src/core/shop.js';
+import { makeGuardian, captureRate } from '../src/core/battle.js';
+import { SHOP_PANEL, GUARD_PANEL, shopRowRect, guardRowRect } from '../src/render/ui.js';
 
 let pass = 0, fail = 0;
 const failures = [];
@@ -370,7 +373,8 @@ section('长安东郊与多地图');
   const ca = buildWorld('changan');
   ok(exitAt(ca, MAP_W - 1, 29) && exitAt(ca, MAP_W - 1, 29).to === 'east', '长安东门通往东郊');
   ok(exitAt(ca, 39, 58) === null, '南门暂未开放');
-  ok(ca.npcs.length === 4 && ca.npcs.every(n => n.dialog && n.dialog.length >= 2), '长安 NPC 台词齐备');
+  ok(ca.npcs.length === 6 && ca.npcs.every(n => n.dialog && n.dialog.length >= 2), '长安 NPC 台词齐备');
+  ok(['grocery', 'medicine', 'smith'].includes(ca.npcs[2].shop) && ca.npcs[4].shop === 'medicine' && ca.npcs[5].shop === 'smith', '商店 NPC 开店关联');
   ok(!inBattleZone(ca, 39, 30), '城内安全区不遇敌');
 
   // 遇敌随机表
@@ -393,7 +397,7 @@ section('怪物像素画师');
 
 section('战斗界面与面板布局');
 {
-  ok(BATTLE_MENU.btns.length === 5 && BATTLE_MENU.y + BATTLE_MENU.h <= VIEW_H, '战斗命令菜单 5 键完整且在视口内');
+  ok(BATTLE_MENU.btns.length === 6 && BATTLE_MENU.btns.some(b => b.id === 'capture') && BATTLE_MENU.y + BATTLE_MENU.h <= VIEW_H, '战斗命令菜单 6 键（含捕捉）完整且在视口内');
   const fakeS = { monsters: { treant: { width: 26, height: 36 }, wildDog: { width: 28, height: 18 }, bandit: { width: 22, height: 48 } } };
   const hb = startBattle(makeHeroState(), null, [monsterAt('treant', 1)], 7);
   ok(hitEnemy(hb, 372, 200, fakeS) === hb.units[1], '点击命中敌方单位');
@@ -414,4 +418,75 @@ if (fail === 0) {
   console.log(`❌ 回归 ${pass} 绿 / ${fail} 红`);
   for (const f of failures) console.error('   - ' + f);
   process.exit(1);
+}
+
+/* ================= v0.3.0 集市与驯守：商店 / 捕捉 / 守护栏 ================= */
+
+section('商店与买卖');
+{
+  ok(SHOPS.grocery.name.includes('杂货') && SHOPS.medicine.name.includes('回春堂') && SHOPS.smith.name.includes('铁匠'), '三家商店注册完整');
+  const hero = makeHeroState('购物侠');
+  hero.gold = 100;
+  // 买药
+  const r1 = buyItem(hero, 'grocery', '金创药');
+  ok(r1.ok && hero.gold === 85 && hero.items['金创药'] === 4, '杂货铺买金创药扣银两');
+  // 钱不够
+  hero.gold = 5;
+  const r2 = buyItem(hero, 'medicine', '回魔丹');
+  ok(!r2.ok && hero.gold === 5, '银两不足拒绝交易');
+  hero.gold = 500;
+  // 武器：先铁剑再青锋剑，换装加成只算差值
+  const atk0 = hero.atk;
+  const r3 = buyItem(hero, 'smith', '铁剑');
+  ok(r3.ok && hero.atk === atk0 + WEAPONS['铁剑'].atk, '购买铁剑攻击 +6');
+  const r4 = buyItem(hero, 'smith', '铁剑');
+  ok(!r4.ok, '重复买同级武器被拒绝');
+  const r5 = buyItem(hero, 'smith', '青锋剑');
+  ok(r5.ok && hero.atk === atk0 + WEAPONS['青锋剑'].atk, '升级青锋剑按差值加成');
+  ok(!buyItem(hero, 'nope', '铁剑').ok, '未知商店拒绝');
+  ok(goodsLabel({ kind: 'weapon', id: '铁剑', price: 80 }).detail.includes('+6'), '武器商品文案');
+  ok(shopRowRect(0).x === SHOP_PANEL.x + 8 && guardRowRect(0).x === GUARD_PANEL.x + 8, '商店/守护栏行命中区对齐');
+  ok(SHOP_PANEL.y + SHOP_PANEL.h <= VIEW_H && GUARD_PANEL.y + GUARD_PANEL.h <= VIEW_H, '商店/守护栏面板在视口内');
+}
+
+section('守护捕捉与守护栏');
+{
+  const CAPT = { treant: true, wildDog: true, bandit: false };
+  // 捕捉概率曲线
+  const B = startBattle(makeHeroState('捕捉侠'), null, [monsterAt('treant', 1)], 7);
+  const foe = B.units[1];
+  ok(Math.abs(captureRate(foe) - 0.22) < 0.01, '满血捕捉概率 22%');
+  foe.hp = Math.round(foe.maxHp * 0.2);
+  ok(captureRate(foe) > 0.6, '残血捕捉概率显著提升');
+  const banditB = startBattle(makeHeroState(), null, [monsterAt('bandit', 2)], 7);
+  ok(captureRate(banditB.units[1]) === 0, '山贼（人形）不可捕捉');
+
+  // 捕捉成功流程（rng 注入必成功）
+  const B2 = startBattle(makeHeroState('捕手'), null, [monsterAt('wildDog', 2)], 7);
+  B2.units[1].hp = Math.round(B2.units[1].maxHp * 0.3);
+  B2.rng = () => 0.01;
+  command(B2, { type: 'capture', target: B2.units[1] });
+  ok(B2.captured && B2.captured.id === 'wildDog' && B2.captured.lv === 2, '捕捉成功记录守护（带等级）');
+  ok(B2.units[1].alive === false, '被收服的妖物离场');
+  ok(B2.phase === 'win', '收服最后一只敌人后战斗胜利');
+
+  // 捕捉失败继续战斗
+  const B3 = startBattle(makeHeroState('失手侠'), null, [monsterAt('wildDog', 1)], 7);
+  B3.rng = () => 0.99;
+  command(B3, { type: 'capture', target: B3.units[1] });
+  ok(B3.phase === 'command' && !B3.captured && B3.log.some(t => t.includes('挣脱')), '捕捉失败妖物挣脱并继续回合');
+
+  // 守护工厂：猴精初始 vs 怪物守护按等级成长
+  const pet = makeGuardian('monkey', '猴精', 1);
+  ok(pet.maxHp === 70 && pet.monsterId === null, '猴精初始状态');
+  const gd = makeGuardian('treant', '树妖', 3);
+  ok(gd.maxHp > 70 && gd.atk > 12 && gd.monsterId === 'treant', '树妖守护按等级成长');
+  gainXp(gd, 500, true);
+  ok(gd.lv > 3 && gd.hp === gd.maxHp, '怪物守护升级全恢复');
+
+  // 出战切换（守护栏语义）
+  const roster = [makeGuardian('monkey', '猴精', 1), makeGuardian('wildDog', '野狗', 2)];
+  ok(roster.length === 2 && roster[1].name === '野狗', '守护栏多条目');
+  const switched = roster[1];
+  ok(switched !== roster[0] && switched.lv === 2, '切换出战指向另一只守护');
 }

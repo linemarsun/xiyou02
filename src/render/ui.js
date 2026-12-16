@@ -188,7 +188,7 @@ export function buildMinimap(world) {
 // 对话框布局（供渲染与命中检测共用）
 export const DIALOG_BOX = { x: 40, y: VIEW_H - 118, w: VIEW_W - 80, h: 76 };
 
-export function drawDialog(ctx, npcName, line, idx, total) {
+export function drawDialog(ctx, npcName, line, idx, total, shopTip = false) {
   const { x, y, w, h } = DIALOG_BOX;
   panel(ctx, x, y, w, h, 0.9);
   // 名字
@@ -205,8 +205,14 @@ export function drawDialog(ctx, npcName, line, idx, total) {
   // 进度与提示
   ctx.fillStyle = '#8a7442';
   ctx.fillText(`${idx + 1}/${total}`, x + w - 46, y + 16);
-  if ((idx + 1) < total) ctx.fillText('点击继续 ▼', x + w - 76, y + h - 8);
-  else ctx.fillText('点击关闭 ✕', x + w - 76, y + h - 8);
+  if (shopTip) {
+    ctx.fillStyle = '#f4df9a';
+    ctx.fillText('点击打开商店 ▶', x + w - 96, y + h - 8);
+  } else if ((idx + 1) < total) {
+    ctx.fillText('点击继续 ▼', x + w - 76, y + h - 8);
+  } else {
+    ctx.fillText('点击关闭 ✕', x + w - 76, y + h - 8);
+  }
 }
 
 // —— 人物面板 ——
@@ -274,3 +280,66 @@ export function drawBagPanel(ctx, hero) {
     ctx.fillText('点击使用', x + w - 62, iy + 9);
   });
 }
+
+/* ================= v0.3.0 追加：商店面板 / 守护栏面板 ================= */
+
+// —— 商店面板 ——
+export const SHOP_PANEL = { x: VIEW_W / 2 - 120, y: 36, w: 240, h: 200 };
+export function shopRowRect(i) {
+  return { x: SHOP_PANEL.x + 8, y: SHOP_PANEL.y + 34 + i * 26, w: SHOP_PANEL.w - 16, h: 22 };
+}
+export function drawShopPanel(ctx, G) {
+  const shop = G.shopData;
+  const hero = G.hero;
+  const { x, y, w, h } = SHOP_PANEL;
+  panel(ctx, x, y, w, h, 0.92);
+  ctx.font = '12px "KaiTi", "SimSun", serif';
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText(shop.name + ' · 银两 ' + hero.gold + ' 文', x + 12, y + 20);
+  ctx.font = '10px "KaiTi", "SimSun", serif';
+  (G.shopRows || []).forEach((info, i) => {
+    const r = shopRowRect(i);
+    ctx.fillStyle = 'rgba(201,162,39,0.12)';
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = 'rgba(201,162,39,0.4)';
+    ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+    ctx.fillStyle = '#e8dcc0';
+    ctx.fillText(info.name, r.x + 8, r.y + 15);
+    ctx.fillStyle = '#9a8a60';
+    ctx.fillText(info.detail.slice(0, 13), r.x + 78, r.y + 15);
+    ctx.fillStyle = '#f4df9a';
+    ctx.fillText(info.price + ' 文', r.x + r.w - 44, r.y + 15);
+  });
+  ctx.fillStyle = '#8a7442';
+  ctx.fillText('点击货物购买 · 点击空白关闭', x + w / 2 - 66, y + h - 8);
+}
+// —— 守护栏面板 ——
+export const GUARD_PANEL = { x: VIEW_W / 2 - 120, y: 36, w: 240, h: 200 };
+export function guardRowRect(i) {
+  return { x: GUARD_PANEL.x + 8, y: GUARD_PANEL.y + 34 + i * 30, w: GUARD_PANEL.w - 16, h: 26 };
+}
+export function drawGuardiansPanel(ctx, roster, activePet) {
+  const { x, y, w, h } = GUARD_PANEL;
+  panel(ctx, x, y, w, h, 0.92);
+  ctx.font = '12px "KaiTi", "SimSun", serif';
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText('守护栏 · ' + roster.length + ' 只', x + 12, y + 20);
+  ctx.font = '10px "KaiTi", "SimSun", serif';
+  roster.forEach((g, i) => {
+    const r = guardRowRect(i);
+    const active = g === activePet;
+    ctx.fillStyle = active ? 'rgba(201,162,39,0.28)' : 'rgba(201,162,39,0.12)';
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = active ? 'rgba(244,223,154,0.8)' : 'rgba(201,162,39,0.4)';
+    ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+    ctx.fillStyle = '#e8dcc0';
+    ctx.fillText(`${g.name} Lv.${g.lv}`, r.x + 8, r.y + 16);
+    ctx.fillStyle = '#9a8a60';
+    ctx.fillText(`气血 ${g.hp}/${g.maxHp} · 攻 ${g.atk}`, r.x + 8, r.y + 25 - 3);
+    ctx.fillStyle = active ? '#f4df9a' : '#8a7442';
+    ctx.fillText(active ? '出战中' : '点击出战', r.x + r.w - 58, r.y + 16);
+  });
+  ctx.fillStyle = '#8a7442';
+  ctx.fillText('战斗中捕捉妖物可扩充守护栏', x + w / 2 - 60, y + h - 8);
+}
+

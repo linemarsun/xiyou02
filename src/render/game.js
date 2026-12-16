@@ -18,6 +18,7 @@ export const NPC_SKINS = {
   guard: { robe: '#8a9aa8', robeDark: '#74848f', beltBlue: '#6e2b1e', beltBlueHi: '#8a4430', bandRed: '#8a9aa8', bandRedDark: '#6a7680', tassel: '#b23a2e' },
   vendor: { robe: '#c8b070', robeDark: '#a89058', beltBlue: '#8a5a30', beltBlueHi: '#a87444' },
   escort: { robe: '#5a6a7a', robeDark: '#48566a', beltBlue: '#3a4a5a', beltBlueHi: '#52687c' },
+  smith: { robe: '#6a5a48', robeDark: '#524434', robeHi: '#8a7458', beltBlue: '#2a2018', beltBlueHi: '#4a3a28', hair: '#1a140e', headband: '#3a2c1a', boot: '#2e261a', swordSheath: '#241c12' },
 };
 
 // 全量精灵缓存（游戏启动时构建一次）
@@ -178,15 +179,16 @@ export function drawWorld(ctx, G) {
     const cv = n.skin ? (S.npc[n.skin] && S.npc[n.skin][dirOf(n) + ph]) : S.hero[key];
     ents.push({ y: n.y, draw: () => { drawAnchored(ctx, cv, n.x, n.y, cam); drawNameTag(ctx, n.x - cam.x, n.y - cam.y - 52, n.name, '#e0c060'); } });
   }
-  // 守护（带绿色名牌）
+  // 守护（怪物守护用单帧精灵，猴精用多帧；名牌随守护名与精灵高度）
   {
+    const isMonster = !!pet.monsterId;
     const ph = phaseFor(pet);
-    const cv = S.pet[(mirrored(pet) ? 'right' : dirOf(pet)) + ph];
+    const cv = isMonster ? S.monsters[pet.monsterId] : S.pet[(mirrored(pet) ? 'right' : dirOf(pet)) + ph];
     ents.push({
       y: pet.y,
       draw: () => {
         drawAnchored(ctx, cv, pet.x, pet.y, cam);
-        drawNameTag(ctx, pet.x - cam.x, pet.y - cam.y - 34, '猴精', '#8ae08a');
+        drawNameTag(ctx, pet.x - cam.x, pet.y - cam.y - cv.height - 4, pet.name || '守护', '#8ae08a');
       },
     });
   }
