@@ -13,8 +13,9 @@ import { paintHero, HERO_DIRS, HERO_PHASES } from '../src/core/art_hero.js';
 import { paintPet, PET_DIRS, PET_PHASES } from '../src/core/art_pet.js';
 import {
   R, merge, mirrorX, offset, seeded, roofRows, noise,
-  paintGrassTile, paintStoneTile, paintWallTile, paintBuilding, paintTree, paintLantern, paintWell, paintStall, paintArena, paintGateTower,
+  paintGrassTile, paintStoneTile, paintPlazaTile, paintWallTile, paintBuilding, paintTree, paintLantern, paintWell, paintStall, paintArena, paintGateTower,
 } from '../src/core/pixel.js';
+
 import { NPC_SKINS } from '../src/render/game.js';
 import { ACTION_BAR, paintIcon } from '../src/render/ui.js';
 import { paintTitleBackdrop, TITLE_BUTTONS, TITLE_BUTTONS_WITH_SAVE, NAME_BOX, NAME_BTN } from '../src/render/title.js';
@@ -38,6 +39,15 @@ function ok(cond, name) {
 function section(t) { console.log('— ' + t); }
 
 /* ============ 1. 世界生成 ============ */
+section('地面草缘过渡');
+{
+  const base = paintStoneTile(31).length;
+  const eN = paintStoneTile(31, { n: true }).length;
+  const eAll = paintStoneTile(31, { n: true, e: true, s: true, w: true }).length;
+  ok(eN > base && eAll > eN, '石路草缘过渡（边数越多草皮越多）');
+  ok(paintPlazaTile(999, { s: true }).length > paintPlazaTile(999).length, '广场草缘过渡');
+}
+
 section('长安城世界生成');
 const world = buildWorld();
 ok(world.w === MAP_W && world.h === MAP_H, `世界尺寸 ${MAP_W}×${MAP_H}`);

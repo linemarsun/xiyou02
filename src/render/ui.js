@@ -46,22 +46,35 @@ export function paintIcon(kind) {
 
 // —— 面板底 ——
 function panel(ctx, x, y, w, h, alpha = 0.86) {
-  ctx.fillStyle = `rgba(16,12,8,${alpha})`;
+  const a = Math.max(0, Math.min(1, alpha));
+  const g = ctx.createLinearGradient(0, y, 0, y + h);
+  g.addColorStop(0, `rgba(36,28,18,${Math.min(1, a + 0.06)})`);
+  g.addColorStop(1, `rgba(13,10,6,${a})`);
+  ctx.fillStyle = g;
   ctx.fillRect(x, y, w, h);
-  ctx.strokeStyle = PAL.uiBorder;
+  ctx.strokeStyle = 'rgba(0,0,0,0.75)';
   ctx.lineWidth = 1;
   ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
-  ctx.strokeStyle = 'rgba(201,162,39,0.35)';
+  ctx.strokeStyle = 'rgba(201,162,39,0.7)';
   ctx.strokeRect(x + 2.5, y + 2.5, w - 5, h - 5);
+  ctx.fillStyle = '#e8c96a';
+  for (const [sx, sy] of [[3, 3], [w - 6, 3], [3, h - 6], [w - 6, h - 6]]) {
+    ctx.fillRect(x + sx, y + sy, 3, 3);
+  }
 }
 
 function bar(ctx, x, y, w, h, color, bg, ratio, label) {
   ctx.fillStyle = bg;
   ctx.fillRect(x, y, w, h);
   ctx.fillStyle = color;
-  ctx.fillRect(x, y, Math.round(w * Math.max(0, Math.min(1, ratio))), h);
-  ctx.strokeStyle = '#000';
+  const fw = Math.round((w - 2) * Math.max(0, Math.min(1, ratio)));
+  ctx.fillRect(x + 1, y + 1, fw, h - 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.fillRect(x + 1, y + 1, fw, 1);
+  ctx.strokeStyle = 'rgba(0,0,0,0.85)';
   ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  ctx.strokeStyle = 'rgba(201,162,39,0.4)';
+  ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
   if (label) {
     ctx.font = '8px "KaiTi", "SimSun", serif';
     ctx.fillStyle = '#f0e6c8';
@@ -138,9 +151,13 @@ export function drawHUD(ctx, G) {
   ctx.font = '9px "KaiTi", "SimSun", serif';
   for (const b of AB.btns) {
     const hov = hoverBtn === b.id;
-    ctx.fillStyle = hov ? '#3a2c14' : '#241a10';
+    ctx.fillStyle = hov ? '#4a3a1e' : '#2c2115';
     ctx.fillRect(b.x, b.y, b.w, b.h);
-    ctx.strokeStyle = hov ? PAL.uiBorderHi : PAL.uiBorder;
+    ctx.fillStyle = 'rgba(255,230,160,0.16)';
+    ctx.fillRect(b.x + 1, b.y + 1, b.w - 2, 1);
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(b.x + 1, b.y + b.h - 2, b.w - 2, 1);
+    ctx.strokeStyle = hov ? '#ffe9a0' : 'rgba(201,162,39,0.5)';
     ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
     // 图标
     for (const r of paintIcon(b.id)) {
@@ -159,9 +176,11 @@ export function drawHUD(ctx, G) {
   ctx.strokeRect(cx + 0.5, cy + 0.5, cw - 1, ch - 1);
   ctx.font = '9px "KaiTi", "SimSun", serif';
   chat.slice(-4).forEach((m, i) => {
+    ctx.globalAlpha = 0.55 + 0.15 * i;
     ctx.fillStyle = m.color || '#d8ccb0';
     ctx.fillText(m.text, cx + 6, cy + 14 + i * 14);
   });
+  ctx.globalAlpha = 1;
 
   /* 右下坐标 */
   ctx.font = '9px "KaiTi", "SimSun", serif';

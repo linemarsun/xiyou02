@@ -59,8 +59,14 @@ export function drawBattle(ctx, G) {
   const groundY = 320;
 
   // 1) 天空渐变（分段色带模拟）
-  const skyBands = [['#2a3448', 0, 34], ['#3a4a62', 34, 78], ['#5a6a80', 78, 120], ['#8a9aa8', 120, 160]];
-  for (const [c, y0, y1] of skyBands) { ctx.fillStyle = c; ctx.fillRect(0, y0, VIEW_W, y1 - y0); }
+  const sky = ctx.createLinearGradient(0, 0, 0, 160);
+  sky.addColorStop(0, '#1f2a44');
+  sky.addColorStop(0.55, '#3a4a66');
+  sky.addColorStop(1, '#7a8ba0');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, VIEW_W, 160);
+  ctx.fillStyle = 'rgba(215,150,90,0.16)';
+  ctx.fillRect(0, 118, VIEW_W, 42);
   // 云
   ctx.fillStyle = 'rgba(240,238,230,0.55)';
   for (const [cx, cy, cw] of [[60, 40, 60], [200, 70, 80], [400, 34, 50], [310, 100, 44]]) {
@@ -80,17 +86,44 @@ export function drawBattle(ctx, G) {
     ctx.moveTo(mx - 10, 160); ctx.lineTo(mx + mw / 2, 160 - mh); ctx.lineTo(mx + mw + 10, 160);
     ctx.closePath(); ctx.fill();
   }
+  // 暖阳（长安落日意象）
+  ctx.fillStyle = 'rgba(255,196,120,0.5)';
+  ctx.beginPath(); ctx.arc(452, 132, 14, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,224,160,0.65)';
+  ctx.beginPath(); ctx.arc(452, 132, 9, 0, Math.PI * 2); ctx.fill();
+  // 远处宝塔剪影
+  ctx.fillStyle = '#424e60';
+  ctx.fillRect(326, 116, 22, 44);
+  ctx.fillRect(322, 132, 30, 4);
+  ctx.fillRect(320, 140, 34, 4);
+  ctx.fillRect(324, 124, 26, 4);
+  ctx.fillRect(333, 108, 8, 8);
+  ctx.fillRect(335, 102, 4, 6);
+  // 地平线树带
+  ctx.fillStyle = '#37452c';
+  ctx.fillRect(0, 154, VIEW_W, 6);
+  for (let i = 0; i < 22; i++) {
+    const tx = i * 24 + (i % 3) * 7;
+    ctx.fillRect(tx, 148 + (i % 4), 14, 6);
+  }
   // 地面
-  ctx.fillStyle = '#4e6e34';
+  const ground = ctx.createLinearGradient(0, 160, 0, VIEW_H);
+  ground.addColorStop(0, '#5a7a3e');
+  ground.addColorStop(0.5, '#4a6634');
+  ground.addColorStop(1, '#38502a');
+  ctx.fillStyle = ground;
   ctx.fillRect(0, 160, VIEW_W, VIEW_H - 160);
-  ctx.fillStyle = '#44622c';
-  ctx.fillRect(0, groundY - 40, VIEW_W, 40);
   // 地面草簇纹理
   ctx.fillStyle = 'rgba(120,150,80,0.4)';
   for (let i = 0; i < 40; i++) {
     const gx = (i * 53 + (i % 7) * 31) % VIEW_W, gy = 170 + (i * 37) % 150;
     ctx.fillRect(gx, gy, 3, 2);
   }
+  // 阵营地台（我方亮 / 敌方暗）
+  ctx.fillStyle = 'rgba(240,255,220,0.07)';
+  ctx.beginPath(); ctx.ellipse(140, 292, 122, 48, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(90,30,10,0.10)';
+  ctx.beginPath(); ctx.ellipse(380, 230, 112, 44, 0, 0, Math.PI * 2); ctx.fill();
   // 站位阴影
   for (const u of B.units) {
     if (!u.alive) continue;
@@ -112,6 +145,16 @@ export function drawBattle(ctx, G) {
     const bob = u.side === 'enemy' ? Math.round(Math.sin(time * 3 + p.x) * 2) : Math.round(Math.sin(time * 2.2) * 1);
     const dx = Math.round(p.x - w / 2), dy = Math.round(p.y - h + bob);
     ctx.drawImage(cv, dx, dy, w, h);
+    // 行动指示箭头（指挥阶段 = 主角回合）
+    if (B.phase === 'command' && u.side === 'ally' && u === B.units[0]) {
+      const ay = dy - 10 + Math.round(Math.sin(time * 5) * 2);
+      ctx.fillStyle = '#ffd76a';
+      ctx.beginPath();
+      ctx.moveTo(p.x - 5, ay - 7); ctx.lineTo(p.x + 5, ay - 7); ctx.lineTo(p.x, ay);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(120,80,10,0.7)';
+      ctx.stroke();
+    }
     // 受击闪白
     if (u.flash > 0) {
       ctx.globalAlpha = Math.min(0.75, u.flash * 2.4);
@@ -191,9 +234,13 @@ export function drawBattle(ctx, G) {
     ctx.fillText(`MP ${heroU.mp}/${heroU.maxMp}`, BATTLE_MENU.x + BATTLE_MENU.w - 70, BATTLE_MENU.y + 16);
     for (const b of BATTLE_MENU.btns) {
       const hover = mouse.inside && mouse.x >= b.x && mouse.x <= b.x + b.w && mouse.y >= b.y && mouse.y <= b.y + b.h;
-      ctx.fillStyle = hover ? 'rgba(201,162,39,0.35)' : 'rgba(60,44,20,0.8)';
+      ctx.fillStyle = hover ? 'rgba(74,56,24,0.95)' : 'rgba(44,33,21,0.92)';
       ctx.fillRect(b.x, b.y, b.w, b.h);
-      ctx.strokeStyle = PAL.uiBorder;
+      ctx.fillStyle = 'rgba(255,236,170,0.16)';
+      ctx.fillRect(b.x + 1, b.y + 1, b.w - 2, 1);
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(b.x + 1, b.y + b.h - 2, b.w - 2, 1);
+      ctx.strokeStyle = hover ? '#ffe9a0' : PAL.uiBorder;
       ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
       ctx.font = '11px "KaiTi", "SimSun", serif';
       ctx.textAlign = 'center';
@@ -207,21 +254,44 @@ export function drawBattle(ctx, G) {
   } else if (B.phase === 'win' || B.phase === 'lose' || B.phase === 'fled') {
     ctx.fillStyle = 'rgba(8,6,4,0.55)';
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-    const msg = B.phase === 'win' ? '战斗胜利！' : B.phase === 'lose' ? '我方溃败……' : '逃跑成功！';
+    // 结算横幅面板（双线金边 + 角钉，与 HUD 风格统一）
+    const bx = VIEW_W / 2 - 116, by = 108, bw = 232, bh = 124;
+    panelB(ctx, bx, by, bw, bh, 0.92);
+    // 顶部装饰线与菱形饰钉
+    ctx.strokeStyle = 'rgba(201,162,39,0.5)';
+    ctx.beginPath(); ctx.moveTo(bx + 16, by + 34); ctx.lineTo(bx + bw - 16, by + 34); ctx.stroke();
+    ctx.fillStyle = '#e8c96a';
+    for (const dx of [bx + 13, bx + bw - 15]) {
+      ctx.beginPath(); ctx.moveTo(dx, by + 30); ctx.lineTo(dx + 3, by + 34); ctx.lineTo(dx, by + 38); ctx.lineTo(dx - 3, by + 34); ctx.closePath(); ctx.fill();
+    }
+    const msg = B.phase === 'win' ? '战斗胜利' : B.phase === 'lose' ? '我方溃败' : '成功脱离';
     ctx.font = 'bold 22px "KaiTi", "SimSun", serif';
     ctx.textAlign = 'center';
-    ctx.fillStyle = B.phase === 'win' ? '#f4df9a' : B.phase === 'lose' ? '#c04a3a' : '#8ae08a';
-    ctx.fillText(msg, VIEW_W / 2, 150);
+    ctx.fillStyle = '#000';
+    ctx.fillText(msg, VIEW_W / 2 + 1, by + 28 + 1);
+    ctx.fillStyle = B.phase === 'win' ? '#f4df9a' : B.phase === 'lose' ? '#e06a55' : '#8ae08a';
+    ctx.fillText(msg, VIEW_W / 2, by + 28);
     if (B.phase === 'win') {
       ctx.font = '12px "KaiTi", "SimSun", serif';
       ctx.fillStyle = '#e8dcc0';
-      ctx.fillText(`获得经验 ${B.rewards.xp}，银两 ${B.rewards.gold} 文`, VIEW_W / 2, 180);
+      ctx.fillText(`获得经验 ${B.rewards.xp} · 银两 ${B.rewards.gold} 文`, VIEW_W / 2, by + 56);
+      if (B.captured) {
+        ctx.fillStyle = '#8ae08a';
+        ctx.fillText(`收服 ${B.captured.name}（Lv.${B.captured.lv}）！`, VIEW_W / 2, by + 74);
+      }
+    } else if (B.phase === 'lose') {
+      ctx.font = '12px "KaiTi", "SimSun", serif';
+      ctx.fillStyle = '#b0a080';
+      ctx.fillText('你在客栈中醒来，气血减半……', VIEW_W / 2, by + 56);
     }
     ctx.font = '10px "KaiTi", "SimSun", serif';
     ctx.fillStyle = '#8a7442';
-    ctx.fillText('点击任意处继续', VIEW_W / 2, 214);
+    ctx.fillText('— 点击任意处继续 —', VIEW_W / 2, by + bh - 14);
     ctx.textAlign = 'left';
   }
+  // 全屏暗角
+  if (S.vignette) ctx.drawImage(S.vignette, 0, 0);
+
 }
 
 // 局部面板底（战斗场景内，不与 ui.js panel 重复导出）

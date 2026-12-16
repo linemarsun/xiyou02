@@ -111,6 +111,14 @@ export const PAL = {
   awningRedHi: '#c65a3c',
   awningRedDark: '#8a3020',
   awningStripe: '#e8e0cf',
+  // v0.3.1 焕新增补
+  plasterHi: '#e6dcc4',
+  timberDark: '#332818',
+  timberHi: '#5a4630',
+  latticeGold: '#a8813a',
+  lanternGlow: '#e8a04a',
+  bannerCloth: '#e8e0cf',
+  bannerRed: '#b23a2e',
 
   // UI
   uiPanel: '#171310',

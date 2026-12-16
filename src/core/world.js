@@ -154,6 +154,13 @@ function buildChangAn() {
   // 东门内侧灯笼（出城指引，避开东西大街石路 y28-33）
   decors.push({ kind: 'lantern', x: 72, y: 26 });
   decors.push({ kind: 'lantern', x: 72, y: 34 });
+  // 街市点缀：客栈酒旗、酒桶、货箱（v0.3.1）
+  decors.push({ kind: 'banner', x: 15, y: 12 });
+  decors.push({ kind: 'barrel', x: 5, y: 12 });
+  decors.push({ kind: 'barrel', x: 6, y: 12 });
+  decors.push({ kind: 'crate', x: 4, y: 13 });
+  decors.push({ kind: 'crate', x: 33, y: 50 });
+  decors.push({ kind: 'crate', x: 44, y: 51 });
 
   // NPC（tile 坐标 → 像素）
   const npcs = CHANGAN_NPCS.map(n => ({ ...n, x: n.x * TILE, y: n.y * TILE }));
@@ -166,6 +173,7 @@ function buildChangAn() {
 
   return {
     id: 'changan', name: '长安城',
+    groundDecors: [{ kind: 'compass', x: 40 * TILE + 8, y: 53 * TILE }],
     w: MAP_W, h: MAP_H, tiles, blocked,
     buildings: BUILDINGS, arena: ARENA, decors,
     gates: [GATE_S, GATE_N],

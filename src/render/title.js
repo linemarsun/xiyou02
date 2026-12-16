@@ -104,6 +104,10 @@ export function paintTitleBackdrop() {
 function goldButton(ctx, b, hover) {
   ctx.fillStyle = hover ? 'rgba(74,56,24,0.95)' : 'rgba(42,32,16,0.92)';
   ctx.fillRect(b.x, b.y, b.w, b.h);
+  ctx.fillStyle = 'rgba(255,240,180,0.16)';
+  ctx.fillRect(b.x + 1, b.y + 1, b.w - 2, 1);
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.fillRect(b.x + 1, b.y + b.h - 2, b.w - 2, 1);
   ctx.strokeStyle = hover ? '#ffe9a0' : PAL.uiBorderHi;
   ctx.lineWidth = 1;
   ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
@@ -119,6 +123,20 @@ function goldButton(ctx, b, hover) {
 /** 标题界面 */
 export function drawTitle(ctx, backdropCv, hasSave, hoverId) {
   ctx.drawImage(backdropCv, 0, 0);
+  // 装饰内框（双线）
+  ctx.strokeStyle = 'rgba(201,162,39,0.5)';
+  ctx.strokeRect(14.5, 14.5, VIEW_W - 29, VIEW_H - 29);
+  ctx.strokeStyle = 'rgba(120,90,30,0.35)';
+  ctx.strokeRect(18.5, 18.5, VIEW_W - 37, VIEW_H - 37);
+  // 朱红印章
+  ctx.fillStyle = '#8a2a20';
+  ctx.fillRect(VIEW_W / 2 + 128, 90, 15, 15);
+  ctx.fillStyle = '#b23a2e';
+  ctx.fillRect(VIEW_W / 2 + 129, 91, 13, 13);
+  ctx.fillStyle = '#f0e0c0';
+  ctx.fillRect(VIEW_W / 2 + 132, 94, 2, 7);
+  ctx.fillRect(VIEW_W / 2 + 136, 94, 2, 7);
+  ctx.fillRect(VIEW_W / 2 + 132, 100, 6, 1);
   // 标题
   ctx.font = '44px "KaiTi", "STKaiti", serif';
   ctx.textAlign = 'center';
@@ -142,7 +160,7 @@ export function drawTitle(ctx, backdropCv, hasSave, hoverId) {
   // 版本
   ctx.font = '9px "KaiTi", serif';
   ctx.fillStyle = 'rgba(154,138,96,0.9)';
-  ctx.fillText('v0.1.0「长安初见」· 一个角色 · 一个守护 · 一座城', 8, VIEW_H - 8);
+  ctx.fillText('v0.3.1「焕新」· 长安城 · 东郊历练 · 集市与驯守', 8, VIEW_H - 8);
   ctx.textAlign = 'right';
   ctx.fillText('WASD 移动 · 鼠标点击行走', VIEW_W - 8, VIEW_H - 8);
   ctx.textAlign = 'left';

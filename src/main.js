@@ -81,6 +81,7 @@ const G = {
   shopRows: null,       // 商店行渲染数据
   battle: null,         // 战斗状态
   targeting: null,      // 'attack' | 'skill' | 'capture'
+  fade: 0,              // 转场黑幕 alpha
 };
 
 // 精灵引用后置（构建地图时填充）
@@ -205,10 +206,12 @@ function confirmCreate() {
 /* ---------- 战斗流程 ---------- */
 function enterBattle(enemyDefs) {
   const enemies = enemyDefs.map(d => monsterAt(d.id, d.lv));
-  battle = startBattle(hero, pet, enemies, (Date.now() % 100000) | 0);
-  G.targeting = null;
-  state = 'battle';
-  pushMsg('【战斗】遭遇 ' + enemies.map(e => `${e.name} Lv.${e.lv}`).join('、') + '！', '#ff9a8a');
+  fadeTo(() => {
+    battle = startBattle(hero, pet, enemies, (Date.now() % 100000) | 0);
+    G.targeting = null;
+    state = 'battle';
+    pushMsg('【战斗】遭遇 ' + enemies.map(e => `${e.name} Lv.${e.lv}`).join('、') + '！', '#ff9a8a');
+  });
 }
 
 function finishBattle() {
@@ -233,10 +236,13 @@ function finishBattle() {
     roster.push(attachActorFields(makeGuardian(c.id, c.name, c.lv), hero.x + 30, hero.y + 12));
     pushMsg('【守护】' + c.name + '（Lv.' + c.lv + '）加入守护栏！', '#8ae08a');
   }
-  battle = null;
-  G.targeting = null;
-  saveGame();
-  state = 'game';
+  fadeTo(() => {
+    battle = null;
+    G.targeting = null;
+    saveGame();
+    state = 'game';
+    centerCam(true);
+  });
 }
 
 // 遇敌检测（在野外遇敌区内移动时掷骰）
@@ -531,6 +537,18 @@ function frame(now) {
     battleTick(battle, dt);
     drawBattle(ctx, { battle, sprites, mouse: G.mouse, time: G.time, targeting: G.targeting, heroName: hero.name, items: hero.items });
   }
+  // 转场黑幕（地图切换 / 进出战斗）
+  if (fadePhase === 'out') {
+    G.fade = Math.min(1, G.fade + dt * 2.6);
+    if (G.fade >= 1) { const cb = fadeCb; fadeCb = null; fadePhase = 'in'; if (cb) cb(); }
+  } else if (fadePhase === 'in') {
+    G.fade = Math.max(0, G.fade - dt * 2.6);
+    if (G.fade <= 0) fadePhase = null;
+  }
+  if (G.fade > 0) {
+    ctx.fillStyle = `rgba(6,4,2,${G.fade.toFixed(3)})`;
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  }
   if (FROZEN) return; // 调试冻结：首帧后停循环
   requestAnimationFrame(frame);
 }
@@ -565,11 +583,13 @@ function updateWorldTick(dt) {
   updateFollower(pet, trail, dt);
   for (const n of npcs) n.animT += dt;
   if (G.moveTo) { G.moveTo.t -= dt; if (G.moveTo.t <= 0) G.moveTo = null; }
+  // 转场中冻结世界（防重复触发/镜头漂移）
+  if (fadePhase) return;
   // 传送门
   const ex = exitAt(world, Math.floor(hero.x / TILE), Math.floor(hero.y / TILE));
   if (ex) {
     pushMsg('【系统】前往' + (ex.to === 'east' ? '长安东郊' : '长安城') + '……', '#d8ccb0');
-    switchMap(ex.to, ex.sx, ex.sy, ex.sdir);
+    fadeTo(() => { switchMap(ex.to, ex.sx, ex.sy, ex.sdir); centerCam(true); });
     return;
   }
   // 相机平滑跟随
@@ -584,8 +604,18 @@ window.addEventListener('beforeunload', () => { if (state === 'game') saveGame()
 /* ---------- 启动 ---------- */
 switchMap('changan'); // 先建好长安（title 背景独立，选人立绘用 sprites）
 
-/* ---------- 调试注入（截图/回归用，不落盘不写存档；必须在启动 switchMap 之后执行） ---------- */
+/* ---------- 运行参数与转场黑幕（需在调试注入/启动之前就绪） ---------- */
 const qs = new URLSearchParams(location.search);
+const FROZEN = qs.get('paused') === '1';
+let fadePhase = null, fadeCb = null;
+function fadeTo(cb) {
+  if (FROZEN) { cb(); return; }        // 调试冻结：直接执行不转场
+  if (fadePhase) return;               // 转场中不叠加
+  fadePhase = 'out';
+  fadeCb = cb;
+}
+
+/* ---------- 调试注入（截图/回归用，不落盘不写存档；必须在启动 switchMap 之后执行） ---------- */
 if (qs.get('debug') === '1') {
   const st = qs.get('state') || 'title';
   if (st === 'select') {
@@ -617,6 +647,5 @@ if (qs.get('debug') === '1') {
     battle.rng = (() => { let i = 0; const seq = [0.2, 0.9, 0.5, 0.3, 0.8, 0.4]; return () => seq[i++ % seq.length]; })();
   }
 }
-const FROZEN = qs.get('paused') === '1';
 
 requestAnimationFrame(frame);
