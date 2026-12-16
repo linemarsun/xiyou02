@@ -3,6 +3,7 @@
 
 import { VIEW_W, VIEW_H, PAL } from '../core/constants.js';
 import { SKILL, ITEMS } from '../core/battle.js';
+import { drawVignette } from './game.js';
 
 // 单位站位（战斗画面坐标，绘制锚点 = 底部中心）
 export function unitPos(B, unit) {
@@ -175,12 +176,14 @@ export function drawBattle(ctx, G) {
       }
     }
     // 名牌 + 血条
-    ctx.font = '9px "KaiTi", "SimSun", serif';
+    ctx.font = '10px "KaiTi", "SimSun", serif';
     ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(0,0,0,0.8)';
+    ctx.fillText(`${u.name} Lv.${u.lv}`, p.x + 1, p.y - h - 16 + 1);
     ctx.fillStyle = u.side === 'enemy' ? '#ff9a8a' : '#f4df9a';
     ctx.fillText(`${u.name} Lv.${u.lv}`, p.x, p.y - h - 16);
     // 血条
-    const bw = 44, bx = p.x - bw / 2, by = p.y - h - 12;
+    const bw = 46, bx = p.x - bw / 2, by = p.y - h - 12;
     ctx.fillStyle = '#1a0e0a';
     ctx.fillRect(bx, by, bw, 5);
     ctx.fillStyle = u.side === 'enemy' ? '#c04a3a' : '#4aa85a';
@@ -206,32 +209,35 @@ export function drawBattle(ctx, G) {
     ctx.globalAlpha = 1;
   }
 
-  // 4) 左上战报
-  panelB(ctx, 6, 6, 250, 52, 0.5);
-  ctx.font = '9px "KaiTi", "SimSun", serif';
-  B.log.slice(-4).forEach((t, i) => {
-    ctx.fillStyle = i === B.log.slice(-4).length - 1 ? '#f4df9a' : '#b0a080';
-    ctx.fillText(t.slice(0, 26), 12, 18 + i * 12);
+  // 4) 左上战报（高度随条目自适应）
+  const logs = B.log.slice(-4);
+  panelB(ctx, 6, 6, 276, 12 * logs.length + 8, 0.5);
+  ctx.font = '10px "KaiTi", "SimSun", serif';
+  logs.forEach((t, i) => {
+    ctx.fillStyle = i === logs.length - 1 ? '#f4df9a' : '#b0a080';
+    ctx.fillText(t.slice(0, 25), 12, 19 + i * 12);
   });
 
   // 5) 回合数（右上）
-  ctx.font = '10px "KaiTi", "SimSun", serif';
+  ctx.font = '11px "KaiTi", "SimSun", serif';
   ctx.textAlign = 'center';
   ctx.fillStyle = '#d8ccb0';
-  ctx.fillText(`第 ${B.round} 回合`, VIEW_W - 60, 16);
+  ctx.fillText(`第 ${B.round} 回合`, VIEW_W - 60, 18);
   ctx.textAlign = 'left';
 
   // 6) 命令菜单 / 结果覆盖层
   if (B.phase === 'command') {
     panelB(ctx, BATTLE_MENU.x, BATTLE_MENU.y, BATTLE_MENU.w, BATTLE_MENU.h, 0.86);
     // 提示行
-    ctx.font = '9px "KaiTi", "SimSun", serif';
-    ctx.fillStyle = G.targeting ? '#f4df9a' : '#8a7442';
-    ctx.fillText(G.targeting ? (G.targeting === 'capture' ? '请点击要捕捉的妖物（残血更容易收服）……' : '请点击要攻击的敌人……') : `${G.heroName} 的回合，请下达指令`, BATTLE_MENU.x + 10, BATTLE_MENU.y + 16);
+    ctx.font = '10px "KaiTi", "SimSun", serif';
+    ctx.fillStyle = G.targeting ? '#f4df9a' : '#9a8452';
+    ctx.fillText(G.targeting ? (G.targeting === 'capture' ? '请点击要捕捉的妖物（残血更容易收服）……' : '请点击要攻击的敌人……') : `${G.heroName} 的回合，请下达指令`, BATTLE_MENU.x + 10, BATTLE_MENU.y + 17);
     // MP 提示
     const heroU = B.units[0];
     ctx.fillStyle = '#8ab8ff';
-    ctx.fillText(`MP ${heroU.mp}/${heroU.maxMp}`, BATTLE_MENU.x + BATTLE_MENU.w - 70, BATTLE_MENU.y + 16);
+    ctx.textAlign = 'right';
+    ctx.fillText(`MP ${heroU.mp}/${heroU.maxMp}`, BATTLE_MENU.x + BATTLE_MENU.w - 10, BATTLE_MENU.y + 17);
+    ctx.textAlign = 'left';
     for (const b of BATTLE_MENU.btns) {
       const hover = mouse.inside && mouse.x >= b.x && mouse.x <= b.x + b.w && mouse.y >= b.y && mouse.y <= b.y + b.h;
       ctx.fillStyle = hover ? 'rgba(74,56,24,0.95)' : 'rgba(44,33,21,0.92)';
@@ -265,32 +271,32 @@ export function drawBattle(ctx, G) {
       ctx.beginPath(); ctx.moveTo(dx, by + 30); ctx.lineTo(dx + 3, by + 34); ctx.lineTo(dx, by + 38); ctx.lineTo(dx - 3, by + 34); ctx.closePath(); ctx.fill();
     }
     const msg = B.phase === 'win' ? '战斗胜利' : B.phase === 'lose' ? '我方溃败' : '成功脱离';
-    ctx.font = 'bold 22px "KaiTi", "SimSun", serif';
+    ctx.font = 'bold 24px "KaiTi", "SimSun", serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#000';
-    ctx.fillText(msg, VIEW_W / 2 + 1, by + 28 + 1);
+    ctx.fillText(msg, VIEW_W / 2 + 1, by + 29 + 1);
     ctx.fillStyle = B.phase === 'win' ? '#f4df9a' : B.phase === 'lose' ? '#e06a55' : '#8ae08a';
-    ctx.fillText(msg, VIEW_W / 2, by + 28);
+    ctx.fillText(msg, VIEW_W / 2, by + 29);
     if (B.phase === 'win') {
-      ctx.font = '12px "KaiTi", "SimSun", serif';
+      ctx.font = '13px "KaiTi", "SimSun", serif';
       ctx.fillStyle = '#e8dcc0';
-      ctx.fillText(`获得经验 ${B.rewards.xp} · 银两 ${B.rewards.gold} 文`, VIEW_W / 2, by + 56);
+      ctx.fillText(`获得经验 ${B.rewards.xp} · 银两 ${B.rewards.gold} 文`, VIEW_W / 2, by + 58);
       if (B.captured) {
         ctx.fillStyle = '#8ae08a';
-        ctx.fillText(`收服 ${B.captured.name}（Lv.${B.captured.lv}）！`, VIEW_W / 2, by + 74);
+        ctx.fillText(`收服 ${B.captured.name}（Lv.${B.captured.lv}）！`, VIEW_W / 2, by + 78);
       }
     } else if (B.phase === 'lose') {
-      ctx.font = '12px "KaiTi", "SimSun", serif';
+      ctx.font = '13px "KaiTi", "SimSun", serif';
       ctx.fillStyle = '#b0a080';
-      ctx.fillText('你在客栈中醒来，气血减半……', VIEW_W / 2, by + 56);
+      ctx.fillText('你在长安客栈中醒来，气血减半……', VIEW_W / 2, by + 58);
     }
-    ctx.font = '10px "KaiTi", "SimSun", serif';
-    ctx.fillStyle = '#8a7442';
-    ctx.fillText('— 点击任意处继续 —', VIEW_W / 2, by + bh - 14);
+    ctx.font = '11px "KaiTi", "SimSun", serif';
+    ctx.fillStyle = '#9a8452';
+    ctx.fillText('— 点击任意处继续 —', VIEW_W / 2, by + bh - 12);
     ctx.textAlign = 'left';
   }
-  // 全屏暗角
-  if (S.vignette) ctx.drawImage(S.vignette, 0, 0);
+  // 全屏暗角（实时渐变，高分屏下平滑）
+  drawVignette(ctx);
 
 }
 

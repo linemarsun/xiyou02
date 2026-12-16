@@ -1,17 +1,17 @@
 // 全局常量与调色板（core 纯模块，Node 可直测）
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.7.0';
 
-// 内部渲染分辨率（4:3，贴近端游玩家的习惯视野），CSS 整数倍放大
+// 内部渲染分辨率（4:3，贴近端游玩家的习惯视野），实际绘制时按整数倍设备像素渲染（高分字体）
 export const VIEW_W = 512;
 export const VIEW_H = 384;
 
 // 世界 tile
 export const TILE = 16;
 
-// 长安城格网尺寸（76×60 tiles = 1216×960 px）
-export const MAP_W = 76;
-export const MAP_H = 60;
+// 长安城格网尺寸（112×88 tiles = 1792×1408 px）
+export const MAP_W = 112;
+export const MAP_H = 88;
 
 // 移动速度（px/s，端游走路速度感）
 export const WALK_SPEED = 96;
@@ -144,6 +144,12 @@ export const PAL = {
   mapWall: '#8f8578',
   mapRoad: '#b0a48e',
   mapBuilding: '#7a5230',
+  mapWater: '#3a7386',
+  mapBridge: '#c2a67a',
+  mapMarket: '#a98e64',
+  mapImperial: '#b8ad98',
+  mapRedWall: '#9c3a2c',
+  mapPlaza: '#9a9082',
   mapHero: '#ffffff',
   mapPet: '#6ee06e',
   mapNpc: '#e0c060',

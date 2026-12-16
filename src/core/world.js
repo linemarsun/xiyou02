@@ -1,60 +1,162 @@
-// 多地图世界生成 —— 长安城 + 长安东郊（城墙/门楼/御街/坊市/野外/遇敌区/传送门，纯数据 Node 可直测）
+// 多地图世界生成 —— 长安城（v0.7.0 大话西游3 格局复刻）+ 长安东郊
+// 长安：宫城·含元殿 / 朱雀门 / 朱雀大街 / 东西市 / 慈恩寺·大雁塔 / 曲江池·湖心亭 / 西南坊市园圃 / 明德门广场
+// 纯数据，Node 可直测。
 
 import { TILE, PAL } from './constants.js';
 import { seeded } from './pixel.js';
 
 export const T_GRASS = 0, T_STONE = 1, T_WALL = 2, T_CROWN = 3, T_BASE = 4, T_GATE = 5, T_PLAZA = 6;
+export const T_BRIDGE = 7, T_WATER = 8, T_IMPERIAL = 9, T_REDWALL = 10, T_MARKET = 11;
 
 // —— 长安城规格 ——
-export const MAP_W = 76, MAP_H = 60;
+export const MAP_W = 112, MAP_H = 88;
 export const CHANGAN_W = MAP_W, CHANGAN_H = MAP_H;
 
-// 建筑规格（footprint 用 tile 单位，绘制锚点 = footprint 底边中点像素）
+/* ===================== 建筑（footprint 为 tile 单位；art 指定专属画师） ===================== */
+
 export const BUILDINGS = [
-  { id: 'inn',      name: '悦来客栈', sign: '悦来客栈', bx: 8,  by: 7,  bw: 7, bh: 5, roofH: 12 },
-  { id: 'bank',     name: '长安钱庄', sign: '长安钱庄', bx: 21, by: 7,  bw: 6, bh: 5, roofH: 12 },
-  { id: 'cloth',    name: '锦绣布庄', sign: '锦绣布庄', bx: 8,  by: 17, bw: 6, bh: 4, roofH: 10 },
-  { id: 'smith',    name: '铁匠铺',   sign: '铁匠铺',   bx: 21, by: 17, bw: 5, bh: 4, roofH: 10 },
-  { id: 'house_a',  name: '民居',     sign: '',         bx: 56, by: 7,  bw: 6, bh: 4, roofH: 10 },
-  { id: 'house_b',  name: '民居',     sign: '',         bx: 56, by: 17, bw: 5, bh: 4, roofH: 10 },
-  { id: 'house_c',  name: '民居',     sign: '',         bx: 44, by: 17, bw: 5, bh: 4, roofH: 10 },
-  { id: 'pawn',     name: '典当行',   sign: '典当行',   bx: 8,  by: 36, bw: 5, bh: 4, roofH: 10 },
-  { id: 'grocery',  name: '杂货铺',   sign: '杂货铺',   bx: 21, by: 36, bw: 6, bh: 4, roofH: 10 },
-  { id: 'house_d',  name: '民居',     sign: '',         bx: 8,  by: 46, bw: 6, bh: 4, roofH: 10 },
-  { id: 'house_e',  name: '民居',     sign: '',         bx: 21, by: 46, bw: 5, bh: 4, roofH: 10 },
-  { id: 'tea',      name: '清风茶馆', sign: '清风茶馆', bx: 44, by: 36, bw: 6, bh: 4, roofH: 10 },
-  { id: 'house_f',  name: '民居',     sign: '',         bx: 56, by: 36, bw: 6, bh: 4, roofH: 10 },
-  { id: 'medicine', name: '回春堂',   sign: '回春堂',   bx: 44, by: 46, bw: 6, bh: 4, roofH: 10 },
-  { id: 'house_g',  name: '民居',     sign: '',         bx: 56, by: 46, bw: 5, bh: 4, roofH: 10 },
+  // —— 皇城 ——
+  { id: 'palace',   name: '含元殿',   sign: '含元殿',   bx: 49, by: 5,  bw: 14, bh: 6, roofH: 16, art: 'palace' },
+  { id: 'honglu',   name: '大鸿胪寺', sign: '大鸿胪寺', bx: 43, by: 13, bw: 5,  bh: 4, roofH: 12 },
+  { id: 'dashi',    name: '大食使宅', sign: '大食使宅', bx: 64, by: 13, bw: 5,  bh: 4, roofH: 12 },
+
+  // —— 东市（东北坊）——
+  { id: 'grocery',  name: '杂货铺',   sign: '杂货铺',   bx: 72,  by: 7,  bw: 6, bh: 4, roofH: 10 },
+  { id: 'cloth',    name: '锦绣布庄', sign: '锦绣布庄', bx: 80,  by: 7,  bw: 6, bh: 4, roofH: 12 },
+  { id: 'medicine', name: '回春堂',   sign: '回春堂',   bx: 88,  by: 7,  bw: 6, bh: 4, roofH: 12 },
+  { id: 'jewelry',  name: '饰品店',   sign: '饰品店',   bx: 96,  by: 7,  bw: 5, bh: 4, roofH: 10 },
+  { id: 'toy',      name: '玩具铺',   sign: '玩具铺',   bx: 103, by: 7,  bw: 5, bh: 4, roofH: 10 },
+  { id: 'smith',    name: '铁匠铺',   sign: '铁匠铺',   bx: 72,  by: 16, bw: 5, bh: 4, roofH: 10 },
+  { id: 'book',     name: '墨香书店', sign: '墨香书店', bx: 79,  by: 16, bw: 5, bh: 4, roofH: 10 },
+  { id: 'music',    name: '清音乐器行', sign: '清音乐器行', bx: 86, by: 16, bw: 6, bh: 4, roofH: 12 },
+  { id: 'moon',     name: '月老祠',   sign: '月老祠',   bx: 101, by: 16, bw: 6, bh: 4, roofH: 12 },
+  { id: 'pottery',  name: '陶器店',   sign: '陶器店',   bx: 72,  by: 27, bw: 6, bh: 4, roofH: 10 },
+  { id: 'flower',   name: '花店',     sign: '花店',     bx: 80,  by: 27, bw: 6, bh: 4, roofH: 10 },
+
+  // —— 西市（西北坊）——
+  { id: 'inn',      name: '长安客栈', sign: '长安客栈', bx: 4,  by: 7,  bw: 7, bh: 4, roofH: 12, art: 'inn' },
+  { id: 'wine',     name: '胡姬酒肆', sign: '胡姬酒肆', bx: 13, by: 7,  bw: 7, bh: 4, roofH: 12, art: 'inn' },
+  { id: 'bank',     name: '长安钱庄', sign: '长安钱庄', bx: 22, by: 7,  bw: 6, bh: 4, roofH: 12 },
+  { id: 'pawn',     name: '长安当铺', sign: '长安当铺', bx: 30, by: 7,  bw: 6, bh: 4, roofH: 10 },
+  { id: 'furniture', name: '家具店',  sign: '家具店',   bx: 4,  by: 16, bw: 5, bh: 4, roofH: 10 },
+  { id: 'spice',    name: '香料店',   sign: '香料店',   bx: 11, by: 16, bw: 6, bh: 4, roofH: 10 },
+  { id: 'jewel2',   name: '珠宝店',   sign: '珠宝店',   bx: 19, by: 16, bw: 5, bh: 4, roofH: 12 },
+  { id: 'first',    name: '第一楼',   sign: '第一楼',   bx: 26, by: 16, bw: 6, bh: 4, roofH: 12 },
+  { id: 'church',   name: '大秦寺',   sign: '大秦寺',   bx: 34, by: 15, bw: 7, bh: 5, roofH: 14, art: 'church' },
+  { id: 'house_a',  name: '民居',     sign: '',         bx: 4,  by: 27, bw: 6, bh: 4, roofH: 10 },
+  { id: 'house_b',  name: '民居',     sign: '',         bx: 12, by: 27, bw: 6, bh: 4, roofH: 10 },
+
+  // —— 西南：坊市与园圃 ——
+  { id: 'escort',   name: '长信镖局', sign: '长信镖局', bx: 5,  by: 54, bw: 8, bh: 5, roofH: 12, art: 'yamen' },
+  { id: 'qiqiao',   name: '七巧坊',   sign: '七巧坊',   bx: 18, by: 54, bw: 6, bh: 5, roofH: 12 },
+  { id: 'mudan',    name: '牡丹坊',   sign: '牡丹坊',   bx: 30, by: 54, bw: 6, bh: 4, roofH: 12 },
+  { id: 'shrine',   name: '土地庙',   sign: '土地庙',   bx: 42, by: 55, bw: 5, bh: 4, roofH: 10 },
+  { id: 'house_c',  name: '民居',     sign: '',         bx: 5,  by: 65, bw: 6, bh: 4, roofH: 10 },
+  { id: 'house_d',  name: '民居',     sign: '',         bx: 18, by: 65, bw: 6, bh: 4, roofH: 10 },
+  { id: 'house_e',  name: '民居',     sign: '',         bx: 30, by: 65, bw: 6, bh: 4, roofH: 10 },
+  { id: 'house_f',  name: '民居',     sign: '',         bx: 42, by: 65, bw: 5, bh: 4, roofH: 10 },
+  { id: 'house_g',  name: '民居',     sign: '',         bx: 30, by: 75, bw: 6, bh: 4, roofH: 10 },
+  { id: 'house_h',  name: '民居',     sign: '',         bx: 38, by: 75, bw: 6, bh: 4, roofH: 12 },
+  { id: 'peony_pav', name: '牡丹亭',  sign: '',         bx: 19, by: 78, bw: 3, bh: 3, roofH: 10, art: 'pavilion' },
+
+  // —— 东南：曲江 ——
+  { id: 'qujiang_tea', name: '曲江茶肆', sign: '曲江茶肆', bx: 61, by: 51, bw: 6, bh: 4, roofH: 12, art: 'innTea' },
+  { id: 'pagoda',   name: '大雁塔',   sign: '',         bx: 72, by: 54, bw: 5, bh: 4, roofH: 10, art: 'pagoda' },
+  { id: 'temple',   name: '慈恩寺',   sign: '慈恩寺',   bx: 80, by: 54, bw: 8, bh: 4, roofH: 14, art: 'temple' },
+  { id: 'pavilion', name: '湖心亭',   sign: '',         bx: 99, by: 70, bw: 3, bh: 3, roofH: 10, art: 'pavilion' },
 ];
 
-// 比武台（东北坊，单独画师）
-export const ARENA = { bx: 45, by: 6, bw: 5, bh: 4, name: '比武台' };
+// 清风茶楼（两层茶楼，临渠而建；单独列出以免与市集店铺混排）
+BUILDINGS.push({ id: 'teahouse', name: '清风茶楼', sign: '清风茶楼', bx: 61, by: 30, bw: 6, bh: 4, roofH: 12, art: 'innTea' });
 
-// 南/北门楼（视觉精灵，横跨御街）
-export const GATE_S = { cx: 39, cy: 58 };
-export const GATE_N = { cx: 39, cy: 1 };
+// 比武台（东市擂台，单独画师）
+export const ARENA = { bx: 93, by: 15, bw: 7, bh: 6, name: '比武台', art: 'arena' };
 
-// NPC 数据（skin 复用剑侠客骨架换装；dialog 为逐句台词）
-const CHANGAN_NPCS = [
-  { name: '守门兵',   skin: 'guard',  x: 36.5, y: 56.5, dir: 'up',
-    dialog: ['长安重地，不得喧哗。守好这城门，才有太平日子。',
-             '东郊近来不太平，树妖野狗成群。少侠若要出城，多备些金创药才是。'] },
-  { name: '守门兵',   skin: 'guard',  x: 41.5, y: 56.5, dir: 'up',
+// 城门楼 / 皇城正门 / 牌坊（均为前置建筑层，不参与 y 排序，角色可从门洞下穿行）
+export const GATES = [
+  { id: 'south', name: '明德门', kind: 'city', x: 56 * TILE, y: 88 * TILE },
+  { id: 'east',  name: '春明门', kind: 'city', x: 108 * TILE, y: 48 * TILE },
+  { id: 'west',  name: '金光门', kind: 'city', x: 4 * TILE, y: 48 * TILE },
+];
+export const PALACE_GATE = { id: 'zhuque', name: '朱雀门', kind: 'palace', x: 56 * TILE, y: 21 * TILE };
+export const ARCHWAYS = [
+  { id: 'zhuque_arch', x: 56 * TILE, y: 40 * TILE, label: '朱雀大街' },
+];
+
+// NPC 数据（skin 复用剑侠客骨架换装；dialog 为逐句台词；shop 关联商店）
+export const CHANGAN_NPCS = [
+  { name: '守门兵·甲', skin: 'guard', x: 53.4, y: 82.2, dir: 'up',
+    dialog: ['长安重地，不得喧哗。守好这明德门，才有太平日子。',
+             '进了南门便是朱雀大街，一路向北可直抵皇城朱雀门。'] },
+  { name: '守门兵·乙', skin: 'guard', x: 58.6, y: 82.2, dir: 'up',
     dialog: ['站住——哦，是自己人，失礼了。',
-             '官府正悬赏捉拿东郊的山贼呢，斩获必有重赏。'] },
-  { name: '货郎·张',  skin: 'vendor', x: 38.5, y: 47.5, dir: 'down', shop: 'grocery',
+             '东门春明门外便是长安东郊，近来树妖野狗成群，少侠出城多备些金创药。'] },
+  { name: '货郎·张', skin: 'vendor', x: 74.5, y: 14.2, dir: 'down', shop: 'grocery',
     dialog: ['客官上眼瞧瞧，针头线脑、金创药，通通有咧！',
              '出门在外，穷家富路，药可不能省。'] },
-  { name: '镖师·李',  skin: 'escort', x: 39.5, y: 27.5, dir: 'down',
-    dialog: ['这条御街，老子走过千百回喽。',
-             '东郊野狗成群，行走江湖靠的是拳头硬！少侠多加小心。'] },
-  { name: '回春堂掌柜', skin: 'vendor', x: 46.5, y: 51.5, dir: 'down', shop: 'medicine',
+  { name: '回春堂·华重生', skin: 'vendor', x: 90.5, y: 14.2, dir: 'down', shop: 'medicine',
     dialog: ['本堂药材地道，金创药比别家便宜两文。',
              '伤病无小事，少了药可寸步难行哖。'] },
-  { name: '张铁匠',   skin: 'smith',  x: 23.5, y: 22.5, dir: 'down', shop: 'smith',
+  { name: '张铁匠·老邱', skin: 'smith', x: 74.5, y: 22.6, dir: 'down', shop: 'smith',
     dialog: ['好剑配侠客。我这儿的剑，削铁如泥！',
              '银两攒够了来换青锋剑，东郊的妖物惹不起硬刚。'] },
+  { name: '师门传送仙', skin: 'official', x: 92.5, y: 35.5, dir: 'down',
+    dialog: ['吾乃师门传送仙，掌门有命在此接引新入门的弟子。',
+             '待你修到十级，便来此择一门派拜师，后续版本开放。'] },
+  { name: '东市车夫', skin: 'official', x: 101.5, y: 35.5, dir: 'down',
+    dialog: ['东市车夫在此！西市、傲来、江洲洪洲，皆可乘车前往。',
+             '眼下只通东郊春明门，其余路线待路修好了再开。'] },
+  { name: '智黎华', skin: 'vendor', x: 65.5, y: 36.5, dir: 'down',
+    dialog: ['客官吃茶么？清风茶楼临渠而建，一壶雀舌可消半日闲。',
+             '帮派引荐的事找我便是——不过眼下帮派尚未开张。'] },
+  { name: '月老祠·姻缘使者', skin: 'lady', x: 103.5, y: 22.6, dir: 'down',
+    dialog: ['千里姻缘一线牵，红绳系足莫迟疑。',
+             '少侠年纪尚轻，先闯荡江湖，缘分自会寻上门来。'] },
+  { name: '擂台主·司马亮', skin: 'escort', x: 96.5, y: 23.6, dir: 'down',
+    dialog: ['这东市擂台，三日后有比武大会，敢来一试么？',
+             '拳脚无眼，上台前先去铁匠铺换口好剑。'] },
+  { name: '长安客栈·波罗星', skin: 'vendor', x: 7.5, y: 14.2, dir: 'down',
+    dialog: ['客官打尖还是住店？长安客栈上房备得齐齐整整。',
+             '若在东郊失手，掌柜的自会差人把你抬回来。'] },
+  { name: '胡姬·胡嫣', skin: 'lady', x: 16.5, y: 14.2, dir: 'down',
+    dialog: ['葡萄美酒夜光杯——胡姬酒肆，今朝有酒今朝醉。',
+             '西域来的商队刚走，留了几坛好酒，客官可要尝尝？'] },
+  { name: '长安钱庄·孟长安', skin: 'vendor', x: 24.5, y: 14.2, dir: 'down',
+    dialog: ['钱庄汇通天下，存银取银童叟无欺。',
+             '存钱业务日后开放，眼下少侠还是把银两揣紧些好。'] },
+  { name: '长安当铺·九算子', skin: 'vendor', x: 32.5, y: 14.2, dir: 'down',
+    dialog: ['当铺九算子，识货如神，童叟无欺。',
+             '有闲物要当么？可惜本铺盘货停当，暂不收当。'] },
+  { name: '西市车夫', skin: 'official', x: 30.5, y: 35.5, dir: 'down',
+    dialog: ['西市车夫听候差遣！将军府、长信坊、七巧坊都可去得。',
+             '西市里香料珠宝最是齐全，少侠不妨四处逛逛。'] },
+  { name: '镖师·赛天威', skin: 'escort', x: 8.5, y: 62.5, dir: 'down',
+    dialog: ['长信镖局，镖行天下！这长安城里没人不给三分薄面。',
+             '走镖靠的是眼力，东郊一带最近不太平，遇上山贼万不可留手。'] },
+  { name: '庙祝', skin: 'vendor', x: 44.5, y: 62.5, dir: 'down',
+    dialog: ['土地庙虽小，保佑这一方百姓丰衣足食。',
+             '少侠且添一炷香，出门在外，平安最要紧。'] },
+  { name: '慈恩寺·方丈', skin: 'monk', x: 84.5, y: 64.5, dir: 'down',
+    dialog: ['阿弥陀佛。大雁塔七层浮屠，藏尽西行求来的经卷。',
+             '施主风尘仆仆，不如在寺中庭院歇歇脚，听一听风铃清音。'] },
+  { name: '芙蓉妹妹', skin: 'lady', x: 90.5, y: 69.5, dir: 'left',
+    dialog: ['曲江池畔芙蓉开得正好，走过小桥便是湖心亭。',
+             '池中有画舫，只是船家今日只载有缘人，暂不出航呢。'] },
+  { name: '船夫·柳', skin: 'vendor', x: 89.5, y: 74.5, dir: 'right',
+    dialog: ['前头木桥直通湖心亭，桥上风大，慢些走。',
+             '这池水连着城外的渠，春汛时满池都是落花。'] },
+  { name: '曲江茶肆掌柜', skin: 'vendor', x: 63.5, y: 56.5, dir: 'down',
+    dialog: ['曲江茶肆新到雨前龙井，一壶只要三文。',
+             '坐在这儿看池景，比神仙还自在。'] },
+  { name: '御林军统领', skin: 'official', x: 60.5, y: 22.5, dir: 'left',
+    dialog: ['皇城重地，闲人免进——不过少侠是江湖上有名的剑侠客，请便。',
+             '朱雀门内便是含元殿，天子临朝之处，切莫失仪。'] },
+  { name: '花公公', skin: 'official', x: 56.5, y: 18.2, dir: 'down',
+    dialog: ['哎哟，少侠可算来了，咱家在这含元殿前候了半日。',
+             '殿上正理着朝政，少侠且在丹陛之下瞻仰一番便是。'] },
+  { name: '大食使·婆罗赫', skin: 'vendor', x: 65.5, y: 18.2, dir: 'down',
+    dialog: ['远道而来，自大食国至此，长安气象果然名不虚传。',
+             '大秦寺、大鸿胪寺皆在西市东侧，少侠若有闲暇可去一观。'] },
 ];
 
 // —— 长安东郊规格 ——
@@ -81,108 +183,256 @@ function makeGrid(W, H) {
     tiles[y * W + x] = t;
     blocked[y * W + x] = solid ? 1 : 0;
   };
-  return { tiles, blocked, setTile };
+  const blockAt = (x, y) => {
+    if (x < 0 || y < 0 || x >= W || y >= H) return;
+    blocked[y * W + x] = 1;
+  };
+  return { tiles, blocked, setTile, blockAt };
 }
 
 // ============ 长安城 ============
 function buildChangAn() {
-  const { tiles, blocked, setTile } = makeGrid(MAP_W, MAP_H);
-  const idx = (x, y) => y * MAP_W + x;
+  const W = MAP_W, H = MAP_H;
+  const { tiles, blocked, setTile, blockAt } = makeGrid(W, H);
+  const idx = (x, y) => y * W + x;
   const decors = [];
+  const fill = (x0, y0, x1, y1, t, solid = false) => {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) setTile(x, y, t, solid);
+  };
+  const tileAt = (x, y) => (x < 0 || y < 0 || x >= W || y >= H) ? -1 : tiles[y * W + x];
 
   // 1) 草地底
   tiles.fill(T_GRASS);
 
   // 2) 城墙环（厚 2：外圈垛口、内圈基座）
-  for (let x = 0; x < MAP_W; x++) {
+  for (let x = 0; x < W; x++) {
     setTile(x, 0, T_CROWN, true); setTile(x, 1, T_BASE, true);
-    setTile(x, MAP_H - 2, T_BASE, true); setTile(x, MAP_H - 1, T_CROWN, true);
+    setTile(x, H - 2, T_BASE, true); setTile(x, H - 1, T_CROWN, true);
   }
-  for (let y = 2; y < MAP_H - 2; y++) {
+  for (let y = 2; y < H - 2; y++) {
     setTile(0, y, T_CROWN, true); setTile(1, y, T_BASE, true);
-    setTile(MAP_W - 2, y, T_BASE, true); setTile(MAP_W - 1, y, T_CROWN, true);
+    setTile(W - 2, y, T_BASE, true); setTile(W - 1, y, T_CROWN, true);
   }
-
-  // 3) 四门洞（可通行石板）：南/北 x36-41；东/西 y28-31
-  for (let x = 36; x <= 41; x++) {
-    setTile(x, 0, T_GATE); setTile(x, 1, T_GATE);
-    setTile(x, MAP_H - 2, T_GATE); setTile(x, MAP_H - 1, T_GATE);
-  }
-  for (let y = 28; y <= 31; y++) {
+  // 三门洞：南门明德门 x53-58；东门春明门 y44-47；西门金光门 y44-47
+  for (let x = 53; x <= 58; x++) { setTile(x, H - 2, T_GATE); setTile(x, H - 1, T_GATE); }
+  for (let y = 44; y <= 47; y++) {
+    setTile(W - 2, y, T_GATE); setTile(W - 1, y, T_GATE);
     setTile(0, y, T_GATE); setTile(1, y, T_GATE);
-    setTile(MAP_W - 2, y, T_GATE); setTile(MAP_W - 1, y, T_GATE);
   }
 
-  // 4) 朱雀大街与东西大街
-  for (let y = 2; y <= MAP_H - 3; y++) for (let x = 36; x <= 41; x++) setTile(x, y, T_STONE);
-  for (let x = 2; x <= MAP_W - 3; x++) for (let y = 28; y <= 33; y++) setTile(x, y, T_STONE);
+  // 3) 主干道：朱雀大街（x52-59，y22-85）+ 东西大街（y42-47，x2-109）
+  fill(52, 22, 59, 85, T_STONE);
+  fill(2, 42, 109, 47, T_STONE);
 
-  // 5) 南门内广场
-  for (let y = 46; y <= 54; y++) for (let x = 33; x <= 44; x++) {
-    if (tiles[idx(x, y)] === T_GRASS) setTile(x, y, T_PLAZA);
+  // 4) 皇城（x42-69，y2-20）：御道铺地 + 朱红宫墙 + 南向朱雀门
+  fill(43, 3, 68, 19, T_IMPERIAL);
+  for (let x = 42; x <= 69; x++) { setTile(x, 2, T_REDWALL, true); setTile(x, 20, T_REDWALL, true); }
+  for (let y = 2; y <= 20; y++) { setTile(42, y, T_REDWALL, true); setTile(69, y, T_REDWALL, true); }
+  for (let x = 52; x <= 59; x++) setTile(x, 20, T_IMPERIAL, false); // 朱雀门门洞
+  // 皇城前广场 / 东侧御街广场
+  fill(42, 21, 69, 21, T_PLAZA);
+  fill(60, 22, 69, 41, T_STONE);
+  // 皇城西园（宫墙西侧绿地，y22-25 为广场）
+  fill(42, 22, 51, 25, T_PLAZA);
+
+  // 5) 清明渠：x70-71 自北向南，过东西大街处为石桥，南端于慈恩寺北隐入暗渠
+  fill(70, 3, 71, 41, T_WATER, true);
+  fill(70, 42, 71, 47, T_BRIDGE);
+  fill(70, 48, 71, 51, T_WATER, true);
+  fill(70, 2, 71, 2, T_STONE);
+  fill(72, 2, 72, 41, T_STONE); // 渠东岸石径
+
+  // 6) 东市地面：夯土市集 + 石板街巷
+  fill(72, 7, 109, 41, T_MARKET);
+  fill(72, 12, 109, 15, T_STONE);
+  fill(72, 21, 109, 24, T_STONE);
+  fill(72, 33, 109, 36, T_STONE);
+  fill(72, 38, 109, 41, T_STONE);
+  fill(78, 7, 79, 41, T_STONE);
+  fill(86, 3, 87, 11, T_STONE);
+  fill(94, 3, 95, 11, T_STONE);
+  fill(101, 7, 102, 41, T_STONE);
+  fill(77, 16, 78, 32, T_STONE);
+  fill(84, 16, 85, 20, T_STONE);
+  fill(100, 25, 101, 32, T_STONE);
+  fill(108, 7, 109, 41, T_STONE);
+
+  // 7) 西市地面：夯土市集 + 石板街巷
+  fill(2, 7, 41, 41, T_MARKET);
+  fill(2, 12, 41, 15, T_STONE);
+  fill(2, 21, 41, 24, T_STONE);
+  fill(2, 33, 41, 36, T_STONE);
+  fill(2, 38, 41, 41, T_STONE);
+  fill(11, 7, 12, 41, T_STONE);
+  fill(20, 7, 21, 11, T_STONE);
+  fill(28, 7, 29, 11, T_STONE);
+  fill(9, 16, 10, 24, T_STONE);
+  fill(17, 16, 18, 24, T_STONE);
+  fill(24, 16, 25, 24, T_STONE);
+  fill(32, 16, 33, 24, T_STONE);
+  fill(2, 25, 4, 41, T_STONE);
+
+  // 8) 南门内广场
+  fill(45, 71, 66, 85, T_PLAZA);
+
+  // 9) 西南坊市：石板街巷
+  fill(3, 48, 51, 51, T_STONE);
+  fill(3, 60, 51, 63, T_STONE);
+  fill(3, 70, 51, 73, T_STONE);
+  fill(15, 48, 16, 85, T_STONE);
+  fill(27, 48, 28, 85, T_STONE);
+  fill(39, 48, 40, 74, T_STONE);
+  fill(48, 48, 49, 70, T_STONE);
+
+  // 10) 东南：曲江园石径 / 慈恩寺广场 / 曲江池 / 湖心亭 / 画桥
+  fill(60, 48, 61, 57, T_STONE);          // 曲江园入口小径
+  fill(60, 56, 67, 57, T_STONE);          // 曲江园横径（通慈恩寺）
+  fill(68, 52, 89, 68, T_PLAZA);          // 慈恩寺庭院
+  fill(76, 48, 79, 51, T_STONE);          // 入寺御阶
+  // 曲江池（椭圆水域，城内范围）
+  const LCX = 100.5, LCY = 71.5, LRX = 8.2, LRY = 13.2;
+  const inLake = (x, y) => {
+    const dx = (x + 0.5 - LCX) / LRX, dy = (y + 0.5 - LCY) / LRY;
+    return dx * dx + dy * dy <= 1;
+  };
+  const waterTiles = [];
+  for (let y = 56; y <= 85; y++) {
+    for (let x = 90; x <= 109; x++) {
+      if (inLake(x, y)) { setTile(x, y, T_WATER, true); waterTiles.push([x, y]); }
+    }
   }
+  // 湖心岛（可与亭子相邻绕行）
+  for (let y = 67; y <= 76; y++) {
+    for (let x = 97; x <= 104; x++) {
+      const dx = (x + 0.5 - 100.5) / 3.0, dy = (y + 0.5 - 71.8) / 3.6;
+      if (dx * dx + dy * dy <= 1) setTile(x, y, T_PLAZA, false);
+    }
+  }
+  // 池岸石砌（草地邻水处铺石）
+  for (let y = 55; y <= 86; y++) {
+    for (let x = 89; x <= 110; x++) {
+      if (tileAt(x, y) !== T_GRASS) continue;
+      let nearWater = false;
+      for (let dy = -1; dy <= 1 && !nearWater; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (tileAt(x + dx, y + dy) === T_WATER) { nearWater = true; break; }
+      }
+      if (nearWater && tileAt(x, y) === T_GRASS) setTile(x, y, T_PLAZA, false);
+    }
+  }
+  // 画桥（x92-98, y71-72）与环池石径
+  fill(67, 71, 91, 72, T_STONE);
+  fill(92, 71, 98, 72, T_BRIDGE);
+  fill(77, 69, 78, 70, T_STONE);
 
-  // 6) 建筑/比武台 footprint 阻挡
+  // 11) 建筑 / 比武台 footprint 阻挡（不改变其下地面铺装）
   for (const b of BUILDINGS) {
-    for (let y = b.by; y < b.by + b.bh; y++) for (let x = b.bx; x < b.bx + b.bw; x++) setTile(x, y, T_GRASS, true);
+    for (let y = b.by; y < b.by + b.bh; y++) for (let x = b.bx; x < b.bx + b.bw; x++) blockAt(x, y);
   }
-  for (let y = ARENA.by; y < ARENA.by + ARENA.bh; y++) for (let x = ARENA.bx; x < ARENA.bx + ARENA.bw; x++) setTile(x, y, T_GRASS, true);
+  for (let y = ARENA.by; y < ARENA.by + ARENA.bh; y++) for (let x = ARENA.bx; x < ARENA.bx + ARENA.bw; x++) blockAt(x, y);
 
-  // 7) 装饰（同 v0.1.0 布局）
-  const treeSpots = [];
-  for (const y of [8, 13, 18, 23, 25, 37, 41, 46, 51, 53]) {
-    treeSpots.push({ x: 34, y, kind: (y % 2 ? 'willow' : 'locust') });
-    treeSpots.push({ x: 43, y: y + 2, kind: (y % 2 ? 'locust' : 'willow') });
+  // 12) 装饰（阻挡型只置 blocked，不覆盖地面材质；花草/荷花/画舫/芦苇不阻挡）
+  const D = [
+    // —— 皇城庭院与门前 ——
+    ['tree', 44, 4, { tree: 'pine' }], ['tree', 67, 4, { tree: 'pine' }],
+    ['tree', 48, 12, { tree: 'pine' }], ['tree', 63, 12, { tree: 'pine' }],
+    ['censer', 50, 18], ['stonelamp', 61, 18],
+    ['lion', 50, 22], ['lion', 61, 22],
+    // —— 西市 ——
+    ['tree', 6, 4, { tree: 'locust' }], ['tree', 14, 4, { tree: 'willow' }], ['tree', 22, 4, { tree: 'locust' }],
+    ['tree', 30, 4, { tree: 'willow' }], ['tree', 38, 4, { tree: 'locust' }],
+    ['banner', 3, 11], ['banner', 12, 11],
+    ['barrel', 3, 13], ['barrel', 3, 14], ['crate', 2, 14], ['crate', 2, 15],
+    ['well', 38, 12],
+    ['stall', 22, 28, { seed: 5 }], ['stall', 35, 28, { seed: 9 }], ['stall', 27, 39, { seed: 3 }],
+    ['cart', 31, 34], ['crate', 20, 26], ['barrel', 21, 26], ['notice', 24, 26],
+    ['lantern', 12, 12], ['lantern', 29, 12], ['lantern', 12, 21], ['lantern', 21, 21],
+    ['lantern', 33, 21], ['lantern', 20, 33], ['lantern', 34, 33], ['lantern', 40, 37],
+    ['tree', 40, 27, { tree: 'willow' }],
+    // —— 东市 ——
+    ['tree', 74, 4, { tree: 'locust' }], ['tree', 82, 4, { tree: 'willow' }], ['tree', 90, 4, { tree: 'locust' }],
+    ['tree', 98, 4, { tree: 'willow' }], ['tree', 106, 4, { tree: 'locust' }],
+    ['tree', 108, 8, { tree: 'willow' }],
+    ['stall', 88, 28, { seed: 11 }], ['stall', 105, 28, { seed: 13 }], ['stall', 95, 39, { seed: 15 }],
+    ['crate', 72, 11], ['crate', 72, 12], ['barrel', 72, 13], ['crate', 108, 23],
+    ['notice', 87, 26],
+    ['lantern', 78, 12], ['lantern', 86, 12], ['lantern', 94, 12], ['lantern', 102, 12],
+    ['lantern', 79, 22], ['lantern', 86, 22], ['lantern', 102, 22],
+    ['lantern', 78, 33], ['lantern', 102, 33], ['lantern', 87, 40], ['lantern', 98, 40],
+    // —— 皇城东侧广场 · 清风茶楼 ——
+    ['tree', 61, 24, { tree: 'willow' }], ['tree', 68, 25, { tree: 'locust' }],
+    ['tree', 68, 37, { tree: 'willow' }], ['tree', 62, 40, { tree: 'peach' }],
+    ['lantern', 60, 24], ['lantern', 60, 34], ['lantern', 60, 40], ['lantern', 68, 40],
+    ['stonelamp', 61, 23],
+    // —— 皇城西园 ——
+    ['tree', 44, 29, { tree: 'willow' }], ['tree', 49, 34, { tree: 'locust' }], ['tree', 45, 39, { tree: 'willow' }],
+    ['rockery', 48, 27], ['rockery', 43, 35], ['bamboo', 43, 30], ['bamboo', 48, 38],
+    ['peony', 46, 32], ['stonelamp', 43, 25], ['stonelamp', 48, 24],
+    // —— 朱雀大街两侧 ——
+    ['lantern', 51, 26], ['lantern', 51, 33], ['lantern', 51, 39], ['lantern', 51, 54], ['lantern', 51, 61], ['lantern', 51, 68],
+    ['tree', 51, 28, { tree: 'locust' }], ['tree', 50, 58, { tree: 'willow' }], ['tree', 50, 65, { tree: 'locust' }],
+    ['lantern', 60, 27], ['lantern', 60, 35],
+    // —— 西南：长信镖局 / 坊市 / 牡丹园 ——
+    ['lion', 4, 61], ['lion', 13, 61],
+    ['lantern', 4, 63], ['lantern', 14, 63], ['lantern', 29, 63], ['lantern', 38, 63], ['lantern', 47, 63],
+    ['lantern', 4, 73], ['lantern', 14, 73], ['lantern', 29, 73], ['lantern', 47, 73],
+    ['well', 49, 57],
+    ['tree', 30, 58, { tree: 'willow' }], ['tree', 37, 58, { tree: 'locust' }], ['tree', 3, 57, { tree: 'willow' }],
+    ['tree', 49, 52, { tree: 'locust' }], ['tree', 29, 52, { tree: 'locust' }],
+    ['tree', 5, 77, { tree: 'peach' }], ['tree', 24, 82, { tree: 'willow' }], ['tree', 10, 84, { tree: 'peach' }], ['tree', 7, 76, { tree: 'peach' }],
+    ['peony', 6, 79], ['peony', 10, 78], ['peony', 12, 82], ['peony', 5, 83], ['peony', 24, 79],
+    ['stonelamp', 17, 77], ['stonelamp', 23, 78], ['stonelamp', 13, 84],
+    ['rockery', 25, 77],
+    ['tree', 29, 80, { tree: 'locust' }], ['tree', 45, 79, { tree: 'willow' }], ['tree', 36, 83, { tree: 'peach' }],
+    // —— 东南：曲江园 ——
+    ['tree', 64, 49, { tree: 'peach' }], ['tree', 66, 60, { tree: 'willow' }], ['tree', 62, 62, { tree: 'peach' }],
+    ['tree', 60, 66, { tree: 'willow' }], ['tree', 66, 68, { tree: 'peach' }],
+    ['tree', 68, 50, { tree: 'peach' }], ['tree', 72, 50, { tree: 'peach' }],
+    ['rockery', 66, 62], ['rockery', 60, 59], ['bamboo', 65, 50], ['bamboo', 60, 68],
+    ['stonelamp', 62, 58], ['stonelamp', 65, 64], ['peony', 63, 66], ['peony', 64, 68],
+    // —— 慈恩寺庭院 ——
+    ['tree', 70, 55, { tree: 'pine' }], ['tree', 88, 55, { tree: 'pine' }],
+    ['tree', 69, 68, { tree: 'pine' }], ['tree', 88, 68, { tree: 'pine' }],
+    ['censer', 84, 60], ['lion', 71, 60], ['lion', 78, 60],
+    ['lantern', 69, 61], ['lantern', 88, 62], ['lantern', 69, 67],
+    // —— 曲江池 ——
+    ['tree', 91, 58, { tree: 'willow' }], ['tree', 91, 66, { tree: 'willow' }], ['tree', 91, 80, { tree: 'willow' }],
+    ['tree', 105, 56, { tree: 'peach' }], ['tree', 108, 65, { tree: 'willow' }], ['tree', 97, 85, { tree: 'willow' }],
+    ['reed', 92, 64], ['reed', 92, 77], ['reed', 107, 72], ['reed', 96, 84], ['reed', 104, 56],
+    ['lotus', 94, 76], ['lotus', 106, 67], ['lotus', 99, 82], ['lotus', 98, 60], ['lotus', 103, 78],
+    ['boat', 95, 62], ['boat', 104, 79, { flip: true }],
+    // —— 南门广场 ——
+    ['tree', 46, 72, { tree: 'willow' }], ['tree', 65, 72, { tree: 'locust' }],
+    ['tree', 46, 84, { tree: 'willow' }], ['tree', 65, 84, { tree: 'locust' }],
+    ['stall', 48, 74, { seed: 21 }], ['stall', 63, 74, { seed: 23 }], ['stall', 48, 81, { seed: 25 }],
+    ['lantern', 50, 72], ['lantern', 61, 72], ['lantern', 50, 84], ['lantern', 61, 84],
+    ['notice', 60, 77], ['crate', 49, 82], ['barrel', 62, 82],
+    // —— 野花 / 湖石（不阻挡）——
+    ['flower', 64, 59], ['flower', 67, 63], ['flower', 64, 67], ['flower', 43, 32], ['flower', 47, 35], ['flower', 49, 39],
+    ['flower', 8, 80], ['flower', 22, 77], ['flower', 11, 84], ['flower', 28, 76], ['flower', 90, 63], ['flower', 90, 78],
+    ['flower', 73, 52], ['flower', 88, 52],
+    ['rock', 63, 60], ['rock', 66, 66], ['rock', 44, 33], ['rock', 50, 28], ['rock', 89, 70], ['rock', 74, 84],
+  ];
+  const NON_BLOCKING = new Set(['flower', 'rock', 'lotus', 'reed', 'boat']);
+  for (const [kind, x, y, extra] of D) {
+    decors.push({ kind, x, y, ...(extra || {}) });
+    if (!NON_BLOCKING.has(kind)) blockAt(x, y);
   }
-  treeSpots.push(
-    { x: 4, y: 24, kind: 'locust' }, { x: 31, y: 22, kind: 'willow' },
-    { x: 52, y: 24, kind: 'willow' }, { x: 70, y: 22, kind: 'locust' },
-    { x: 4, y: 44, kind: 'willow' }, { x: 31, y: 42, kind: 'locust' },
-    { x: 52, y: 42, kind: 'locust' }, { x: 70, y: 44, kind: 'willow' },
-    { x: 16, y: 14, kind: 'willow' }, { x: 49, y: 14, kind: 'locust' },
-    { x: 16, y: 53, kind: 'locust' }, { x: 49, y: 53, kind: 'willow' },
-    { x: 70, y: 8, kind: 'willow' }, { x: 4, y: 8, kind: 'locust' },
-  );
-  for (const s of treeSpots) { decors.push({ kind: 'tree', x: s.x, y: s.y, tree: s.kind }); setTile(s.x, s.y, T_GRASS, true); }
-  for (const y of [10, 15, 20, 25, 37, 42, 47, 52]) {
-    decors.push({ kind: 'lantern', x: 35, y });
-    decors.push({ kind: 'lantern', x: 42, y: y + 1 });
-  }
-  decors.push({ kind: 'well', x: 17, y: 45 });
-  decors.push({ kind: 'stall', x: 34, y: 49 });
-  decors.push({ kind: 'stall', x: 43, y: 50 });
-  // 东门内侧灯笼（出城指引，避开东西大街石路 y28-33）
-  decors.push({ kind: 'lantern', x: 72, y: 26 });
-  decors.push({ kind: 'lantern', x: 72, y: 34 });
-  // 街市点缀：客栈酒旗、酒桶、货箱（v0.3.1）
-  decors.push({ kind: 'banner', x: 15, y: 12 });
-  decors.push({ kind: 'barrel', x: 5, y: 12 });
-  decors.push({ kind: 'barrel', x: 6, y: 12 });
-  decors.push({ kind: 'crate', x: 4, y: 13 });
-  decors.push({ kind: 'crate', x: 33, y: 50 });
-  decors.push({ kind: 'crate', x: 44, y: 51 });
 
   // NPC（tile 坐标 → 像素）
   const npcs = CHANGAN_NPCS.map(n => ({ ...n, x: n.x * TILE, y: n.y * TILE }));
 
-  // 装饰所在 tile 统一覆盖为草地并阻挡（花草/石块可踩不在此列）
-  for (const d of decors) {
-    if (d.kind === 'flower' || d.kind === 'rock') continue;
-    setTile(d.x, d.y, T_GRASS, true);
-  }
-
   return {
     id: 'changan', name: '长安城',
-    groundDecors: [{ kind: 'compass', x: 40 * TILE + 8, y: 53 * TILE }],
-    w: MAP_W, h: MAP_H, tiles, blocked,
+    groundDecors: [{ kind: 'compass', x: 56 * TILE, y: 76.5 * TILE }],
+    w: W, h: H, tiles, blocked,
     buildings: BUILDINGS, arena: ARENA, decors,
-    gates: [GATE_S, GATE_N],
-    spawn: { x: 39.5 * TILE, y: 51.5 * TILE, dir: 'up' },
-    petSpawn: { x: 42.5 * TILE, y: 52 * TILE },
+    gates: GATES, palaceGate: PALACE_GATE, archways: ARCHWAYS,
+    spawn: { x: 56 * TILE, y: 79.5 * TILE, dir: 'up' },
+    petSpawn: { x: 58 * TILE, y: 80.5 * TILE },
     npcs,
     exits: [
-      // 东门 → 长安东郊
-      { x0: MAP_W - 2, y0: 28, x1: MAP_W - 1, y1: 31, to: 'east', sx: 3.5 * TILE, sy: 26.5 * TILE, sdir: 'right' },
+      // 东门春明门 → 长安东郊
+      { x0: 108, y0: 44, x1: 111, y1: 47, to: 'east', sx: 3.5 * TILE, sy: 26.5 * TILE, sdir: 'right' },
     ],
     battleZones: null, monsterPool: null,
   };
@@ -259,13 +509,13 @@ function buildEastSuburb() {
     id: 'east', name: '长安东郊',
     w: W, h: H, tiles, blocked,
     buildings: [], arena: null, decors,
-    gates: [],
+    gates: [], palaceGate: null, archways: [],
     spawn: { x: 3.5 * TILE, y: 26.5 * TILE, dir: 'right' },
     petSpawn: { x: 5 * TILE, y: 27.5 * TILE },
     npcs: [],
     exits: [
-      // 西侧入口 → 回长安（东门内侧）
-      { x0: 0, y0: 24, x1: 1, y1: 28, to: 'changan', sx: (MAP_W - 3.5) * TILE, sy: 29.5 * TILE, sdir: 'left' },
+      // 西侧入口 → 回长安（春明门内）
+      { x0: 0, y0: 24, x1: 1, y1: 28, to: 'changan', sx: 106.5 * TILE, sy: 45.5 * TILE, sdir: 'left' },
     ],
     // 遇敌区（整片野外）与怪物池
     battleZones: [{ x0: 8, y0: 4, x1: W - 9, y1: H - 6 }],
@@ -323,16 +573,19 @@ export function worldMinimapColors(world) {
   for (let y = 0; y < world.h; y++) {
     for (let x = 0; x < world.w; x++) {
       const t = world.tiles[y * world.w + x];
+      const b = bs.find(b => x >= b.bx && x < b.bx + b.bw && y >= b.by && y < b.by + b.bh);
+      if (b) { out[y * world.w + x] = PAL.mapBuilding; continue; }
       let c;
       switch (t) {
-        case T_STONE: case T_GATE: case T_PLAZA: c = PAL.mapRoad; break;
+        case T_STONE: case T_GATE: c = PAL.mapRoad; break;
+        case T_PLAZA: c = PAL.mapPlaza; break;
+        case T_IMPERIAL: c = PAL.mapImperial; break;
+        case T_MARKET: c = PAL.mapMarket; break;
+        case T_BRIDGE: c = PAL.mapBridge; break;
+        case T_WATER: c = PAL.mapWater; break;
+        case T_REDWALL: c = PAL.mapRedWall; break;
         case T_WALL: case T_CROWN: case T_BASE: c = PAL.mapWall; break;
-        case T_GRASS: {
-          const b = bs.find(b => x >= b.bx && x < b.bx + b.bw && y >= b.by && y < b.by + b.bh);
-          c = b ? PAL.mapBuilding : PAL.mapBg;
-          break;
-        }
-        default: c = PAL.mapBg;
+        case T_GRASS: default: c = PAL.mapBg;
       }
       out[y * world.w + x] = c;
     }

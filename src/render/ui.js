@@ -1,19 +1,22 @@
 // 端游式 HUD：左上状态面板 / 右上罗盘小地图 / 底部铜木操作栏 / 左下聊天框 / 坐标
 // 操作栏按钮命中区域导出给 main.js 做 hit test。
+// v0.7.0：适配 112×88 新城池小地图；整体上调字号、行高与面板尺寸，配合高分渲染提升可读性。
 
 import { VIEW_W, VIEW_H, TILE, PAL } from '../core/constants.js';
 import { worldMinimapColors } from '../core/world.js';
 
+const FONT = '"KaiTi", "STKaiti", "FangSong", "SimSun", serif';
+
 // —— 底部操作栏布局（供渲染与命中检测共用）——
 export const ACTION_BAR = {
-  x: VIEW_W / 2 - 158, y: VIEW_H - 40, w: 316, h: 36,
+  x: VIEW_W / 2 - 171, y: VIEW_H - 44, w: 342, h: 40,
   btns: [],
 };
 {
   const ids = ['person', 'skill', 'pet', 'bag', 'quest', 'system'];
   const labels = ['人物', '技能', '守护', '包裹', '任务', '系统'];
   ids.forEach((id, i) => {
-    ACTION_BAR.btns.push({ id, label: labels[i], x: ACTION_BAR.x + 10 + i * 51, y: ACTION_BAR.y + 5, w: 40, h: 26 });
+    ACTION_BAR.btns.push({ id, label: labels[i], x: ACTION_BAR.x + 17 + i * 52, y: ACTION_BAR.y + 5, w: 48, h: 30 });
   });
 }
 
@@ -63,23 +66,48 @@ function panel(ctx, x, y, w, h, alpha = 0.86) {
   }
 }
 
+// 带暗描边的文字（在亮色场景上保持清晰）
+function shadowText(ctx, text, x, y, color) {
+  ctx.fillStyle = 'rgba(0,0,0,0.85)';
+  ctx.fillText(text, x + 1, y + 1);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+}
+
 function bar(ctx, x, y, w, h, color, bg, ratio, label) {
   ctx.fillStyle = bg;
   ctx.fillRect(x, y, w, h);
   ctx.fillStyle = color;
   const fw = Math.round((w - 2) * Math.max(0, Math.min(1, ratio)));
   ctx.fillRect(x + 1, y + 1, fw, h - 2);
-  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.fillStyle = 'rgba(255,255,255,0.24)';
   ctx.fillRect(x + 1, y + 1, fw, 1);
   ctx.strokeStyle = 'rgba(0,0,0,0.85)';
   ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
-  ctx.strokeStyle = 'rgba(201,162,39,0.4)';
+  ctx.strokeStyle = 'rgba(201,162,39,0.45)';
   ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
   if (label) {
-    ctx.font = '8px "KaiTi", "SimSun", serif';
-    ctx.fillStyle = '#f0e6c8';
-    ctx.fillText(label, x + 3, y + h - 1);
+    ctx.font = `9px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(0,0,0,0.8)';
+    ctx.fillText(label, x + 4, y + h - 1.5);
+    ctx.fillStyle = '#f6edd4';
+    ctx.fillText(label, x + 3, y + h - 2.5);
   }
+}
+
+// 中英文逐字换行（按测量宽度）
+export function wrapText(ctx, text, maxWidth) {
+  const lines = [];
+  let cur = '';
+  for (const ch of String(text || '')) {
+    if (ch === '\n') { lines.push(cur); cur = ''; continue; }
+    const test = cur + ch;
+    if (cur && ctx.measureText(test).width > maxWidth) { lines.push(cur); cur = ch; }
+    else cur = test;
+  }
+  if (cur) lines.push(cur);
+  return lines.length ? lines : [''];
 }
 
 /** G: {world, hero, pet, sprites, chat, hoverBtn, heroName, time} */
@@ -87,39 +115,47 @@ export function drawHUD(ctx, G) {
   const { world, hero, pet, sprites: S, chat, hoverBtn, heroName } = G;
 
   /* 左上：头像 + 气血法力 */
-  panel(ctx, 4, 4, 154, 62);
+  panel(ctx, 4, 4, 180, 76);
   // 头像（取精灵头部+肩部）
   const headCv = S.hero['down0'];
   ctx.fillStyle = '#000';
-  ctx.fillRect(9, 10, 40, 46);
-  ctx.drawImage(headCv, 0, 0, 22, 24, 10, 11, 38, 42);
+  ctx.fillRect(9, 10, 44, 46);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(headCv, 0, 0, 22, 24, 10, 11, 42, 44);
   ctx.strokeStyle = PAL.uiBorderHi;
-  ctx.strokeRect(9.5, 10.5, 39, 45);
+  ctx.lineWidth = 1;
+  ctx.strokeRect(9.5, 10.5, 43, 45);
   // 名字 / 等级
-  ctx.font = '11px "KaiTi", "SimSun", serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = `bold 12px ${FONT}`;
   ctx.fillStyle = '#f4df9a';
-  ctx.fillText(heroName || '剑侠客', 54, 22);
-  ctx.font = '8px "KaiTi", "SimSun", serif';
-  ctx.fillStyle = PAL.uiTextDim;
-  ctx.fillText('人族 · 大唐官府', 54, 32);
+  ctx.fillText(heroName || '剑侠客', 58, 24);
+  ctx.font = `9px ${FONT}`;
+  ctx.fillStyle = '#b8a882';
+  ctx.fillText('人族 · 大唐官府', 58, 35);
   // 条
-  bar(ctx, 54, 36, 96, 7, PAL.hpRed, PAL.hpRedBg, 1, '气血 100/100');
-  bar(ctx, 54, 45, 96, 7, PAL.mpBlue, PAL.mpBlueBg, 1, '法力 100/100');
-  bar(ctx, 54, 54, 96, 5, PAL.xpGold, PAL.xpBg, 0.12, '');
+  bar(ctx, 58, 38, 118, 10, PAL.hpRed, PAL.hpRedBg, 1, '气血 100/100');
+  bar(ctx, 58, 50, 118, 10, PAL.mpBlue, PAL.mpBlueBg, 1, '法力 100/100');
+  bar(ctx, 58, 62, 118, 6, PAL.xpGold, PAL.xpBg, 0.12, '');
 
-  /* 右上：罗盘小地图 */
-  const mx = VIEW_W - 140, my = 4;
-  panel(ctx, mx, my, 136, 104);
-  ctx.font = '10px "KaiTi", "SimSun", serif';
+  /* 右上：罗盘小地图（112×88 原尺寸贴合，面板随城扩为 140×116） */
+  const mw = world.w, mh = world.h;
+  const panelW = Math.max(136, mw + 28), panelH = mh + 28;
+  const mx = VIEW_W - panelW - 4, my = 4;
+  panel(ctx, mx, my, panelW, panelH);
+  ctx.font = `11px ${FONT}`;
+  ctx.textAlign = 'center';
   ctx.fillStyle = '#f4df9a';
-  ctx.fillText((world.name || '').split('').join(' '), mx + 52, my + 14);
+  ctx.fillText((world.name || '').split('').join(' '), mx + panelW / 2, my + 16);
   ctx.strokeStyle = PAL.uiBorder;
-  ctx.beginPath(); ctx.moveTo(mx + 6, my + 18); ctx.lineTo(mx + 130, my + 18); ctx.stroke();
-  // 地图（76×60 → 1:1 像素，居中偏移）
-  const mmx = mx + 30, mmy = my + 22;
+  ctx.beginPath(); ctx.moveTo(mx + 8, my + 21); ctx.lineTo(mx + panelW - 8, my + 21); ctx.stroke();
+  ctx.textAlign = 'left';
+  const mmx = mx + Math.floor((panelW - mw) / 2), mmy = my + 23;
   ctx.drawImage(G.minimapCv, mmx, mmy);
-  ctx.strokeStyle = PAL.uiBorder;
-  ctx.strokeRect(mmx + 0.5, mmy + 0.5, world.w, world.h);
+  ctx.strokeStyle = 'rgba(201,162,39,0.55)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(mmx - 0.5, mmy - 0.5, mw + 1, mh + 1);
   const px = n => Math.round(n / TILE);
   // NPC 黄点
   for (const n of world.npcs) {
@@ -133,22 +169,24 @@ export function drawHUD(ctx, G) {
   if (Math.floor(G.time * 2) % 2 === 0) {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(mmx + px(hero.x) - 2, mmy + px(hero.y) - 2, 3, 3);
+    ctx.strokeStyle = 'rgba(201,162,39,0.9)';
+    ctx.strokeRect(mmx + px(hero.x) - 2.5, mmy + px(hero.y) - 2.5, 4, 4);
   }
 
   /* 顶中：场景名 */
-  ctx.font = '13px "KaiTi", "SimSun", serif';
+  ctx.font = `bold 15px ${FONT}`;
   ctx.textAlign = 'center';
-  ctx.fillStyle = 'rgba(0,0,0,0.5)';
+  ctx.fillStyle = 'rgba(0,0,0,0.65)';
   const sceneName = '— ' + (world.name || '').split('').join(' ') + ' —';
-  ctx.fillText(sceneName, VIEW_W / 2 + 1, 17);
-  ctx.fillStyle = '#e8dcbc';
-  ctx.fillText(sceneName, VIEW_W / 2, 16);
+  ctx.fillText(sceneName, VIEW_W / 2 + 1, 21);
+  ctx.fillStyle = '#f2e6c8';
+  ctx.fillText(sceneName, VIEW_W / 2, 20);
   ctx.textAlign = 'left';
 
   /* 底部操作栏 */
   const AB = ACTION_BAR;
   panel(ctx, AB.x, AB.y, AB.w, AB.h, 0.92);
-  ctx.font = '9px "KaiTi", "SimSun", serif';
+  ctx.font = `11px ${FONT}`;
   for (const b of AB.btns) {
     const hov = hoverBtn === b.id;
     ctx.fillStyle = hov ? '#4a3a1e' : '#2c2115';
@@ -157,38 +195,43 @@ export function drawHUD(ctx, G) {
     ctx.fillRect(b.x + 1, b.y + 1, b.w - 2, 1);
     ctx.fillStyle = 'rgba(0,0,0,0.45)';
     ctx.fillRect(b.x + 1, b.y + b.h - 2, b.w - 2, 1);
-    ctx.strokeStyle = hov ? '#ffe9a0' : 'rgba(201,162,39,0.5)';
+    ctx.strokeStyle = hov ? '#ffe9a0' : 'rgba(201,162,39,0.55)';
     ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
-    // 图标
+    // 图标（居中）
     for (const r of paintIcon(b.id)) {
-      ctx.fillStyle = r.c;
-      ctx.fillRect(b.x + 15 + r.x - 5, b.y + 3 + r.y, r.w, r.h);
+      ctx.fillStyle = hov ? '#ffe9a0' : r.c;
+      ctx.fillRect(b.x + Math.floor(b.w / 2) - 5 + r.x, b.y + 3 + r.y, r.w, r.h);
     }
+    ctx.textAlign = 'center';
     ctx.fillStyle = hov ? '#ffe9a0' : PAL.uiText;
-    ctx.fillText(b.label, b.x + 13, b.y + 22);
+    ctx.fillText(b.label, b.x + b.w / 2, b.y + 25);
+    ctx.textAlign = 'left';
   }
 
   /* 左下：聊天/系统消息（不压底部操作栏；无消息不画板） */
   if (chat.length) {
-  const cx = 4, cy = VIEW_H - 106, cw = 216, ch = 62;
-  ctx.fillStyle = 'rgba(10,8,6,0.5)';
-  ctx.fillRect(cx, cy, cw, ch);
-  ctx.strokeStyle = 'rgba(110,86,40,0.6)';
-  ctx.strokeRect(cx + 0.5, cy + 0.5, cw - 1, ch - 1);
-  ctx.font = '9px "KaiTi", "SimSun", serif';
-  chat.slice(-4).forEach((m, i) => {
-    ctx.globalAlpha = 0.55 + 0.15 * i;
-    ctx.fillStyle = m.color || '#d8ccb0';
-    ctx.fillText(m.text, cx + 6, cy + 14 + i * 14);
-  });
-  ctx.globalAlpha = 1;
+    const cx = 6, cy = AB.y - 66, cw = 240, ch = 62;
+    ctx.fillStyle = 'rgba(10,8,6,0.58)';
+    ctx.fillRect(cx, cy, cw, ch);
+    ctx.strokeStyle = 'rgba(110,86,40,0.65)';
+    ctx.strokeRect(cx + 0.5, cy + 0.5, cw - 1, ch - 1);
+    ctx.font = `10px ${FONT}`;
+    chat.slice(-4).forEach((m, i) => {
+      ctx.globalAlpha = 0.62 + 0.13 * i;
+      ctx.fillStyle = 'rgba(0,0,0,0.9)';
+      ctx.fillText(m.text, cx + 7, cy + 16 + i * 14 + 1);
+      ctx.fillStyle = m.color || '#d8ccb0';
+      ctx.fillText(m.text, cx + 6, cy + 16 + i * 14);
+    });
+    ctx.globalAlpha = 1;
   }
 
   /* 右下坐标 */
-  ctx.font = '9px "KaiTi", "SimSun", serif';
-  ctx.fillStyle = 'rgba(216,204,176,0.75)';
+  ctx.font = `10px ${FONT}`;
+  ctx.textAlign = 'right';
   const tx = Math.floor(hero.x / TILE), ty = Math.floor(hero.y / TILE);
-  ctx.fillText(`(${tx}, ${ty})`, VIEW_W - 56, VIEW_H - 6);
+  shadowText(ctx, `长安 (${tx}, ${ty})`, VIEW_W - 8, VIEW_H - 8, 'rgba(232,220,190,0.9)');
+  ctx.textAlign = 'left';
 }
 
 /** 预渲染小地图 canvas（启动时一次） */
@@ -207,46 +250,55 @@ export function buildMinimap(world) {
 /* ================= v0.2.0 追加：NPC 对话框 / 人物面板 / 背包面板 ================= */
 
 // 对话框布局（供渲染与命中检测共用）
-export const DIALOG_BOX = { x: 40, y: VIEW_H - 118, w: VIEW_W - 80, h: 76 };
+export const DIALOG_BOX = { x: 32, y: VIEW_H - 44 - 92, w: VIEW_W - 64, h: 88 };
 
 export function drawDialog(ctx, npcName, line, idx, total, shopTip = false) {
   const { x, y, w, h } = DIALOG_BOX;
-  panel(ctx, x, y, w, h, 0.9);
+  panel(ctx, x, y, w, h, 0.94);
   // 名字
-  ctx.font = '11px "KaiTi", "SimSun", serif';
+  ctx.font = `bold 12px ${FONT}`;
   ctx.fillStyle = '#f4df9a';
-  ctx.fillText(npcName, x + 10, y + 16);
-  // 台词（简单换行：每 30 字）
-  ctx.font = '10px "KaiTi", "SimSun", serif';
-  ctx.fillStyle = '#e8dcc0';
-  const text = line || '';
-  for (let i = 0; i * 30 < text.length; i++) {
-    ctx.fillText(text.slice(i * 30, i * 30 + 30), x + 12, y + 34 + i * 14);
-  }
+  ctx.fillText(npcName, x + 12, y + 19);
+  // 台词（按宽度自动换行，11px，行高 16）
+  ctx.font = `11px ${FONT}`;
+  ctx.fillStyle = '#ece2c8';
+  const lines = wrapText(ctx, line || '', w - 28).slice(0, 3);
+  lines.forEach((ln, i) => {
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    ctx.fillText(ln, x + 13, y + 39 + i * 16 + 1);
+    ctx.fillStyle = '#ece2c8';
+    ctx.fillText(ln, x + 12, y + 39 + i * 16);
+  });
   // 进度与提示
-  ctx.fillStyle = '#8a7442';
-  ctx.fillText(`${idx + 1}/${total}`, x + w - 46, y + 16);
+  ctx.font = `10px ${FONT}`;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#a8956a';
+  ctx.fillText(`${idx + 1}/${total}`, x + w - 12, y + 19);
   if (shopTip) {
     ctx.fillStyle = '#f4df9a';
-    ctx.fillText('点击打开商店 ▶', x + w - 96, y + h - 8);
+    ctx.fillText('点击打开商店 ▶', x + w - 12, y + h - 9);
   } else if ((idx + 1) < total) {
-    ctx.fillText('点击继续 ▼', x + w - 76, y + h - 8);
+    ctx.fillStyle = '#c9b382';
+    ctx.fillText('点击继续 ▼', x + w - 12, y + h - 9);
   } else {
-    ctx.fillText('点击关闭 ✕', x + w - 76, y + h - 8);
+    ctx.fillStyle = '#c9b382';
+    ctx.fillText('点击关闭 ✕', x + w - 12, y + h - 9);
   }
+  ctx.textAlign = 'left';
 }
 
 // —— 人物面板 ——
-export const PERSON_PANEL = { x: VIEW_W / 2 - 110, y: 40, w: 220, h: 190 };
+export const PERSON_PANEL = { x: VIEW_W / 2 - 124, y: 30, w: 248, h: 216 };
 
 export function drawPersonPanel(ctx, hero) {
   const { x, y, w, h } = PERSON_PANEL;
-  panel(ctx, x, y, w, h, 0.92);
-  ctx.font = '12px "KaiTi", "SimSun", serif';
+  panel(ctx, x, y, w, h, 0.94);
+  ctx.font = `bold 13px ${FONT}`;
   ctx.fillStyle = '#f4df9a';
-  ctx.fillText('人物 · ' + hero.name, x + 12, y + 20);
-  ctx.font = '10px "KaiTi", "SimSun", serif';
-  ctx.fillStyle = '#d8ccb0';
+  ctx.fillText('人物 · ' + hero.name, x + 14, y + 23);
+  ctx.strokeStyle = 'rgba(110,86,40,0.7)';
+  ctx.beginPath(); ctx.moveTo(x + 14, y + 30); ctx.lineTo(x + w - 14, y + 30); ctx.stroke();
+  ctx.font = `11px ${FONT}`;
   const rows = [
     ['门派', '大唐官府'],
     ['等级', 'Lv.' + hero.lv],
@@ -259,108 +311,136 @@ export function drawPersonPanel(ctx, hero) {
     ['银两', String(hero.gold) + ' 文'],
   ];
   rows.forEach(([k, v], i) => {
-    ctx.fillStyle = '#8a7442';
-    ctx.fillText(k, x + 18, y + 40 + i * 16);
-    ctx.fillStyle = '#e8dcc0';
-    ctx.fillText(v, x + 90, y + 40 + i * 16);
+    const yy = y + 48 + i * 17;
+    ctx.fillStyle = '#a8956a';
+    ctx.fillText(k, x + 18, yy);
+    ctx.fillStyle = '#ece2c8';
+    ctx.fillText(v, x + 96, yy);
   });
-  ctx.fillStyle = '#8a7442';
-  ctx.fillText('点击空白处关闭', x + w / 2 - 42, y + h - 8);
+  ctx.font = `10px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#a8956a';
+  ctx.fillText('点击空白处关闭', x + w / 2, y + h - 10);
+  ctx.textAlign = 'left';
 }
 function xpNeededStr(lv) { return String(lv * 80); }
 
 // —— 背包面板 ——
-export const BAG_PANEL = { x: VIEW_W / 2 - 110, y: 40, w: 220, h: 160 };
+export const BAG_PANEL = { x: VIEW_W / 2 - 124, y: 30, w: 248, h: 192 };
 // 物品行命中区（供 main 使用）：第 i 行
 export function bagItemRect(i) {
-  return { x: BAG_PANEL.x + 8, y: BAG_PANEL.y + 32 + i * 26, w: BAG_PANEL.w - 16, h: 22 };
+  return { x: BAG_PANEL.x + 8, y: BAG_PANEL.y + 36 + i * 28, w: BAG_PANEL.w - 16, h: 24 };
 }
 
 export function drawBagPanel(ctx, hero) {
   const { x, y, w, h } = BAG_PANEL;
-  panel(ctx, x, y, w, h, 0.92);
-  ctx.font = '12px "KaiTi", "SimSun", serif';
+  panel(ctx, x, y, w, h, 0.94);
+  ctx.font = `bold 13px ${FONT}`;
   ctx.fillStyle = '#f4df9a';
-  ctx.fillText('包裹 · 银两 ' + hero.gold + ' 文', x + 12, y + 20);
-  ctx.font = '10px "KaiTi", "SimSun", serif';
+  ctx.fillText('包裹 · 银两 ' + hero.gold + ' 文', x + 14, y + 23);
+  ctx.strokeStyle = 'rgba(110,86,40,0.7)';
+  ctx.beginPath(); ctx.moveTo(x + 14, y + 30); ctx.lineTo(x + w - 14, y + 30); ctx.stroke();
+  ctx.font = `11px ${FONT}`;
   const items = Object.entries(hero.items || {}).filter(([, n]) => n > 0);
   if (!items.length) {
-    ctx.fillStyle = '#8a7442';
-    ctx.fillText('空空如也……', x + 18, y + 46);
+    ctx.fillStyle = '#a8956a';
+    ctx.fillText('空空如也……', x + 20, y + 54);
   }
   items.forEach(([name, count], i) => {
-    const iy = y + 36 + i * 26;
-    // 行底（可点击）
+    const r = bagItemRect(i);
     ctx.fillStyle = 'rgba(201,162,39,0.12)';
-    ctx.fillRect(x + 8, iy - 4, w - 16, 22);
-    ctx.strokeStyle = 'rgba(201,162,39,0.4)';
-    ctx.strokeRect(x + 8.5, iy - 3.5, w - 17, 21);
-    ctx.fillStyle = '#e8dcc0';
-    ctx.fillText(name + ' ×' + count, x + 16, iy + 9);
-    ctx.fillStyle = '#8a7442';
-    ctx.fillText('点击使用', x + w - 62, iy + 9);
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = 'rgba(201,162,39,0.42)';
+    ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+    ctx.fillStyle = '#ece2c8';
+    ctx.fillText(name + ' ×' + count, r.x + 10, r.y + 17);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#c9b382';
+    ctx.fillText('点击使用', r.x + r.w - 10, r.y + 17);
+    ctx.textAlign = 'left';
   });
+  ctx.font = `10px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#a8956a';
+  ctx.fillText('点击物品使用 · 点击空白关闭', x + w / 2, y + h - 9);
+  ctx.textAlign = 'left';
 }
 
 /* ================= v0.3.0 追加：商店面板 / 守护栏面板 ================= */
 
 // —— 商店面板 ——
-export const SHOP_PANEL = { x: VIEW_W / 2 - 120, y: 36, w: 240, h: 200 };
+export const SHOP_PANEL = { x: VIEW_W / 2 - 136, y: 30, w: 272, h: 214 };
 export function shopRowRect(i) {
-  return { x: SHOP_PANEL.x + 8, y: SHOP_PANEL.y + 34 + i * 26, w: SHOP_PANEL.w - 16, h: 22 };
+  return { x: SHOP_PANEL.x + 8, y: SHOP_PANEL.y + 38 + i * 28, w: SHOP_PANEL.w - 16, h: 24 };
 }
 export function drawShopPanel(ctx, G) {
   const shop = G.shopData;
   const hero = G.hero;
   const { x, y, w, h } = SHOP_PANEL;
-  panel(ctx, x, y, w, h, 0.92);
-  ctx.font = '12px "KaiTi", "SimSun", serif';
+  panel(ctx, x, y, w, h, 0.94);
+  ctx.font = `bold 13px ${FONT}`;
   ctx.fillStyle = '#f4df9a';
-  ctx.fillText(shop.name + ' · 银两 ' + hero.gold + ' 文', x + 12, y + 20);
-  ctx.font = '10px "KaiTi", "SimSun", serif';
+  ctx.fillText(shop.name + ' · 银两 ' + hero.gold + ' 文', x + 14, y + 23);
+  ctx.strokeStyle = 'rgba(110,86,40,0.7)';
+  ctx.beginPath(); ctx.moveTo(x + 14, y + 30); ctx.lineTo(x + w - 14, y + 30); ctx.stroke();
+  ctx.font = `11px ${FONT}`;
   (G.shopRows || []).forEach((info, i) => {
     const r = shopRowRect(i);
     ctx.fillStyle = 'rgba(201,162,39,0.12)';
     ctx.fillRect(r.x, r.y, r.w, r.h);
-    ctx.strokeStyle = 'rgba(201,162,39,0.4)';
+    ctx.strokeStyle = 'rgba(201,162,39,0.42)';
     ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
-    ctx.fillStyle = '#e8dcc0';
-    ctx.fillText(info.name, r.x + 8, r.y + 15);
-    ctx.fillStyle = '#9a8a60';
-    ctx.fillText(info.detail.slice(0, 13), r.x + 78, r.y + 15);
+    ctx.fillStyle = '#ece2c8';
+    ctx.fillText(info.name, r.x + 10, r.y + 17);
+    ctx.fillStyle = '#a8956a';
+    ctx.fillText(info.detail.slice(0, 12), r.x + 86, r.y + 17);
+    ctx.textAlign = 'right';
     ctx.fillStyle = '#f4df9a';
-    ctx.fillText(info.price + ' 文', r.x + r.w - 44, r.y + 15);
+    ctx.fillText(info.price + ' 文', r.x + r.w - 10, r.y + 17);
+    ctx.textAlign = 'left';
   });
-  ctx.fillStyle = '#8a7442';
-  ctx.fillText('点击货物购买 · 点击空白关闭', x + w / 2 - 66, y + h - 8);
+  ctx.font = `10px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#a8956a';
+  ctx.fillText('点击货物购买 · 点击空白关闭', x + w / 2, y + h - 9);
+  ctx.textAlign = 'left';
 }
+
 // —— 守护栏面板 ——
-export const GUARD_PANEL = { x: VIEW_W / 2 - 120, y: 36, w: 240, h: 200 };
+export const GUARD_PANEL = { x: VIEW_W / 2 - 136, y: 30, w: 272, h: 214 };
 export function guardRowRect(i) {
-  return { x: GUARD_PANEL.x + 8, y: GUARD_PANEL.y + 34 + i * 30, w: GUARD_PANEL.w - 16, h: 26 };
+  return { x: GUARD_PANEL.x + 8, y: GUARD_PANEL.y + 38 + i * 38, w: GUARD_PANEL.w - 16, h: 34 };
 }
 export function drawGuardiansPanel(ctx, roster, activePet) {
   const { x, y, w, h } = GUARD_PANEL;
-  panel(ctx, x, y, w, h, 0.92);
-  ctx.font = '12px "KaiTi", "SimSun", serif';
+  panel(ctx, x, y, w, h, 0.94);
+  ctx.font = `bold 13px ${FONT}`;
   ctx.fillStyle = '#f4df9a';
-  ctx.fillText('守护栏 · ' + roster.length + ' 只', x + 12, y + 20);
-  ctx.font = '10px "KaiTi", "SimSun", serif';
-  roster.forEach((g, i) => {
+  ctx.fillText('守护栏 · ' + roster.length + ' 只', x + 14, y + 23);
+  ctx.strokeStyle = 'rgba(110,86,40,0.7)';
+  ctx.beginPath(); ctx.moveTo(x + 14, y + 30); ctx.lineTo(x + w - 14, y + 30); ctx.stroke();
+  roster.slice(0, 4).forEach((g, i) => {
     const r = guardRowRect(i);
     const active = g === activePet;
     ctx.fillStyle = active ? 'rgba(201,162,39,0.28)' : 'rgba(201,162,39,0.12)';
     ctx.fillRect(r.x, r.y, r.w, r.h);
-    ctx.strokeStyle = active ? 'rgba(244,223,154,0.8)' : 'rgba(201,162,39,0.4)';
+    ctx.strokeStyle = active ? 'rgba(244,223,154,0.85)' : 'rgba(201,162,39,0.42)';
     ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
-    ctx.fillStyle = '#e8dcc0';
-    ctx.fillText(`${g.name} Lv.${g.lv}`, r.x + 8, r.y + 16);
-    ctx.fillStyle = '#9a8a60';
-    ctx.fillText(`气血 ${g.hp}/${g.maxHp} · 攻 ${g.atk}`, r.x + 8, r.y + 25 - 3);
-    ctx.fillStyle = active ? '#f4df9a' : '#8a7442';
-    ctx.fillText(active ? '出战中' : '点击出战', r.x + r.w - 58, r.y + 16);
+    ctx.font = `11px ${FONT}`;
+    ctx.fillStyle = '#ece2c8';
+    ctx.fillText(`${g.name} Lv.${g.lv}`, r.x + 10, r.y + 15);
+    ctx.font = `10px ${FONT}`;
+    ctx.fillStyle = '#b09a70';
+    ctx.fillText(`气血 ${g.hp}/${g.maxHp} · 攻击 ${g.atk}`, r.x + 10, r.y + 29);
+    ctx.font = `11px ${FONT}`;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = active ? '#f4df9a' : '#a8956a';
+    ctx.fillText(active ? '出战中' : '点击出战', r.x + r.w - 10, r.y + 19);
+    ctx.textAlign = 'left';
   });
-  ctx.fillStyle = '#8a7442';
-  ctx.fillText('战斗中捕捉妖物可扩充守护栏', x + w / 2 - 60, y + h - 8);
+  ctx.font = `10px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#a8956a';
+  ctx.fillText('战斗中捕捉妖物可扩充守护栏', x + w / 2, y + h - 9);
+  ctx.textAlign = 'left';
 }
-

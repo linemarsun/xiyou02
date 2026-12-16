@@ -1,7 +1,9 @@
 // 标题界面与角色创建界面（夜景长安程序化背景 + 像素立绘）
 
-import { VIEW_W, VIEW_H, PAL } from '../core/constants.js';
+import { VIEW_W, VIEW_H, PAL, VERSION } from '../core/constants.js';
 import { noise, seeded } from '../core/pixel.js';
+
+const FONT = '"KaiTi", "STKaiti", "FangSong", "SimSun", serif';
 
 // 标题按钮布局（供渲染与命中检测共用）
 export const TITLE_BUTTONS = [
@@ -113,7 +115,7 @@ function goldButton(ctx, b, hover) {
   ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
   ctx.strokeStyle = 'rgba(0,0,0,0.8)';
   ctx.strokeRect(b.x - 0.5, b.y - 0.5, b.w + 1, b.h + 1);
-  ctx.font = '13px "KaiTi", "STKaiti", serif';
+  ctx.font = `14px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.fillStyle = hover ? '#ffe9a0' : '#e8cf8a';
   ctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + 5);
@@ -138,31 +140,31 @@ export function drawTitle(ctx, backdropCv, hasSave, hoverId) {
   ctx.fillRect(VIEW_W / 2 + 136, 94, 2, 7);
   ctx.fillRect(VIEW_W / 2 + 132, 100, 6, 1);
   // 标题
-  ctx.font = '44px "KaiTi", "STKaiti", serif';
+  ctx.font = `44px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(0,0,0,0.65)';
   ctx.fillText('大 话 西 游 3', VIEW_W / 2 + 3, 116 + 3);
   ctx.fillStyle = '#e8cf8a';
   ctx.fillText('大 话 西 游 3', VIEW_W / 2, 116);
-  ctx.strokeStyle = 'rgba(120,90,20,0.8)';
+  ctx.strokeStyle = 'rgba(120,90,20,0.75)';
   ctx.lineWidth = 1;
   ctx.strokeText('大 话 西 游 3', VIEW_W / 2, 116);
-  ctx.font = '15px "KaiTi", serif';
+  ctx.font = `16px ${FONT}`;
   ctx.fillStyle = '#c8b070';
-  ctx.fillText('· 像 素 复 刻 ·', VIEW_W / 2, 146);
-  ctx.font = '10px "KaiTi", serif';
-  ctx.fillStyle = 'rgba(200,184,140,0.85)';
-  ctx.fillText('写 实 比 例 · 非 Q 版 · 端 游 味 —— 同 人 致 敬 Demo', VIEW_W / 2, 170);
+  ctx.fillText('· 像 素 复 刻 ·', VIEW_W / 2, 147);
+  ctx.font = `11px ${FONT}`;
+  ctx.fillStyle = 'rgba(200,184,140,0.88)';
+  ctx.fillText('写 实 比 例 · 非 Q 版 · 端 游 味 —— 同 人 致 敬 Demo', VIEW_W / 2, 171);
   ctx.textAlign = 'left';
   // 按钮
   const btns = hasSave ? TITLE_BUTTONS_WITH_SAVE : TITLE_BUTTONS;
   for (const b of btns) goldButton(ctx, b, hoverId === b.id);
   // 版本
-  ctx.font = '9px "KaiTi", serif';
-  ctx.fillStyle = 'rgba(154,138,96,0.9)';
-  ctx.fillText('v0.3.1「焕新」· 长安城 · 东郊历练 · 集市与驯守', 8, VIEW_H - 8);
+  ctx.font = `10px ${FONT}`;
+  ctx.fillStyle = 'rgba(170,152,108,0.92)';
+  ctx.fillText(`v${VERSION}「长安焕新」· 含元殿 · 东西市 · 曲江池 · 东郊历练`, 8, VIEW_H - 7);
   ctx.textAlign = 'right';
-  ctx.fillText('WASD 移动 · 鼠标点击行走', VIEW_W - 8, VIEW_H - 8);
+  ctx.fillText('WASD 移动 · 鼠标点击行走', VIEW_W - 8, VIEW_H - 7);
   ctx.textAlign = 'left';
 }
 
@@ -172,13 +174,13 @@ export function drawSelect(ctx, heroIdleCv, nameText) {
   ctx.fillStyle = 'rgba(8,6,4,0.55)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   // 标题
-  ctx.font = '20px "KaiTi", serif';
+  ctx.font = `22px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.fillStyle = '#e8cf8a';
   ctx.fillText('创 建 角 色', VIEW_W / 2, 38);
-  ctx.font = '10px "KaiTi", serif';
+  ctx.font = `11px ${FONT}`;
   ctx.fillStyle = PAL.uiTextDim;
-  ctx.fillText('本期开放：剑侠客（人族 · 大唐官府）', VIEW_W / 2, 56);
+  ctx.fillText('本期开放：剑侠客（人族 · 大唐官府）', VIEW_W / 2, 57);
   ctx.textAlign = 'left';
 
   // 立绘（左区，4x 放大）
@@ -191,10 +193,10 @@ export function drawSelect(ctx, heroIdleCv, nameText) {
   ctx.fill();
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(heroIdleCv, cx - 22 * 4 / 2, cy - 48 * 4 + 12, 22 * 4, 48 * 4);
-  ctx.font = '11px "KaiTi", serif';
+  ctx.font = `12px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.fillStyle = '#f4df9a';
-  ctx.fillText('剑 侠 客', cx, cy + 34);
+  ctx.fillText('剑 侠 客', cx, cy + 36);
   ctx.textAlign = 'left';
 
   // 右侧属性面板
@@ -205,7 +207,7 @@ export function drawSelect(ctx, heroIdleCv, nameText) {
   ctx.strokeRect(px + 0.5, py + 0.5, pw - 1, ph - 1);
   ctx.strokeStyle = 'rgba(201,162,39,0.35)';
   ctx.strokeRect(px + 2.5, py + 2.5, pw - 5, ph - 5);
-  ctx.font = '11px "KaiTi", serif';
+  ctx.font = `12px ${FONT}`;
   const rows = [
     ['种  族', '人 族'],
     ['性  别', '男'],
@@ -215,14 +217,14 @@ export function drawSelect(ctx, heroIdleCv, nameText) {
     ['属  性', '体质 10 · 魔力 10 · 力量 10'],
     ['         ', '耐力 10 · 敏捷 10'],
     ['携行守护', '猴精（已随行）'],
-    ['出生地', '长安城 · 朱雀大街'],
+    ['出生地', '长安城 · 明德门广场'],
   ];
   rows.forEach(([k, v], i) => {
-    const yy = py + 24 + i * 16;
+    const yy = py + 25 + i * 17;
     ctx.fillStyle = PAL.uiTextDim;
     ctx.fillText(k, px + 16, yy);
     ctx.fillStyle = '#e8dcbc';
-    ctx.fillText(v, px + 78, yy);
+    ctx.fillText(v, px + 80, yy);
   });
   ctx.strokeStyle = 'rgba(110,86,40,0.7)';
   ctx.beginPath(); ctx.moveTo(px + 14, py + 34); ctx.lineTo(px + pw - 14, py + 34); ctx.stroke();
@@ -233,12 +235,12 @@ export function drawSelect(ctx, heroIdleCv, nameText) {
   ctx.strokeStyle = PAL.uiBorderHi;
   ctx.strokeRect(NAME_BOX.x + 0.5, NAME_BOX.y + 0.5, NAME_BOX.w - 1, NAME_BOX.h - 1);
   if (!nameText) {
-    ctx.font = '10px "KaiTi", serif';
+    ctx.font = `12px ${FONT}`;
     ctx.fillStyle = 'rgba(154,138,96,0.7)';
-    ctx.fillText('侠士名号', NAME_BOX.x + 10, NAME_BOX.y + 19);
+    ctx.fillText('侠士名号', NAME_BOX.x + 10, NAME_BOX.y + 20);
   }
 
-  ctx.font = '9px "KaiTi", serif';
+  ctx.font = `10px ${FONT}`;
   ctx.fillStyle = PAL.uiTextDim;
   ctx.fillText('创建后自动存档 · 下次可继续冒险', 12, VIEW_H - 12);
 }

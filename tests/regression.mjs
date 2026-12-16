@@ -1,11 +1,20 @@
 // 回归测试套件 —— Node 直测 core 纯模块（无需浏览器）
 // 运行：npm test
 
-import { VIEW_W, VIEW_H, TILE, MAP_W, MAP_H, PAL } from '../src/core/constants.js';
+import { VIEW_W, VIEW_H, TILE, MAP_W, MAP_H, PAL, VERSION } from '../src/core/constants.js';
 import {
   buildWorld, isBlocked, worldMinimapColors,
-  T_GRASS, T_STONE, T_CROWN, T_BASE, T_GATE, T_PLAZA, BUILDINGS, ARENA,
+  T_GRASS, T_STONE, T_CROWN, T_BASE, T_GATE, T_PLAZA, T_BRIDGE, T_WATER, T_IMPERIAL, T_REDWALL, T_MARKET,
+  BUILDINGS, ARENA, GATES, PALACE_GATE, ARCHWAYS, CHANGAN_NPCS,
 } from '../src/core/world.js';
+import {
+  paintMarketTile, paintWaterTile, paintBridgeTile, paintImperialTile, paintRedWallTile,
+  paintPalaceHall, paintPalaceGate, paintPagoda, paintInn, paintTempleHall, paintChurch, paintYamen,
+  paintPavilion, paintArchway, paintArenaBig, paintLion, paintCenser, paintStoneLamp, paintPeonyBed,
+  paintRockery, paintBamboo, paintNotice, paintCart, paintLotus, paintReed, paintBoat,
+  paintPeachTree, paintPineTree, PALACE_PLAQUE, PALACE_GATE_PLAQUE, INN_PLAQUE, TEMPLE_PLAQUE,
+  CHURCH_PLAQUE, YAMEN_PLAQUE, ARCH_PLAQUE, ARENA_PLAQUE,
+} from '../src/core/art_changan.js';
 import {
   makeActor, makeFollower, moveActor, seekVector, updateFollower, phaseFor, dirOf, mirrored,
 } from '../src/core/actors.js';
@@ -17,7 +26,7 @@ import {
 } from '../src/core/pixel.js';
 
 import { NPC_SKINS } from '../src/render/game.js';
-import { ACTION_BAR, paintIcon } from '../src/render/ui.js';
+import { ACTION_BAR, paintIcon, wrapText } from '../src/render/ui.js';
 import { paintTitleBackdrop, TITLE_BUTTONS, TITLE_BUTTONS_WITH_SAVE, NAME_BOX, NAME_BTN } from '../src/render/title.js';
 import { DIALOG_BOX, PERSON_PANEL, BAG_PANEL, bagItemRect } from '../src/render/ui.js';
 import {
@@ -48,80 +57,227 @@ section('地面草缘过渡');
   ok(paintPlazaTile(999, { s: true }).length > paintPlazaTile(999).length, '广场草缘过渡');
 }
 
-section('长安城世界生成');
+section('长安城世界生成（v0.7.0 复刻格局）');
 const world = buildWorld();
-ok(world.w === MAP_W && world.h === MAP_H, `世界尺寸 ${MAP_W}×${MAP_H}`);
+ok(world.w === MAP_W && world.h === MAP_H && MAP_W === 112 && MAP_H === 88, `世界尺寸 ${MAP_W}×${MAP_H}`);
 ok(world.tiles.length === MAP_W * MAP_H && world.blocked.length === MAP_W * MAP_H, 'tiles/blocked 数组长度一致');
 
-// 四门门洞可通行
+const tileAt = (x, y) => (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) ? -1 : world.tiles[y * MAP_W + x];
+const onMainRoad = (x, y) => (x >= 52 && x <= 59 && y >= 22 && y <= 85) || (y >= 42 && y <= 47 && x >= 2 && x <= 109);
+
+// 三门洞：明德门（南）/ 春明门（东）/ 金光门（西）；北侧为皇城不设门
 const gates = [];
 for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
   if (world.tiles[y * MAP_W + x] === T_GATE) gates.push([x, y]);
 }
-ok(gates.length === 40, `四门门洞共 40 格（实际 ${gates.length}）`);
+ok(gates.length === 28, `三门门洞共 28 格（实际 ${gates.length}）`);
 ok(gates.every(([x, y]) => !isBlocked(world, x, y)), '门洞全部可通行');
-ok(gates.filter(([x, y]) => y >= MAP_H - 2).length === 12, '南门门洞 12 格');
-ok(gates.filter(([x, y]) => y <= 1).length === 12, '北门门洞 12 格');
-ok(gates.filter(([x, y]) => x <= 1 || x >= MAP_W - 2).length === 16, '东西门门洞共 16 格');
+ok(gates.filter(([x, y]) => y >= MAP_H - 2).length === 12, '南门明德门 12 格');
+ok(gates.filter(([x, y]) => x >= MAP_W - 2).length === 8, '东门春明门 8 格');
+ok(gates.filter(([x, y]) => x <= 1).length === 8, '西门金光门 8 格');
+ok(gates.every(([, y]) => y >= 3), '北侧为皇城宫墙，不设城门');
 
-// 朱雀大街（南北御街 x36-41 全程石板，且未被建筑阻挡）
-let streetOk = true;
-for (let y = 2; y <= MAP_H - 3; y++) for (let x = 36; x <= 41; x++) {
-  const t = world.tiles[y * MAP_W + x];
-  if (t !== T_STONE && t !== T_PLAZA && t !== T_GATE) streetOk = false;
-}
-ok(streetOk, '朱雀大街南北贯通（石板/广场/门洞）');
-
-// 城墙环完整（外圈两格全阻挡，门洞除外）
+// 城墙环（外圈除门洞外全阻挡）
 let wallOk = true;
 for (let x = 0; x < MAP_W; x++) {
-  if (isBlocked(world, x, 0) !== (world.tiles[x] !== T_GATE)) wallOk = false;
-  if (isBlocked(world, x, MAP_H - 1) !== (world.tiles[(MAP_H - 1) * MAP_W + x] !== T_GATE)) wallOk = false;
+  if (!isBlocked(world, x, 0)) wallOk = false;
+  if (isBlocked(world, x, MAP_H - 1) !== (tileAt(x, MAP_H - 1) !== T_GATE)) wallOk = false;
+}
+for (let y = 2; y < MAP_H - 2; y++) {
+  if (isBlocked(world, 0, y) !== (tileAt(0, y) !== T_GATE)) wallOk = false;
+  if (isBlocked(world, MAP_W - 1, y) !== (tileAt(MAP_W - 1, y) !== T_GATE)) wallOk = false;
 }
 ok(wallOk, '城墙外圈除门洞外全部阻挡');
 
 // 四角角楼
-ok(world.tiles[0] === T_CROWN && world.tiles[MAP_W - 1] === T_CROWN
-  && world.tiles[(MAP_H - 1) * MAP_W] === T_CROWN && world.tiles[MAP_H * MAP_W - 1] === T_CROWN, '四角为垛口角楼');
+ok(tileAt(0, 0) === T_CROWN && tileAt(MAP_W - 1, 0) === T_CROWN
+  && tileAt(0, MAP_H - 1) === T_CROWN && tileAt(MAP_W - 1, MAP_H - 1) === T_CROWN, '四角为垛口角楼');
 
-// 建筑 footprint：全部阻挡、不压御街/广场
-let footOk = true;
+// 朱雀大街（x52-59）南北贯通 / 东西大街（y42-47）东西贯通
+let streetOk = true;
+for (let y = 22; y <= 85; y++) for (let x = 52; x <= 59; x++) {
+  if (![T_STONE, T_PLAZA, T_IMPERIAL, T_GATE].includes(tileAt(x, y))) streetOk = false;
+}
+ok(streetOk, '朱雀大街南北贯通（x52-59）');
+let ewOk = true;
+for (let x = 2; x <= 109; x++) for (let y = 42; y <= 47; y++) {
+  if (![T_STONE, T_BRIDGE].includes(tileAt(x, y))) ewOk = false;
+}
+ok(ewOk, '东西大街东西贯通（y42-47，跨清明渠石桥）');
+
+// 皇城：含元殿 / 朱红宫墙 / 朱雀门
+{
+  const palace = BUILDINGS.find(b => b.id === 'palace');
+  ok(palace && palace.art === 'palace' && palace.by + palace.bh <= 12, '含元殿位于皇城北部（专属画师 palace）');
+  let wallRows = true;
+  for (let x = 42; x <= 69; x++) {
+    if (tileAt(x, 2) !== T_REDWALL || !isBlocked(world, x, 2)) wallRows = false;
+    if (tileAt(x, 20) !== T_REDWALL && !(x >= 52 && x <= 59)) wallRows = false;
+  }
+  for (let y = 3; y <= 19; y++) {
+    if (tileAt(42, y) !== T_REDWALL || tileAt(69, y) !== T_REDWALL) wallRows = false;
+  }
+  ok(wallRows, '朱红宫墙合围皇城（x42-69 y2-20）');
+  let gateOpen = true;
+  for (let x = 52; x <= 59; x++) if (tileAt(x, 20) !== T_IMPERIAL || isBlocked(world, x, 20)) gateOpen = false;
+  ok(gateOpen, '朱雀门门洞（x52-59 y20）可通行');
+  ok(world.palaceGate && world.palaceGate.name === '朱雀门' && world.palaceGate.y === 21 * TILE, '朱雀门前置门楼数据');
+  ok(world.gates.length === 3 && world.gates.map(g => g.name).join() === '明德门,春明门,金光门', '三座城门楼数据齐备');
+  ok(world.archways.length === 1 && world.archways[0].label === '朱雀大街', '朱雀大街牌坊数据');
+  ok(GATES.length === 3 && PALACE_GATE.kind === 'palace' && ARCHWAYS[0].x === 56 * TILE, '门楼/牌坊导出常量');
+}
+
+// 地标建筑与东西市
+{
+  for (const [id, art] of [
+    ['inn', 'inn'], ['wine', 'inn'], ['church', 'church'], ['escort', 'yamen'], ['pagoda', 'pagoda'],
+    ['temple', 'temple'], ['teahouse', 'innTea'], ['qujiang_tea', 'innTea'], ['peony_pav', 'pavilion'], ['pavilion', 'pavilion'],
+  ]) {
+    const b = BUILDINGS.find(x => x.id === id);
+    ok(b && b.art === art, `地标建筑 ${id}（${art}）`);
+  }
+  ok(['grocery', 'medicine', 'smith', 'cloth', 'jewelry', 'toy', 'book', 'music', 'moon', 'pottery', 'flower'].every(id => BUILDINGS.some(b => b.id === id)), '东市名店齐备（杂货/回春堂/铁匠/布庄/月老祠…）');
+  ok(['bank', 'pawn', 'furniture', 'spice', 'jewel2', 'first'].every(id => BUILDINGS.some(b => b.id === id)), '西市名店齐备（钱庄/当铺/第一楼…）');
+  ok(tileAt(80, 14) === T_STONE && tileAt(30, 14) === T_STONE, '东西市石板街巷铺装');
+  ok(tileAt(75, 9) === T_MARKET && tileAt(5, 9) === T_MARKET, '东西市夯土市集铺装');
+}
+
+// 曲江池 / 清明渠 / 石桥
+{
+  let waterCnt = 0, bridgeCnt = 0, waterBlockedOk = true, bridgeOpenOk = true;
+  for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+    const t = tileAt(x, y);
+    if (t === T_WATER) { waterCnt++; if (!isBlocked(world, x, y)) waterBlockedOk = false; }
+    if (t === T_BRIDGE) { bridgeCnt++; if (isBlocked(world, x, y)) bridgeOpenOk = false; }
+  }
+  ok(waterCnt > 300 && waterBlockedOk, `水域 ${waterCnt} 格全部阻挡（清明渠 + 曲江池）`);
+  ok(bridgeCnt === 26 && bridgeOpenOk, `石桥 ${bridgeCnt} 格可通行（清明渠桥 + 画桥）`);
+  ok(tileAt(70, 20) === T_WATER && tileAt(70, 44) === T_BRIDGE && tileAt(100, 60) === T_WATER, '清明渠与曲江池水路正确');
+  ok(tileAt(98, 70) === T_PLAZA && tileAt(100, 68) === T_PLAZA && !isBlocked(world, 98, 70), '湖心岛铺装广场可站立（湖心亭四周）');
+  ok(tileAt(100, 71) === T_PLAZA && isBlocked(world, 100, 71), '湖心亭立于湖心岛中央（footprint 阻挡）');
+  ok(tileAt(95, 71) === T_BRIDGE && tileAt(92, 72) === T_BRIDGE && tileAt(98, 71) === T_BRIDGE, '画桥（x92-98 y71-72）横跨曲江池');
+}
+
+// 建筑 footprint：全部阻挡、不压主干道；比武台同理
+let footOk = true, roadOk = true;
 for (const b of BUILDINGS) {
   for (let y = b.by; y < b.by + b.bh; y++) for (let x = b.bx; x < b.bx + b.bw; x++) {
-    const t = world.tiles[y * MAP_W + x];
     if (!isBlocked(world, x, y)) footOk = false;
-    if (t === T_STONE || t === T_PLAZA) footOk = false; // 不压路
+    if (onMainRoad(x, y)) roadOk = false;
   }
 }
-ok(footOk, `全部 ${BUILDINGS.length} 栋建筑 footprint 阻挡且不压御街`);
+ok(footOk, `全部 ${BUILDINGS.length} 栋建筑 footprint 阻挡`);
+ok(roadOk, '建筑不压朱雀大街 / 东西大街');
 
 // 比武台
 {
-  let ab = true;
+  let ab = true, aRoad = false;
   for (let y = ARENA.by; y < ARENA.by + ARENA.bh; y++) for (let x = ARENA.bx; x < ARENA.bx + ARENA.bw; x++) {
     if (!isBlocked(world, x, y)) ab = false;
+    if (onMainRoad(x, y)) aRoad = true;
   }
-  ok(ab, '比武台 footprint 阻挡');
+  ok(ab && !aRoad, '比武台 footprint 阻挡且不压主干道');
 }
 
-// 出生点 / 守护初始 / NPC 均可站立
-ok(!isBlocked(world, Math.floor(world.spawn.x / TILE), Math.floor(world.spawn.y / TILE)), '主角出生点在朱雀大街上');
+// 出生点 / NPC 均可站立
+ok(!isBlocked(world, Math.floor(world.spawn.x / TILE), Math.floor(world.spawn.y / TILE)), '主角出生点在明德门内广场');
 ok(!isBlocked(world, Math.floor(world.spawn.x / TILE), Math.floor(world.spawn.y / TILE) - 1), '出生点上方无阻挡');
-for (const n of world.npcs) {
-  if (isBlocked(world, Math.floor(n.x / TILE), Math.floor(n.y / TILE))) ok(false, 'NPC 站位被阻挡：' + n.name);
+ok(!isBlocked(world, Math.floor(world.petSpawn.x / TILE), Math.floor(world.petSpawn.y / TILE)), '守护初始站位可通行');
+{
+  let npcStandOk = true;
+  for (const n of world.npcs) {
+    if (isBlocked(world, Math.floor(n.x / TILE), Math.floor(n.y / TILE))) { npcStandOk = false; ok(false, 'NPC 站位被阻挡：' + n.name); }
+  }
+  ok(npcStandOk, '全部 NPC 站位可通行');
 }
-ok(true, '全部 NPC 站位可通行');
+ok(world.npcs.length === 24, `长安 NPC 共 24 位（实际 ${world.npcs.length}）`);
+ok(world.npcs.every(n => n.dialog && n.dialog.length >= 2), '长安 NPC 台词齐备');
+ok(CHANGAN_NPCS.length === 24 && world.npcs.length === CHANGAN_NPCS.length, '长安 NPC 数据表与生成一致');
+for (const [name, shop] of [['货郎·张', 'grocery'], ['回春堂·华重生', 'medicine'], ['张铁匠·老邱', 'smith']]) {
+  const n = world.npcs.find(x => x.name === name);
+  ok(n && n.shop === shop, `商店 NPC「${name}」关联 ${shop}`);
+}
+ok(['official', 'monk', 'lady'].every(s => world.npcs.some(n => n.skin === s)), 'NPC 新换装（官服 / 僧袍 / 女装）均已使用');
 
-// 装饰不压御街
-const decorOnRoad = world.decors.filter(d => {
-  const t = world.tiles[d.y * MAP_W + d.x];
-  return t === T_STONE || t === T_PLAZA || t === T_GATE;
-});
-ok(decorOnRoad.length === 0, `装饰（树/灯/井/摊）无一压路（实际压路 ${decorOnRoad.length} 处）`);
+// 装饰：阻挡型不压主干道 / 水域 / 桥 / 门洞 / 宫墙；水生装饰只落在水面
+{
+  const AQUATIC = new Set(['lotus', 'reed', 'boat']);
+  const NON_BLOCKING = new Set(['flower', 'rock', 'lotus', 'reed', 'boat']);
+  const badDecor = world.decors.filter(d => {
+    const t = tileAt(d.x, d.y);
+    if (t === T_WATER) return !AQUATIC.has(d.kind);
+    if (NON_BLOCKING.has(d.kind)) return onMainRoad(d.x, d.y) || t === T_BRIDGE || t === T_GATE;
+    return onMainRoad(d.x, d.y) || t === T_BRIDGE || t === T_GATE || t === T_REDWALL;
+  });
+  ok(badDecor.length === 0, `装饰摆放合法（实际违规 ${badDecor.length} 处）`);
+  ok(world.decors.length > 150, `城区装饰丰富（${world.decors.length} 处）`);
+  ok(['tree', 'lantern', 'stonelamp', 'lion', 'censer', 'peony', 'rockery', 'bamboo', 'stall', 'boat', 'lotus', 'reed', 'notice', 'cart'].every(k => world.decors.some(d => d.kind === k)), '装饰类型齐备');
+  ok(world.groundDecors && world.groundDecors.some(g => g.kind === 'compass'), '明德门广场罗盘地饰');
+}
+
+// 连通性：从出生点出发，全部可走格均可到达（含东门出口、回城落点、湖心岛）
+{
+  const seen = new Uint8Array(MAP_W * MAP_H);
+  const sx = Math.floor(world.spawn.x / TILE), sy = Math.floor(world.spawn.y / TILE);
+  const stack = [sy * MAP_W + sx];
+  seen[sy * MAP_W + sx] = 1;
+  let reached = 0;
+  while (stack.length) {
+    const i = stack.pop(); reached++;
+    const x = i % MAP_W, y = (i - x) / MAP_W;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= MAP_W || ny >= MAP_H) continue;
+      const j = ny * MAP_W + nx;
+      if (seen[j] || world.blocked[j]) continue;
+      seen[j] = 1; stack.push(j);
+    }
+  }
+  let walkable = 0;
+  for (let i = 0; i < world.blocked.length; i++) if (!world.blocked[i]) walkable++;
+  ok(reached === walkable, `可走区域全连通（${reached}/${walkable}）`);
+  ok(seen[45 * MAP_W + 110] === 1, '东门春明门可达');
+  ok(seen[44 * MAP_W + 106] === 1, '东郊回城落点可达');
+  ok(seen[70 * MAP_W + 98] === 1, '湖心岛经画桥可达');
+  ok(seen[13 * MAP_W + 8] === 1, '长安客栈（战败复活点）可达');
+  ok(seen[12 * MAP_W + 56] === 1 && seen[19 * MAP_W + 56] === 1, '朱雀门 → 含元殿前御道可达');
+}
 
 // 小地图
 const mm = worldMinimapColors(world);
-ok(mm.length === MAP_W * MAP_H && new Set(mm).size >= 5, '小地图颜色索引完整且≥5 色');
+ok(mm.length === MAP_W * MAP_H && new Set(mm).size >= 8, `小地图颜色索引完整且≥8 色（实际 ${new Set(mm).size} 色）`);
+ok(worldMinimapColors(world).some(c => c === PAL.mapWater) && mm.some(c => c === PAL.mapImperial), '小地图含水域 / 御道色');
+
+/* ============ 1.5 长安专属画师 ============ */
+section('长安专属画师（地标 / 新地砖 / 市井装饰）');
+{
+  const tilePainters = [
+    ['市集夯土', paintMarketTile(51)], ['渠水', paintWaterTile(13)],
+    ['石桥', paintBridgeTile(5, { railN: true, railS: true })], ['御道', paintImperialTile(7)], ['宫墙', paintRedWallTile(3, 'a')],
+  ];
+  for (const [name, rs] of tilePainters) {
+    ok(rs.length > 0 && rs.every(r => r.x >= 0 && r.y >= 0 && r.x + r.w <= 16 && r.y + r.h <= 16), `${name}地砖输出在 16×16 内`);
+  }
+  ok(JSON.stringify(paintBridgeTile(5, { railN: true })) !== JSON.stringify(paintBridgeTile(5, { railN: true, railS: true })), '石桥南北栏杆变体不同');
+  const landmarks = [
+    ['含元殿', paintPalaceHall, 240, 168], ['朱雀门', paintPalaceGate, 136, 118], ['大雁塔', paintPagoda, 76, 176],
+    ['客栈茶楼', () => paintInn({ tea: true }), 120, 95], ['慈恩寺', paintTempleHall, 148, 94],
+    ['大秦寺', paintChurch, 124, 102], ['长信镖局', paintYamen, 148, 100], ['亭', paintPavilion, 72, 86],
+    ['牌坊', paintArchway, 136, 68], ['比武台', paintArenaBig, 120, 92],
+  ];
+  for (const [name, fn, W, H] of landmarks) {
+    const rs = fn();
+    const inBox = rs.every(r => r.x >= 0 && r.y >= 0 && r.x + r.w <= W && r.y + r.h <= H);
+    ok(rs.length > 60 && inBox, `${name}（${W}×${H}）构件丰富且不越界`);
+  }
+  const decorsArt = [paintLion, paintCenser, paintStoneLamp, paintPeonyBed, paintRockery, paintBamboo, paintNotice,
+    paintCart, paintLotus, paintReed, paintBoat, paintPeachTree, paintPineTree];
+  ok(decorsArt.every(fn => fn().length > 8 && fn().every(r => r.x >= 0 && r.y >= 0 && Number.isFinite(r.x + r.y + r.w + r.h))), '市井装饰非空且无负坐标');
+  ok(paintPeonyBed().some(r => r.c === '#d85a6a') && paintBoat().some(r => r.c === '#b23a2e'), '牡丹 / 画舫朱色点睛');
+  ok(PALACE_PLAQUE.text === '含元殿' && PALACE_GATE_PLAQUE.text === '朱雀门' && TEMPLE_PLAQUE.text === '慈恩寺'
+    && CHURCH_PLAQUE.text === '大秦寺' && YAMEN_PLAQUE.text === '长信镖局', '地标匾额文案（殿 / 门 / 寺 / 堂 / 镖局）');
+  ok(!!INN_PLAQUE && ARCH_PLAQUE.text === '朱雀大街' && ARENA_PLAQUE.text === '比武台', '客栈 / 牌坊 / 比武台匾额');
+}
 
 /* ============ 2. 剑侠客画师 ============ */
 section('剑侠客（写实比例）');
@@ -149,6 +305,9 @@ ok(heroBounds, '全部帧坐标在 20×44 界外扩 10px 安全区内');
   ok(rects.some(r => r.c === NPC_SKINS.guard.robe), '守门兵换装覆盖生效');
   const rects2 = paintHero('down', 0, NPC_SKINS.vendor);
   ok(rects2.some(r => r.c === NPC_SKINS.vendor.robe), '货郎换装覆盖生效');
+  for (const skin of ['official', 'monk', 'lady']) {
+    ok(!!NPC_SKINS[skin] && paintHero('down', 0, NPC_SKINS[skin]).some(r => r.c === NPC_SKINS[skin].robe), `NPC 换装 ${skin} 覆盖生效`);
+  }
 }
 // walk 相位腿部差异（down phase2 与 phase4 腿部矩形不同）
 {
@@ -208,20 +367,20 @@ ok(merge([R(1, 1, 1, 1, '#fff')], null, [R(2, 2, 1, 1, '#000')]).length === 2, '
 /* ============ 5. 行为逻辑 ============ */
 section('行为逻辑（移动/碰撞/跟随/动画）');
 {
-  const a = makeActor(39.5 * TILE, 50 * TILE, 'up');
-  // 向上走应撞建筑/障碍被挡（出生点上方 y<50 tile 39 是御街，可走）→ 向左走到御街外遇阻挡
+  const a = makeActor(56 * TILE, 60 * TILE, 'up');
+  const y0 = a.y;
   moveActor(a, 0, -1, world, 0.5);
-  ok(a.state === 'walk' && a.dir === 'up', '行走状态与朝向更新');
-  // 撞墙：往左走到城墙/摊位阻挡后位置稳定不再变化
-  const b = makeActor(37 * TILE, 50 * TILE, 'down');
-  for (let i = 0; i < 400; i++) moveActor(b, -1, 0, world, 0.016);
-  const x1 = b.x;
-  for (let i = 0; i < 60; i++) moveActor(b, -1, 0, world, 0.016);
-  ok(b.x === x1, '撞墙后位置稳定不再移动（阻挡语义）');
-  // 分轴滑动：御街可正常通行
-  const c = makeActor(39.5 * TILE, 52 * TILE, 'up');
+  ok(a.state === 'walk' && a.dir === 'up' && a.y < y0, '行走状态与朝向更新（朱雀大街）');
+  // 撞宫墙：皇城西园（x45）向北走，被 y=20 的朱红宫墙挡住后位置稳定不再变化
+  const b = makeActor(45.5 * TILE, 23.5 * TILE, 'down');
+  for (let i = 0; i < 400; i++) moveActor(b, 0, -1, world, 0.016);
+  const y1 = b.y;
+  for (let i = 0; i < 60; i++) moveActor(b, 0, -1, world, 0.016);
+  ok(b.y === y1 && b.y > 20 * TILE && b.y < 22 * TILE, `撞宫墙后位置稳定不再移动（停在 y=${b.y.toFixed(1)}）`);
+  // 分轴滑动：朱雀大街可正常通行
+  const c = makeActor(56 * TILE, 50 * TILE, 'up');
   moveActor(c, 0, -1, world, 0.016);
-  ok(c.y < 52 * TILE, '御街可正常通行');
+  ok(c.y < 50 * TILE, '御街可正常通行');
 }
 {
   const a = makeActor(100, 100, 'down');
@@ -269,6 +428,14 @@ ok(paintTitleBackdrop().length > 80, '标题夜色长安背景构件丰富');
 ok(TITLE_BUTTONS.length === 1 && TITLE_BUTTONS_WITH_SAVE.length === 2, '标题按钮布局完整');
 ok(NAME_BOX.y + NAME_BOX.h + 8 === NAME_BTN.y, '输入框与确认按钮纵向对齐（间距 8px）');
 ok(NAME_BOX.x + NAME_BOX.w <= VIEW_W && NAME_BTN.y + NAME_BTN.h <= VIEW_H, '输入框与按钮在视口内');
+ok(VERSION === '0.7.0', '版本号 v0.7.0');
+{
+  // 换行工具（用假 ctx 按 10px/字测量）
+  const fake = { measureText: t => ({ width: String(t).length * 10 }) };
+  const ls = wrapText(fake, '一二三四五六七', 40);
+  ok(ls.length === 2 && ls[0] === '一二三四' && ls[1] === '五六七', 'wrapText 按宽度逐字换行');
+  ok(wrapText(fake, '', 40).length === 1, 'wrapText 空串返回单行');
+}
 
 /* ================= v0.2.0 东郊历练：战斗 / 野外 / 怪物 ================= */
 
@@ -381,11 +548,19 @@ section('长安东郊与多地图');
   ok(inBattleZone(east, 1, 1) === null, '边界密林不遇敌');
 
   const ca = buildWorld('changan');
-  ok(exitAt(ca, MAP_W - 1, 29) && exitAt(ca, MAP_W - 1, 29).to === 'east', '长安东门通往东郊');
-  ok(exitAt(ca, 39, 58) === null, '南门暂未开放');
-  ok(ca.npcs.length === 6 && ca.npcs.every(n => n.dialog && n.dialog.length >= 2), '长安 NPC 台词齐备');
-  ok(['grocery', 'medicine', 'smith'].includes(ca.npcs[2].shop) && ca.npcs[4].shop === 'medicine' && ca.npcs[5].shop === 'smith', '商店 NPC 开店关联');
-  ok(!inBattleZone(ca, 39, 30), '城内安全区不遇敌');
+  ok(exitAt(ca, 108, 44) && exitAt(ca, 108, 44).to === 'east', '东门春明门通往东郊');
+  ok(exitAt(ca, 110, 45) && exitAt(ca, 110, 45).to === 'east' && exitAt(ca, 111, 47).to === 'east', '东门门洞整体为传送区');
+  ok(exitAt(ca, 56, 86) === null && exitAt(ca, 56, 87) === null, '南门明德门暂未开放（仅作地标）');
+  ok(exitAt(ca, 0, 45) === null && exitAt(ca, 1, 46) === null, '西门金光门暂未开放');
+  const toEast = ca.exits.find(e => e.to === 'east');
+  ok(!isBlocked(ca, Math.floor(toEast.sx / TILE), Math.floor(toEast.sy / TILE)), '长安去东郊落点可站立');
+  const backCa = east.exits.find(e => e.to === 'changan');
+  ok(!isBlocked(ca, Math.floor(backCa.sx / TILE), Math.floor(backCa.sy / TILE)), '东郊回城落点（春明门内）可站立');
+  ok(ca.tiles[Math.floor(backCa.sy / TILE) * MAP_W + Math.floor(backCa.sx / TILE)] === T_STONE, '东郊回城落点在春明门内石街上');
+  ok(ca.npcs.length === 24 && ca.npcs.every(n => n.dialog && n.dialog.length >= 2), '长安 NPC 24 位、台词齐备');
+  ok(ca.npcs.filter(n => n.shop).length === 3 && ['grocery', 'medicine', 'smith'].every(id => ca.npcs.some(n => n.shop === id)), '商店 NPC 开店关联（杂货/回春堂/铁匠）');
+  ok(!inBattleZone(ca, 56, 30), '城内安全区不遇敌');
+  ok(Object.keys(MAPS).length === 2 && MAPS.changan.w === MAP_W, '地图注册表尺寸与常量一致');
 
   // 遇敌随机表
   const pool = east.monsterPool;
@@ -417,17 +592,10 @@ section('战斗界面与面板布局');
   const DIALOG_BOX_ = DIALOG_BOX;
   ok(DIALOG_BOX_.y + DIALOG_BOX_.h <= VIEW_H && PERSON_PANEL.y + PERSON_PANEL.h <= VIEW_H && BAG_PANEL.y + BAG_PANEL.h <= VIEW_H, '对话/人物/包裹面板在视口内');
   const r0 = bagItemRect(0);
-  ok(r0.w === BAG_PANEL.w - 16 && r0.y === BAG_PANEL.y + 32, '背包行命中区与绘制对齐');
-}
-
-/* ============ 汇总 ============ */
-console.log('');
-if (fail === 0) {
-  console.log(`✅ 回归 ${pass}/${pass + 1 - 1} 全绿（共 ${pass} 条断言）`);
-} else {
-  console.log(`❌ 回归 ${pass} 绿 / ${fail} 红`);
-  for (const f of failures) console.error('   - ' + f);
-  process.exit(1);
+  ok(r0.w === BAG_PANEL.w - 16 && r0.y === BAG_PANEL.y + 36 && r0.h === 24, '背包行命中区与绘制对齐');
+  ok(DIALOG_BOX.x >= 0 && DIALOG_BOX.x + DIALOG_BOX.w <= VIEW_W && DIALOG_BOX.y > 44, '对话框不压左上状态面板与底部操作栏');
+  ok(shopRowRect(0).y === SHOP_PANEL.y + 38 && shopRowRect(0).h === 24, '商店行命中区与绘制对齐');
+  ok(guardRowRect(0).y === GUARD_PANEL.y + 38 && guardRowRect(0).h === 34, '守护栏行命中区与绘制对齐');
 }
 
 /* ================= v0.3.0 集市与驯守：商店 / 捕捉 / 守护栏 ================= */
@@ -499,4 +667,14 @@ section('守护捕捉与守护栏');
   ok(roster.length === 2 && roster[1].name === '野狗', '守护栏多条目');
   const switched = roster[1];
   ok(switched !== roster[0] && switched.lv === 2, '切换出战指向另一只守护');
+}
+
+/* ============ 汇总 ============ */
+console.log('');
+if (fail === 0) {
+  console.log(`✅ 回归 ${pass} 全绿（共 ${pass} 条断言）`);
+} else {
+  console.log(`❌ 回归 ${pass} 绿 / ${fail} 红`);
+  for (const f of failures) console.error('   - ' + f);
+  process.exit(1);
 }

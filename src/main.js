@@ -1,7 +1,7 @@
 // 装配入口：状态机 title → select → game ⇄ battle、输入、存档、聊天、地图切换、对话、面板、主循环
 
 import { VIEW_W, VIEW_H, TILE, VERSION } from './core/constants.js';
-import { buildWorld, exitAt, inBattleZone, rollEncounter } from './core/world.js';
+import { buildWorld, isBlocked, exitAt, inBattleZone, rollEncounter } from './core/world.js';
 import { makeActor, makeFollower, moveActor, seekVector, updateFollower } from './core/actors.js';
 import {
   makeHeroState, makePetState, makeGuardian, monsterAt, startBattle, command, battleTick, endBattle,
@@ -18,7 +18,17 @@ const SAVE_KEY = 'dahua3pixel_save_v2';
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
 ctx.imageSmoothingEnabled = false;
-canvas.width = VIEW_W; canvas.height = VIEW_H;
+// 高分辨率后备缓冲：逻辑坐标恒为 512×384，后备像素按物理像素整数倍放大（至少 2×）。
+// 像素精灵用最近邻放大保持颗粒感，文字/线条按高分直接绘制后 1:1 映射到屏幕，不再发糊。
+let HI = 2;
+function setBacking(hi) {
+  if (HI === hi && canvas.width === VIEW_W * hi && canvas.height === VIEW_H * hi) return;
+  HI = hi;
+  canvas.width = VIEW_W * hi;
+  canvas.height = VIEW_H * hi;
+  ctx.imageSmoothingEnabled = false;
+}
+setBacking(HI);
 
 const nameLayer = document.getElementById('name-layer');
 const nameBox = document.getElementById('name-box');
@@ -155,7 +165,14 @@ function applySave(save) {
   activeGuard = Math.min(save.activeGuard || 0, roster.length - 1);
   pet = roster[activeGuard];
   G.pet = pet;
-  switchMap(save.map || 'changan', save.x, save.y, save.dir);
+  // 旧版本存档（长安城格局已改）直接落回出生点；落点被阻挡时同样兜底
+  const stale = save.v !== VERSION;
+  switchMap(save.map || 'changan', stale ? undefined : save.x, stale ? undefined : save.y, save.dir);
+  if (isBlocked(world, Math.floor(hero.x / TILE), Math.floor(hero.y / TILE))) {
+    hero.x = world.spawn.x; hero.y = world.spawn.y; hero.dir = world.spawn.dir;
+    pet.x = hero.x + 26; pet.y = hero.y + 10;
+    centerCam(true);
+  }
 }
 
 /* ---------- 状态机 ---------- */
@@ -204,10 +221,11 @@ function confirmCreate() {
 }
 
 /* ---------- 战斗流程 ---------- */
-function enterBattle(enemyDefs) {
+function enterBattle(enemyDefs, forcedRng) {
   const enemies = enemyDefs.map(d => monsterAt(d.id, d.lv));
   fadeTo(() => {
     battle = startBattle(hero, pet, enemies, (Date.now() % 100000) | 0);
+    if (forcedRng) battle.rng = forcedRng;
     G.targeting = null;
     state = 'battle';
     pushMsg('【战斗】遭遇 ' + enemies.map(e => `${e.name} Lv.${e.lv}`).join('、') + '！', '#ff9a8a');
@@ -225,9 +243,10 @@ function finishBattle() {
     // 复活回城：气血减半
     hero.hp = Math.max(1, Math.floor(hero.maxHp / 2));
     hero.mp = Math.floor(hero.maxMp / 2);
-    pushMsg('【系统】你在悦来客栈醒来，守门兵把你抬了回来……', '#9a8a60');
+    pushMsg('【系统】你在长安客栈醒来，掌柜的差人把你抬了回来……', '#9a8a60');
     switchMap('changan');
-    hero.x = 39.5 * TILE; hero.y = 49 * TILE; hero.dir = 'up';
+    hero.x = 8.5 * TILE; hero.y = 13 * TILE; hero.dir = 'up';
+    pet.x = hero.x + 26; pet.y = hero.y + 10;
     centerCam(true);
   }
   // 捕获的守护入库
@@ -292,21 +311,28 @@ nameInput.addEventListener('keydown', e => {
 });
 
 /* ---------- 视口与相机 ---------- */
-function fitScale() {
-  const s = Math.min(window.innerWidth / VIEW_W, window.innerHeight / VIEW_H);
-  const i = Math.floor(s);
-  return i >= 1 ? i : Math.max(0.5, s);
-}
-function resize() {
-  const sc = fitScale();
+// 布局：按物理像素算整数倍率 HI，CSS 尺寸 × dpr = 后备缓冲像素（1:1，无重采样）
+function layout() {
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const raw = Math.min(window.innerWidth / VIEW_W, window.innerHeight / VIEW_H);
+  const steps = Math.floor(raw * dpr);
+  let sc = raw;
+  if (steps >= 2) {
+    const hi = Math.min(6, steps);
+    setBacking(hi);
+    sc = hi / dpr; // 保证 后备缓冲 = CSS 尺寸 × dpr
+  } else {
+    // 窗口极小 / 缩得很小：保持至少 2× 后备缓冲，由 CSS 缩回
+    setBacking(Math.max(2, Math.min(6, Math.ceil(raw * dpr))));
+  }
   canvas.style.width = (VIEW_W * sc) + 'px';
   canvas.style.height = (VIEW_H * sc) + 'px';
   syncNameLayer();
 }
-window.addEventListener('resize', resize);
-resize();
+window.addEventListener('resize', layout);
+layout();
 
-// HTML 输入层跟随 canvas 缩放定位
+// HTML 输入层跟随 canvas 缩放定位（内部按逻辑像素排版，整体 scale 与画布对齐）
 function syncNameLayer() {
   const r = canvas.getBoundingClientRect();
   const sc = r.width / VIEW_W;
@@ -316,7 +342,9 @@ function syncNameLayer() {
   nameLayer.style.height = r.height + 'px';
   nameBox.style.left = Math.round(NAME_BOX.x * sc) + 'px';
   nameBox.style.top = Math.round(NAME_BOX.y * sc) + 'px';
-  nameBox.style.width = Math.round(NAME_BOX.w * sc) + 'px';
+  nameBox.style.width = NAME_BOX.w + 'px';
+  nameBox.style.transform = `scale(${sc})`;
+  nameBox.style.transformOrigin = 'top left';
 }
 
 /* ---------- 输入 ---------- */
@@ -510,6 +538,9 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   G.time += dt;
+  // 每帧重置变换：逻辑坐标 512×384 → 后备缓冲物理像素
+  ctx.setTransform(HI, 0, 0, HI, 0, 0);
+  ctx.imageSmoothingEnabled = false;
 
   if (state === 'title') {
     drawTitle(ctx, backdropCv, !!save, G.hoverBtn);
@@ -629,13 +660,16 @@ if (qs.get('debug') === '1') {
     hero.x = parseFloat(qs.get('x') || String(hero.x));
     hero.y = parseFloat(qs.get('y') || String(hero.y));
     hero.dir = qs.get('dir') || hero.dir;
-    if (qs.get('talk') === '1' && npcs.length) openDialog(npcs[2]);
+    centerCam(true);
+    const npcIdx = parseInt(qs.get('npc') || '2', 10);
+    const shopNpc = () => npcs.find(n => n.shop === (qs.get('shopid') || 'grocery')) || npcs[2];
+    if (qs.get('talk') === '1' && npcs.length) openDialog(npcs[npcIdx] || npcs[2]);
     if (qs.get('guard') === '1') roster.push(attachActorFields(makeGuardian('treant', '树妖', 2), hero.x + 30, hero.y + 12));
-    if (qs.get('shop') === '1' && npcs.length) openShop(npcs[2]);
+    if (qs.get('shop') === '1' && npcs.length) openShop(shopNpc());
     if (qs.get('panel') === 'person') G.panel = 'person';
     if (qs.get('panel') === 'bag') G.panel = 'bag';
     if (qs.get('panel') === 'guardians') G.panel = 'guardians';
-    if (qs.get('panel') === 'shop' && npcs.length) openShop(npcs[2]);
+    if (qs.get('panel') === 'shop' && npcs.length) openShop(shopNpc());
   } else if (st === 'battle') {
     startGame('云飞扬', false);
     chat.length = 0;
@@ -643,8 +677,7 @@ if (qs.get('debug') === '1') {
     enterBattle([
       { id: qs.get('e1') || 'treant', lv: 1 },
       { id: qs.get('e2') || 'wildDog', lv: 1 },
-    ]);
-    battle.rng = (() => { let i = 0; const seq = [0.2, 0.9, 0.5, 0.3, 0.8, 0.4]; return () => seq[i++ % seq.length]; })();
+    ], (() => { let i = 0; const seq = [0.2, 0.9, 0.5, 0.3, 0.8, 0.4]; return () => seq[i++ % seq.length]; })());
   }
 }
 

@@ -39,6 +39,8 @@
       pointer-events: auto;
       position: absolute;
       display: flex; flex-direction: column;
+      transform-origin: top left;
+      /* 内部按 512×384 逻辑像素排版，整体由 main.js 按画布缩放比例 scale，与画布字号观感一致 */
     }
     #name-input {
       width: 100%;
@@ -48,8 +50,8 @@
       box-sizing: border-box;
       outline: none;
       color: #f0e6c8;
-      font-family: "KaiTi", "STKaiti", "SimSun", serif;
-      font-size: 15px;
+      font-family: "KaiTi", "STKaiti", "FangSong", "SimSun", serif;
+      font-size: 16px;
       padding: 0 8px;
       text-align: center;
       letter-spacing: 2px;
@@ -61,13 +63,13 @@
       background: linear-gradient(#3a2c12, #241a08);
       border: 2px solid #7a5c1e;
       color: #c9a227;
-      font-family: "KaiTi", "STKaiti", "SimSun", serif;
-      font-size: 14px;
+      font-family: "KaiTi", "STKaiti", "FangSong", "SimSun", serif;
+      font-size: 15px;
       letter-spacing: 6px;
       cursor: pointer;
     }
     #name-confirm:hover { color: #ffe9a0; border-color: #c9a227; background: linear-gradient(#4a3a18, #2c2008); }
-    #name-tip { margin-top: 5px; color: #9a8a60; font-size: 11px; text-align: center; letter-spacing: 1px; }
+    #name-tip { margin-top: 6px; color: #9a8a60; font-size: 11px; text-align: center; letter-spacing: 0; white-space: nowrap; }
   </style>
 </head>
 <body>
@@ -76,8 +78,7 @@
     <div id="name-box">
       <input id="name-input" maxlength="6" placeholder="侠士名号" autocomplete="off" />
       <button id="name-confirm">踏 入 长 安</button>
-      <div id="name-tip">1~6 字 · 回车或点击按钮创建</div>
-    </div>
+      <div id="name-tip">1~6 字 · 回车或点击按钮创建</div>    </div>
   </div>
   <script type="module" src="/src/main.js"></script>
 </body>
