@@ -69,7 +69,7 @@ export function drawBattle(ctx, G) {
   ctx.fillRect(0, 118, VIEW_W, 42);
   // 云
   ctx.fillStyle = 'rgba(240,238,230,0.55)';
-  for (const [cx, cy, cw] of [[60, 40, 60], [200, 70, 80], [400, 34, 50], [310, 100, 44]]) {
+  for (const [cx, cy, cw] of [[70, 92, 60], [200, 70, 80], [400, 34, 50], [310, 100, 44]]) {
     ctx.fillRect(cx, cy, cw, 8);
     ctx.fillRect(cx + 8, cy - 5, cw - 20, 5);
   }
