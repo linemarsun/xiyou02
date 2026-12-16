@@ -521,7 +521,7 @@ export function paintBanner() {
   ];
 }
 
-/* ================= 建筑：中式店铺 / 民居 v4（大屋顶 · 有纵深的屋舍） ================= */
+/* ================= 建筑：中式店铺 / 民居 v5（斜俯视屋舍 · 带侧面厚度与纵深） ================= */
 function strSeed(str) {
   let h = 2166136261;
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -529,28 +529,36 @@ function strSeed(str) {
 }
 function bldgSignSize(sign) {
   const sw = Math.max(18, sign.length * 9 + 8);
-  return { sw, sh: 11 };
+  return { sw, sh: 10 };
 }
-// 瓦坡高度：由数据里的 roofH 派生出醒目的大屋顶（屋顶约占立面一半，不再是一道薄檐）
+// 瓦坡高度：由数据里的 roofH 派生出醒目的大屋顶
 function bldgRoofR(roofH = 12) { return 12 + roofH; }       // 10→22, 12→24, 14→26, 16→28
 
 // 建筑几何（paintBuilding 与 buildingSignRect 共用，保证匾额位置一致）
+// v5 斜俯视：正面宽 w，右侧露出厚度面（横向后退 S、竖向抬升 D）；
+// 屋顶纵剖 = 后坡 backH + 正脊 4 + 前坡 R + 檐带 5，顶留 2px 给鸱吻/宝顶
 function bldgGeom(cfg) {
-  const { h = 44, roofH = 12, tiers } = cfg;
+  const { w = 96, h = 44, roofH = 12, tiers } = cfg;
   const two = tiers === 2;
   const R = bldgRoofR(roofH);
-  const plasterH = h >= 52 ? 30 : 26;
+  const D = w >= 96 ? 16 : 15;
+  const S = w >= 96 ? 10 : 9;
+  const Dmid = Math.round(D * 0.56);      // 正脊距前檐的纵深
+  const backH = D - Dmid;                 // 后坡可见高度
+  const sR = Math.round(S * Dmid / D);    // 正脊相对前檐中线的横向错位
+  const sW = S - 2, dW = D - 3;           // 墙体厚度面（略缩进檐下）
+  const plasterH = h >= 52 ? 36 : 32;
   const wallSpan = 4 + plasterH + 5;      // 额枋 + 白灰墙 + 青砖墙裙
   if (!two) {
-    const wallTop = R + 17;               // 正脊/鸱吻 8 + 脊带 4 + 瓦坡 R + 檐口 5
-    return { two: false, R, plasterH, wallSpan, wallTop, wallBottom: wallTop + wallSpan };
+    const wallTop = R + 11 + backH;
+    return { two: false, R, D, S, Dmid, backH, sR, sW, dW, plasterH, wallSpan, wallTop, wallBottom: wallTop + wallSpan };
   }
-  const R0 = 12, R1 = 8, upperH = 18;
-  const upperBottom = R0 + 17;
+  const R0 = 12, R1 = 8, upperH = 24;
+  const upperBottom = R0 + 11 + backH;
   const skirtTop = upperBottom + upperH;
   const skirtBottom = skirtTop + 2 + R1 + 5;
   return {
-    two: true, R, R0, R1, upperH, plasterH, wallSpan,
+    two: true, R, D, S, Dmid, backH, sR, sW, dW, R0, R1, upperH, plasterH, wallSpan,
     upperBottom, skirtTop, wallTop: skirtBottom, wallBottom: skirtBottom + wallSpan,
   };
 }
@@ -559,14 +567,14 @@ function bldgGeom(cfg) {
 export function buildingSignRect(cfg) {
   const { sw, sh } = bldgSignSize(cfg.sign || '');
   const g = bldgGeom(cfg);
-  return { x: Math.floor((cfg.w - sw) / 2), y: g.wallTop + 2, w: sw, h: sh };
+  return { x: Math.floor((cfg.w - sw) / 2), y: g.wallTop + 1, w: sw, h: sh };
 }
 
-// 中式坡顶屋舍 v4：参数化生成，门朝南。footprint 单位像素。
-// 结构：大屋顶（正脊+鸱吻/宝顶 · 梯形瓦坡逐行瓦垄 · 两侧垂脊与脊兽 · 瓦当滴水 · 翘角 · 檐椽）
-//       → 朱漆额枋（金钉彩画）→ 檐下投影 → 白灰墙（斑驳）→ 角柱柱础 → 青砖墙裙
-//       → 板门（门楣门簪/抱框门钉/铺首/门枕石/门槛）· 格扇窗 / 支摘窗（小瓦檐+石窗台）
-//       → 回纹金匾 · 朱红楹联 · 檐下灯笼 · 布幌子 · 门前陈设 → 台基与踏跺
+// 中式坡顶屋舍 v5（斜俯视）：参数化生成，门朝南、右侧露厚度面。
+// 体块：屋顶（后坡 + 右侧坡 + 前坡梯形瓦坡 + 正脊鸱吻 + 垂脊脊兽 + 瓦当滴水 + 檐椽翘角 + 右侧退檐）
+//       → 右侧墙（后退抬升的墙身 / 墙裙 / 侧窗 / 后台柱 / 台基侧面）
+//       → 正面：朱漆额枋 → 白灰墙 → 青砖墙裙 → 角柱柱础 → 板门 / 格扇窗（小瓦檐+石窗台）
+//       → 回纹金匾 · 楹联 · 檐下灯笼 · 布幌子 · 门前陈设 → 台基踏跺与投影
 // cfg: { w, h, roofH, sign, signBg, banner, id, tiers: 1|2 }
 export function paintBuilding(cfg) {
   const { w, h, roofH = 12, sign = '', signBg = PAL.signGold, banner = false, id = '' } = cfg;
@@ -575,6 +583,8 @@ export function paintBuilding(cfg) {
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
   const shop = !!sign;
   const G = bldgGeom(cfg);
+  const cx = w / 2;
+  const D = G.D, S = G.S, backH = G.backH, sR = G.sR, sW = G.sW, dW = G.dW;
 
   // —— 稳定风格：墙色 / 瓦色 / 装饰组合 / 屋顶式样 ——
   const WALLS = [
@@ -610,10 +620,37 @@ export function paintBuilding(cfg) {
   const ov = 9;
   const eaveW = w + ov * 2;
   const mir = (x, ww) => w - x - ww;
+  // 斜俯视明暗：右侧坡面偏暗、后坡最暗
+  const RF_SIDE = { tile: tintHex(RF.tile, 0.76), hi: tintHex(RF.hi, 0.72), dark: tintHex(RF.dark, 0.82) };
+  const RF_BACK = { tile: tintHex(RF.tile, 0.6), hi: tintHex(RF.hi, 0.56), dark: tintHex(RF.dark, 0.72) };
 
-  // 檐口带：瓦当滴水 + 檐下暗影 + 檐椽 + 两端翘角；返回檐口下沿
-  function eaveBand(eW, eaveY, big) {
-    const eX = Math.round((w - eW) / 2);
+  // 三角形侧坡（pA 脊端 / pB 后檐角 / pF 前檐角）：逐行填充 + 瓦垄
+  function hipFace(pA, pB, pF, tones) {
+    const yMin = Math.ceil(pB.y), yMax = pF.y;
+    for (let y = yMin; y < yMax; y++) {
+      let lx;
+      if (y <= pA.y) {
+        const t = (y - pB.y) / Math.max(1, pA.y - pB.y);
+        lx = pB.x + (pA.x - pB.x) * t;
+      } else {
+        const t = (y - pA.y) / Math.max(1, pF.y - pA.y);
+        lx = pA.x + (pF.x - pA.x) * t;
+      }
+      const tr = (y - pB.y) / Math.max(1, pF.y - pB.y);
+      const rx = pB.x + (pF.x - pB.x) * tr;
+      const x0 = Math.round(lx), x1 = Math.round(rx);
+      if (x1 - x0 < 1) continue;
+      const i = y - yMin;
+      let c = tones.tile;
+      if (i % 3 === 1) c = tones.hi; else if (i % 3 === 2) c = tones.dark;
+      out.push(R(x0, y, x1 - x0, 1, c));
+      const groove = tintHex(c, 0.62);
+      for (let gx = Math.ceil((x0 + 1) / 4) * 4; gx < x1 - 1; gx += 4) out.push(R(gx, y, 1, 1, groove));
+    }
+  }
+
+  // 前檐带：瓦当滴水 + 檐下暗影 + 檐椽 + 两端翘角；返回檐口下沿
+  function eaveBand(eX, eaveY, eW, big) {
     out.push(R(eX, eaveY, eW, 2, RF.ridge));
     for (let dx = eX + 1; dx < eX + eW - 2; dx += 4) {
       out.push(R(dx, eaveY, 2, 2, RF.tile));
@@ -633,10 +670,10 @@ export function paintBuilding(cfg) {
     const lift = big ? 0 : 2;
     const hornL = [
       [eX - 2, eaveY - 3, 2, 2, RF.ridge],
-      [eX - 5, eaveY - 1, 3, 3, RF.ridge], [eX - 5, eaveY - 1, 3, 1, RF.hi],
-      [eX - 8, eaveY - 4, 3, 2, RF.ridge], [eX - 8, eaveY - 4, 3, 1, RF.hi],
-      [eX - 4, eaveY + 1, 4, 1, RF.dark],
-      [eX - 9, eaveY - 6 + lift, 2, 1, CN.gold], [eX - 9, eaveY - 5 + lift, 1, 1, CN.goldHi],
+      [eX - 4, eaveY - 1, 3, 3, RF.ridge], [eX - 4, eaveY - 1, 3, 1, RF.hi],
+      [eX - 6, eaveY - 4, 3, 2, RF.ridge], [eX - 6, eaveY - 4, 3, 1, RF.hi],
+      [eX - 4, eaveY + 1, 3, 1, RF.dark],
+      [eX - 7, eaveY - 6 + lift, 2, 1, CN.gold], [eX - 7, eaveY - 5 + lift, 1, 1, CN.goldHi],
     ];
     for (const [x, y, ww, hh, c] of hornL) {
       out.push(R(x, y, ww, hh, c));
@@ -645,21 +682,69 @@ export function paintBuilding(cfg) {
     return eaveY + 5;
   }
 
-  // 大屋顶（庑殿/歇山/悬山/攒尖共用一个梯形瓦坡 + 两侧垂脊模型）
-  function hipRoof(topY, rW, eW, rh, big) {
-    const cx = w / 2;
-    const ridgeX = Math.round(cx - rW / 2);
-    const ridgeY = topY + 8;
-    const slopeTop = ridgeY + 4;
-    const eaveY = slopeTop + rh;
-    const sideRun = (eW - rW) / 2;
-    const spreadAt = (i) => Math.round(sideRun * (1 - Math.pow(1 - (rh > 1 ? i / (rh - 1) : 1), 1.35)));
+  // 右侧退檐：从右檐角 (xR, eaveY) 向后上方退去 D 的瓦当 / 暗影 / 檐椽，并带后檐角小翘角
+  function sideEaveBand(xR, eaveY) {
+    for (let u = 0; u < S; u++) {
+      const x = xR + u;
+      const y = eaveY - Math.round(D * u / S);
+      out.push(R(x, y, 1, 2, (u % 2 === 0) ? RF.tile : RF.ridge));
+      out.push(R(x, y, 1, 1, RF.hi));
+      if (u % 2 === 1) out.push(R(x, y + 1, 1, 1, RF.dark));
+      out.push(R(x, y + 2, 1, 1, '#1a130c'));
+      out.push(R(x, y + 3, 1, 2, (u % 2 === 0) ? '#b07c4a' : '#5a3a24'));
+      out.push(R(x, y + 4, 1, 1, (u % 2 === 0) ? '#7a4e2c' : '#38241a'));
+    }
+    const bx = xR + S, by = eaveY - D;
+    out.push(R(bx, by - 1, 2, 2, RF.ridge), R(bx, by - 1, 2, 1, RF.hi));
+    out.push(R(bx + 1, by - 3, 2, 2, RF.ridge), R(bx + 1, by - 3, 2, 1, RF.hi));
+    out.push(R(bx + 2, by - 5, 1, 2, CN.gold));
+    out.push(R(bx, by + 1, 3, 1, RF.dark));
+  }
 
-    // 1) 瓦坡逐行：瓦唇明暗（每 4 行一道）+ 瓦垄暗沟（每 4px）+ 正脊投影
+  // 主屋顶（斜俯视）：后坡 + 右侧坡 + 前坡 + 垂脊 + 正脊鸱吻/宝顶 + 前檐带 + 右侧退檐
+  function roofMain(topY, rW, eW, rh, big) {
+    const eX = Math.round((w - eW) / 2);
+    const xR = eX + eW;
+    const ridgeX0 = Math.round(cx - rW / 2) + sR;
+    const yEB = topY + 2;
+    const ridgeY = yEB + backH;
+    const slopeTop = ridgeY + 4;
+    const eaveYF = slopeTop + rh;
+
+    // 1) 后坡（远端坡面，逐行收窄、压暗）
+    for (let i = 0; i < backH; i++) {
+      const y = yEB + i;
+      const u = backH > 1 ? i / (backH - 1) : 1;
+      const lf = (eX + S) + (ridgeX0 - (eX + S)) * u;
+      const rt = (xR + S) + (ridgeX0 + rW - (xR + S)) * u;
+      const x0 = Math.round(lf), x1 = Math.round(rt);
+      let c = i % 4 === 1 ? RF_BACK.hi : RF_BACK.tile;
+      if (i === backH - 1) c = RF_BACK.dark;
+      out.push(R(x0, y, x1 - x0, 1, c));
+      const groove = tintHex(c, 0.62);
+      for (let gx = Math.ceil((x0 + 1) / 4) * 4; gx < x1 - 1; gx += 4) out.push(R(gx, y, 1, 1, groove));
+    }
+
+    // 2) 右侧坡（三角形：脊右端 → 后檐角 → 前檐角）+ 后斜脊
+    const pA = { x: ridgeX0 + rW, y: ridgeY };
+    const pB = { x: xR + S, y: yEB };
+    const pF = { x: xR, y: eaveYF };
+    hipFace(pA, pB, pF, RF_SIDE);
+    for (let y = yEB; y <= ridgeY; y++) {
+      const t = (y - yEB) / Math.max(1, ridgeY - yEB);
+      const x = Math.round(pB.x + (pA.x - pB.x) * t);
+      out.push(R(x - 2, y, 3, 1, RF.ridge), R(x - 2, y, 1, 1, RF.hi));
+    }
+
+    // 3) 前坡逐行（梯形瓦坡，带中心错位）
+    const leftTop = ridgeX0, rightTop = ridgeX0 + rW;
+    const spread = (i) => 1 - Math.pow(1 - (rh > 1 ? i / (rh - 1) : 1), 1.35);
     for (let i = 0; i < rh; i++) {
       const y = slopeTop + i;
-      const sp = spreadAt(i);
-      const x0 = ridgeX - sp, rw = rW + sp * 2;
+      const f = spread(i);
+      const x0 = Math.round(leftTop + (eX - leftTop) * f);
+      const x1 = Math.round(rightTop + (xR - rightTop) * f);
+      const rw = x1 - x0;
       const course = i % 4;
       let c = RF.tile;
       if (course === 1) c = RF.hi; else if (course === 3) c = RF.dark;
@@ -672,11 +757,12 @@ export function paintBuilding(cfg) {
       }
       if (i < 3) out.push(R(x0, y, rw, 1, 'rgba(0,0,0,0.16)'));
     }
-    // 2) 垂脊（两侧斜脊带 + 脊兽小点）
+    // 4) 垂脊（前坡两缘 + 脊兽）
     for (let i = 0; i < rh; i++) {
       const y = slopeTop + i;
-      const sp = spreadAt(i);
-      const xl = ridgeX - sp, xr = ridgeX + rW + sp - 1;
+      const f = spread(i);
+      const xl = Math.round(leftTop + (eX - leftTop) * f);
+      const xr = Math.round(rightTop + (xR - rightTop) * f) - 1;
       out.push(R(xl, y, 3, 1, RF.ridge), R(xl, y, 1, 1, RF.hi));
       out.push(R(xr - 2, y, 3, 1, RF.ridge), R(xr, y, 1, 1, RF.hi));
       if (i > 2 && i % 5 === 2) {
@@ -684,25 +770,24 @@ export function paintBuilding(cfg) {
         out.push(R(xr - 1, y, 2, 2, RF.tile), R(xr, y, 1, 1, RF.hi));
       }
     }
-    // 3) 正脊 + 筒瓦 + 鸱吻/宝顶
-    out.push(R(ridgeX - 2, ridgeY, rW + 4, 4, RF.ridge));
-    out.push(R(ridgeX - 2, ridgeY, rW + 4, 1, RF.hi));
-    out.push(R(ridgeX - 2, ridgeY + 3, rW + 4, 1, '#141a1e'));
-    for (let gx = ridgeX + 1; gx < ridgeX + rW - 2; gx += 5) {
+
+    // 5) 正脊 + 筒瓦 + 鸱吻/宝顶
+    out.push(R(ridgeX0 - 2, ridgeY, rW + 4, 4, RF.ridge));
+    out.push(R(ridgeX0 - 2, ridgeY, rW + 4, 1, RF.hi));
+    out.push(R(ridgeX0 - 2, ridgeY + 3, rW + 4, 1, '#141a1e'));
+    for (let gx = ridgeX0 + 1; gx < ridgeX0 + rW - 2; gx += 5) {
       out.push(R(gx, ridgeY + 1, 3, 2, RF.tile), R(gx, ridgeY + 1, 3, 1, RF.dark));
     }
     if (roofStyle === 2) {
-      // 宝顶：金珠 + 火焰尖
-      const mx = Math.round(cx);
+      const mx = Math.round(cx) + sR;
       out.push(R(mx - 4, ridgeY - 1, 8, 5, RF.ridge), R(mx - 4, ridgeY - 1, 8, 2, RF.hi), R(mx - 4, ridgeY - 1, 1, 5, RF.hi));
       out.push(R(mx - 2, ridgeY - 3, 4, 2, RF.ridge), R(mx - 2, ridgeY - 3, 4, 1, RF.hi));
       out.push(R(mx - 1, ridgeY - 6, 2, 3, CN.gold), R(mx - 1, ridgeY - 6, 1, 3, CN.goldHi));
       out.push(R(mx - 1, ridgeY - 8, 2, 2, CN.red));
     } else {
-      // 鸱吻：两端上卷 + 金尖
       const ow = roofStyle === 0 ? 6 : 4;
       for (const s of [-1, 1]) {
-        const bx = s < 0 ? ridgeX - ow - 1 : ridgeX + rW + 1;
+        const bx = s < 0 ? ridgeX0 - ow - 1 : ridgeX0 + rW + 1;
         out.push(R(bx, ridgeY - 1, ow + 1, 6, RF.ridge));
         out.push(R(s < 0 ? bx : bx + ow, ridgeY - 1, 1, 6, RF.hi));
         out.push(R(bx, ridgeY - 4, 3, 4, RF.ridge), R(bx, ridgeY - 4, 3, 1, RF.hi));
@@ -712,10 +797,111 @@ export function paintBuilding(cfg) {
         out.push(R(bx + 1, ridgeY + 1, 2, 2, RF.tile));
       }
     }
-    return eaveBand(eW, eaveY, big);
+    const bot = eaveBand(eX, eaveYF, eW, big);
+    sideEaveBand(xR, eaveYF);
+    return bot;
   }
 
-  // 腰檐（两层建筑的下层披檐）
+  // 右侧厚度面（单层 / 二层底层共用）：墙身 + 墙裙 + 侧窗 + 后台柱 + 台基侧面
+  function sideWallLower(wallTop) {
+    const pTop = wallTop + 4;
+    const plasterH = G.plasterH;
+    const dadoTop = pTop + plasterH;
+    const wallBottom = dadoTop + 5;
+    // 台基侧面（墙底以下 5px 台基，逐列上退）
+    for (let i = 0; i < sW + 2; i++) {
+      const u = (i + 1) / (sW + 2);
+      const dy = Math.round((dW + 1) * u);
+      const x = w + i;
+      const k = Math.max(0.6, 0.86 - i * 0.03);
+      out.push(R(x, wallBottom - dy, 1, 5, tintHex('#aca496', k)));
+      out.push(R(x, wallBottom - dy, 1, 1, tintHex('#d6cfc0', k)));
+      out.push(R(x, wallBottom - dy + 4, 1, 1, tintHex('#6c6456', k)));
+    }
+    // 墙身列
+    for (let i = 0; i < sW; i++) {
+      const u = (i + 1) / sW;
+      const dy = Math.round(dW * u);
+      const x = w + i;
+      const k = Math.max(0.74, 0.9 - i * 0.02);
+      const cBase = tintHex(W.base, k), cDk = tintHex(W.dark, k), cHi = tintHex(W.hi, k), cShade = tintHex(W.shade, k);
+      // 额枋（与正面朱漆横枋相接，向后延伸）
+      out.push(R(x, wallTop + 1 - dy, 1, 2, tintHex(CN.beam, k)));
+      out.push(R(x, wallTop + 1 - dy, 1, 1, tintHex(CN.beamHi, k)));
+      // 白灰墙 + 檐影 + 斑驳
+      out.push(R(x, pTop - dy, 1, plasterH, cBase));
+      out.push(R(x, pTop - dy, 1, 1, cShade));
+      out.push(R(x, pTop - dy, 1, 3, 'rgba(0,0,0,0.16)'));
+      const hsh = (i * 37 + 11) % 7;
+      out.push(R(x, pTop + 5 + hsh - dy, 1, 2, cDk));
+      if (hsh % 2 === 0) out.push(R(x, pTop + 15 + hsh - dy, 1, 1, cHi));
+      // 青砖墙裙
+      out.push(R(x, dadoTop - dy, 1, 5, tintHex('#9a9184', k)));
+      out.push(R(x, dadoTop - dy, 1, 1, tintHex('#b8b0a2', k)));
+      out.push(R(x, dadoTop + 3 - dy, 1, 1, tintHex('#827a6c', k)));
+      out.push(R(x, dadoTop + 4 - dy, 1, 1, tintHex('#6e6658', k)));
+      // 后台角柱（最后两列）
+      if (i >= sW - 2) {
+        out.push(R(x, pTop - dy, 1, plasterH + 5, i === sW - 1 ? CN.woodDk : CN.wood));
+        if (i === sW - 2) out.push(R(x, pTop - dy, 1, plasterH + 5, CN.woodHi));
+      }
+    }
+    // 侧窗（斜向格窗，让侧墙不空；逐列上退形成透视）
+    if (sW >= 6) {
+      const c0 = 2, c1 = Math.max(3, sW - 4);
+      const wy = pTop + 7, wh = 14;
+      for (let i = c0; i <= c1; i++) {
+        const dy = Math.round(dW * (i + 1) / sW);
+        const x = w + i;
+        const edge = (i === c0 || i === c1);
+        if (edge) {
+          out.push(R(x, wy - 2 - dy, 1, wh + 4, '#241810'));
+          out.push(R(x, wy - 2 - dy, 1, 1, tintHex(CN.woodHi, 0.72)));
+          out.push(R(x, wy + wh + 1 - dy, 1, 1, '#a89e8a'));
+        } else {
+          out.push(R(x, wy - dy, 1, wh, '#e2cf9c'));
+          out.push(R(x, wy - dy, 1, 2, '#f6eac2'));
+          out.push(R(x, wy - dy, 1, wh, 'rgba(90,58,36,0.10)'));
+          out.push(R(x, wy + Math.floor(wh / 2) - dy, 1, 1, '#5a3a24'));
+          out.push(R(x, wy + wh - 1 - dy, 1, 1, '#5a3a24'));
+        }
+      }
+    }
+  }
+
+  // 右侧厚度面（两层楼的上层）：额枋 + 白灰墙 + 侧格窗 + 回廊栏杆 + 角柱
+  function sideWallUpper(topY) {
+    const bottom = topY + G.upperH;
+    const pTop = topY + 3;
+    const fullH = bottom - pTop;
+    for (let i = 0; i < sW; i++) {
+      const u = (i + 1) / sW;
+      const dy = Math.round(dW * u);
+      const x = w + i;
+      const k = Math.max(0.74, 0.9 - i * 0.02);
+      out.push(R(x, topY + 1 - dy, 1, 2, tintHex(CN.beam, k)));
+      out.push(R(x, topY + 1 - dy, 1, 1, tintHex(CN.beamHi, k)));
+      out.push(R(x, pTop - dy, 1, fullH, tintHex(W.base, k)));
+      out.push(R(x, pTop - dy, 1, 1, tintHex(W.shade, k)));
+      out.push(R(x, pTop - dy, 1, 3, 'rgba(0,0,0,0.16)'));
+      // 上层侧格窗
+      if (i >= 2 && i <= sW - 3) {
+        const wy = pTop + 3 - dy, wh = 10;
+        out.push(R(x, wy - 1, 1, wh + 2, '#2a1d12'));
+        out.push(R(x, wy, 1, wh, '#dcc99a'));
+        out.push(R(x, wy, 1, 1, '#f8ecc4'));
+        out.push(R(x, wy + Math.floor(wh / 2), 1, 1, '#5a3a24'));
+      }
+      // 回廊栏杆（底部 4px）
+      const ry = bottom - 4 - dy;
+      out.push(R(x, ry, 1, 4, i % 2 ? tintHex(CN.beam, k) : tintHex(CN.wood, k)));
+      out.push(R(x, ry, 1, 1, tintHex(CN.woodHi, k)));
+      // 后台角柱
+      if (i >= sW - 2) out.push(R(x, pTop - dy, 1, fullH + 2, i === sW - 1 ? CN.woodDk : CN.wood));
+    }
+  }
+
+  // 腰檐（两层建筑的下层披檐，同样带回转侧面与退檐）
   function skirtRoof(topY, rh) {
     out.push(R(-1, topY, w + 2, 2, RF.ridge), R(-1, topY, w + 2, 1, RF.hi));
     const slopeTop = topY + 2;
@@ -735,10 +921,23 @@ export function paintBuilding(cfg) {
         for (let gx = Math.ceil((x0 + 1) / 4) * 4; gx < x0 + rw - 1; gx += 4) out.push(R(gx, y, 1, 1, groove));
       }
     }
-    return eaveBand(eaveW, eaveY, false);
+    const eX = Math.round((w - eaveW) / 2);
+    const xR = eX + eaveW;
+    // 披檐右侧（三角形：上缘贴墙 → 后檐角 → 前檐角）
+    const pA = { x: w + 2, y: topY + 2 };
+    const pB = { x: xR + S, y: eaveY - D };
+    const pF = { x: xR, y: eaveY };
+    hipFace(pA, pB, pF, RF_SIDE);
+    for (let y = Math.ceil(pB.y); y <= pA.y; y++) {
+      const t = (y - pB.y) / Math.max(1, pA.y - pB.y);
+      const x = Math.round(pB.x + (pA.x - pB.x) * t);
+      out.push(R(x - 1, y, 2, 1, RF.ridge), R(x - 1, y, 1, 1, RF.hi));
+    }
+    sideEaveBand(xR, eaveY);
+    return eaveBand(eX, eaveY, eaveW, false);
   }
 
-  // 上层楼层（额枋 + 格扇窗 + 回廊栏杆）
+  // 上层楼层（正面：额枋 + 格扇窗 + 回廊栏杆）
   function upperStory(topY) {
     const bottom = topY + G.upperH;
     out.push(R(-1, topY, w + 2, 3, '#2a1a10'));
@@ -756,7 +955,7 @@ export function paintBuilding(cfg) {
     // 上层格扇窗
     const n = w >= 92 ? 4 : 3;
     const ww = w >= 92 ? 12 : 11;
-    const wy = pTop + 2, wh = 7;
+    const wy = pTop + 3, wh = 11;
     const gap = Math.floor((w - 16 - n * ww) / (n - 1));
     for (let i = 0; i < n; i++) {
       const wx = 8 + i * (ww + gap);
@@ -767,7 +966,7 @@ export function paintBuilding(cfg) {
       out.push(R(wx, wy + Math.floor(wh / 2), ww, 1, '#5a3a24'));
       out.push(R(wx + 2, wy + 1, 2, 1, 'rgba(255,255,255,0.4)'));
     }
-    // 回廊栏杆（扶手 + 栏杆柱 + 腰板）
+    // 回廊栏杆（扶手 + 栏杆柱）
     const ry = bottom - 4;
     out.push(R(0, ry, w, 4, '#3a2416'));
     out.push(R(0, ry, w, 1, CN.woodHi));
@@ -798,7 +997,7 @@ export function paintBuilding(cfg) {
     noise(out, 0, plasterTop, w, G.plasterH, [W.dark, W.hi, W.dark], Math.floor(w * G.plasterH / 70), 1234 + w);
     out.push(R(0, plasterTop, w, 1, W.shade));
     out.push(R(0, plasterTop + 1, w, 1, W.dark));
-    out.push(R(0, plasterTop, w, 3, 'rgba(0,0,0,0.12)'));
+    out.push(R(0, plasterTop, w, 4, 'rgba(0,0,0,0.12)'));
     out.push(R(0, plasterTop, 2, G.plasterH + 5, 'rgba(0,0,0,0.10)'));
     out.push(R(w - 2, plasterTop, 2, G.plasterH + 5, 'rgba(0,0,0,0.16)'));
 
@@ -820,13 +1019,13 @@ export function paintBuilding(cfg) {
       out.push(R(px - 1, dadoTop + 2, 5, 3, '#c8c0b2'), R(px - 1, dadoTop + 2, 5, 1, '#e6dfd2'), R(px - 1, dadoTop + 4, 5, 1, '#8a8274'));
     }
 
-    // —— 定位 ——
-    const doorW = w >= 88 ? 18 : 16;
+    // —— 定位（门窗按人物身高放大：门高 27~31、窗高 16）——
+    const doorW = w >= 88 ? 20 : 18;
     const doorX = Math.floor((w - doorW) / 2);
     const doorBot = wallBottom;
-    const doorTop = plasterTop + 12;
+    const doorTop = plasterTop + 11;
     const doorH = doorBot - doorTop;
-    const winY = plasterTop + 8, winH = 12;
+    const winY = plasterTop + 9, winH = 16;
 
     // —— 窗（窗楣小瓦檐 + 窗框 + 格扇/支摘 + 石窗台）——
     const drawWindow = (wx, ww) => {
@@ -841,7 +1040,7 @@ export function paintBuilding(cfg) {
         out.push(R(wx, winY, ww, 1, '#f8ecc4'));
         out.push(R(wx, winY + winH - 1, ww, 1, '#c2ad7c'));
         for (let gx = wx + 2; gx < wx + ww - 1; gx += 3) out.push(R(gx, winY, 1, winH, '#5a3a24'));
-        out.push(R(wx, winY + 3, ww, 1, '#5a3a24'), R(wx, winY + 8, ww, 1, '#5a3a24'));
+        out.push(R(wx, winY + 5, ww, 1, '#5a3a24'), R(wx, winY + 11, ww, 1, '#5a3a24'));
         out.push(R(wx + 1, winY + 1, 2, 1, 'rgba(255,255,255,0.4)'));
       } else {
         const half = Math.floor(winH / 2);
@@ -876,7 +1075,7 @@ export function paintBuilding(cfg) {
     placeWindows(5, lMax, true);
     placeWindows(rMin, w - 5, false);
 
-    // —— 板门 ——
+    // —— 板门（放大到 27~31 高，与人物身高匹配）——
     out.push(R(doorX - 4, doorTop - 3, doorW + 8, 3, CN.woodDk));
     out.push(R(doorX - 4, doorTop - 3, doorW + 8, 1, CN.woodHi));
     out.push(R(doorX - 2, doorTop - 2, 2, 2, CN.gold), R(doorX - 2, doorTop - 2, 1, 1, CN.goldHi));
@@ -896,7 +1095,7 @@ export function paintBuilding(cfg) {
     }
     out.push(R(doorX + 1 + leafW, doorTop + 1, 1, lh, '#1e1208'));
     // 门钉（三行两列/扇）
-    for (const f of [0.26, 0.5, 0.74]) {
+    for (const f of [0.2, 0.45, 0.7]) {
       const yy = Math.round(doorTop + 2 + (lh - 3) * f);
       for (const dx of [2, 5]) {
         out.push(R(doorX + dx, yy, 1, 1, CN.gold));
@@ -916,7 +1115,7 @@ export function paintBuilding(cfg) {
     if (sign) {
       const { sw, sh } = bldgSignSize(sign);
       const sx = Math.floor((w - sw) / 2);
-      const sy = wallTop + 2;
+      const sy = wallTop + 1;
       out.push(R(sx - 2, sy - 1, sw + 4, sh + 2, '#33200f'));
       out.push(R(sx - 2, sy - 1, sw + 4, 1, '#6a4a2e'));
       out.push(R(sx - 2, sy + sh, sw + 4, 1, '#1c1008'));
@@ -934,20 +1133,20 @@ export function paintBuilding(cfg) {
 
     // —— 楹联 ——
     if (hasCouplet) {
-      for (const cx of [doorX - 8, doorX + doorW + 3]) {
+      for (const cx2 of [doorX - 8, doorX + doorW + 3]) {
         const cy0 = plasterTop + 11, cy1 = wallBottom - 2;
-        out.push(R(cx, cy0, 5, cy1 - cy0, '#b02e24'));
-        out.push(R(cx, cy0, 1, cy1 - cy0, '#d0453a'));
-        out.push(R(cx + 4, cy0, 1, cy1 - cy0, '#8a221c'));
-        out.push(R(cx, cy0, 5, 1, '#e8c96a'), R(cx, cy0 + 1, 5, 1, '#8a221c'));
-        out.push(R(cx, cy1 - 1, 5, 1, '#8a221c'));
+        out.push(R(cx2, cy0, 5, cy1 - cy0, '#b02e24'));
+        out.push(R(cx2, cy0, 1, cy1 - cy0, '#d0453a'));
+        out.push(R(cx2 + 4, cy0, 1, cy1 - cy0, '#8a221c'));
+        out.push(R(cx2, cy0, 5, 1, '#e8c96a'), R(cx2, cy0 + 1, 5, 1, '#8a221c'));
+        out.push(R(cx2, cy1 - 1, 5, 1, '#8a221c'));
         for (let yy = cy0 + 3; yy < cy1 - 3; yy += 4) {
-          out.push(R(cx + 2, yy, 1, 2, CN.gold), R(cx + 1, yy + 1, 3, 1, CN.gold));
+          out.push(R(cx2 + 2, yy, 1, 2, CN.gold), R(cx2 + 1, yy + 1, 3, 1, CN.gold));
         }
       }
     }
 
-    // —— 台基 + 踏跺 + 贴地阴影 ——
+    // —— 台基 + 踏跺 + 贴地阴影（含右侧退去的厚度面）——
     out.push(R(-2, wallBottom, w + 4, 5, '#b8b0a2'));
     out.push(R(-2, wallBottom, w + 4, 1, '#d6cfc0'));
     out.push(R(-2, wallBottom + 1, w + 4, 2, '#aca496'));
@@ -958,31 +1157,35 @@ export function paintBuilding(cfg) {
     out.push(R(doorX - 6, wallBottom + 5, doorW + 12, 2, '#b2aa9a'), R(doorX - 6, wallBottom + 5, doorW + 12, 1, '#d0c8b8'));
     out.push(R(doorX - 6, wallBottom + 6, doorW + 12, 1, '#7a7264'));
     out.push(R(-4, wallBottom + 7, w + 8, 2, 'rgba(0,0,0,0.30)'));
+    for (let i = 0; i < S + 2; i++) {
+      const y = wallBottom + 6 - Math.round(D * (i / (S + 1)));
+      out.push(R(w + 1 + i, y, 1, 2, 'rgba(0,0,0,0.26)'));
+    }
 
     // —— 门前陈设（花盆 / 酒坛 / 水缸）——
     const propAt = (px, kind) => {
       const py = wallBottom;
       if (kind === 0) {
-        out.push(R(px, py - 4, 6, 4, '#b06a42'), R(px, py - 4, 6, 1, '#d08a5a'), R(px + 5, py - 4, 1, 4, '#8a4e2e'));
+        out.push(R(px, py - 5, 6, 5, '#b06a42'), R(px, py - 5, 6, 1, '#d08a5a'), R(px + 5, py - 5, 1, 5, '#8a4e2e'));
         out.push(R(px, py - 1, 6, 1, '#8a4e2e'));
-        out.push(R(px + 1, py - 7, 4, 3, '#4a7a38'), R(px, py - 6, 6, 2, '#4a7a38'));
-        out.push(R(px + 1, py - 7, 2, 1, '#6aa04e'), R(px + 2, py - 5, 1, 1, '#3a642c'));
-        out.push(R(px + 1, py - 8, 1, 1, '#e87a8a'), R(px + 4, py - 8, 1, 1, '#e8c04a'));
+        out.push(R(px + 1, py - 8, 4, 3, '#4a7a38'), R(px, py - 7, 6, 2, '#4a7a38'));
+        out.push(R(px + 1, py - 8, 2, 1, '#6aa04e'), R(px + 2, py - 6, 1, 1, '#3a642c'));
+        out.push(R(px + 1, py - 9, 1, 1, '#e87a8a'), R(px + 4, py - 9, 1, 1, '#e8c04a'));
       } else if (kind === 1) {
-        out.push(R(px, py - 4, 7, 4, '#7a5434'), R(px + 1, py - 6, 5, 2, '#7a5434'));
-        out.push(R(px, py - 4, 1, 4, '#9a7048'), R(px + 6, py - 4, 1, 4, '#5a3c22'));
-        out.push(R(px + 2, py - 6, 3, 1, '#b23a2e'), R(px + 2, py - 6, 1, 1, '#d2553f'));
-        out.push(R(px + 1, py - 5, 5, 1, '#d8b34a'));
-        out.push(R(px + 2, py - 3, 3, 1, '#5a3c22'));
+        out.push(R(px, py - 6, 8, 6, '#7a5434'), R(px + 1, py - 8, 6, 2, '#7a5434'));
+        out.push(R(px, py - 6, 1, 6, '#9a7048'), R(px + 7, py - 6, 1, 6, '#5a3c22'));
+        out.push(R(px + 2, py - 8, 4, 1, '#b23a2e'), R(px + 2, py - 8, 1, 1, '#d2553f'));
+        out.push(R(px + 1, py - 7, 6, 1, '#d8b34a'));
+        out.push(R(px + 2, py - 4, 4, 1, '#5a3c22'));
       } else {
-        out.push(R(px, py - 5, 7, 5, '#5e6a78'), R(px, py - 5, 1, 5, '#7e8a98'), R(px + 6, py - 5, 1, 5, '#46505c'));
-        out.push(R(px, py - 6, 7, 1, '#8a94a2'), R(px + 1, py - 6, 5, 1, '#3e6a8a'));
-        out.push(R(px + 1, py - 6, 3, 1, '#6aa0c0'));
+        out.push(R(px, py - 6, 7, 6, '#5e6a78'), R(px, py - 6, 1, 6, '#7e8a98'), R(px + 6, py - 6, 1, 6, '#46505c'));
+        out.push(R(px, py - 7, 7, 1, '#8a94a2'), R(px + 1, py - 7, 5, 1, '#3e6a8a'));
+        out.push(R(px + 1, py - 7, 3, 1, '#6aa0c0'));
         out.push(R(px, py - 1, 7, 1, '#3a424c'));
       }
     };
-    const pL = doorX - 19;
-    const pR = doorX + doorW + 12;
+    const pL = doorX - 23;
+    const pR = doorX + doorW + 14;
     if (pL >= 4 && pL + 7 <= doorX - (hasCouplet ? 10 : 2)) propAt(pL, propKind);
     if (pR + 7 <= w - 4 && pR >= doorX + doorW + (hasCouplet ? 9 : 2)) propAt(pR, propKind === 0 ? 2 : propKind);
 
@@ -1002,12 +1205,13 @@ export function paintBuilding(cfg) {
     };
     if (hasLantern) {
       lantern(-8, wallTop + 2);
-      if (!(shop && hasCloth)) lantern(w + 3, wallTop + 2);
+      // 右侧灯笼改挂在右侧退檐下（不挡侧面墙）
+      if (!(shop && hasCloth)) lantern(w + S, wallTop - 4);
     }
-    // —— 檐下布幌子（挂在右侧檐外）——
+    // —— 檐下布幌子（挂在右侧檐角）——
     if (shop && hasCloth) {
-      const bx0 = w + 2, by0 = wallTop + 1;
-      out.push(R(w + 1, by0 - 2, 9, 1, '#3a2416'));
+      const bx0 = w + S - 1, by0 = wallTop + 1;
+      out.push(R(w + S - 2, by0 - 2, 9, 1, '#3a2416'));
       out.push(R(bx0 + 1, by0, 7, 15, CLO));
       out.push(R(bx0 + 1, by0, 1, 15, tintHex(CLO, 1.35)));
       out.push(R(bx0 + 7, by0, 1, 15, tintHex(CLO, 0.7)));
@@ -1018,7 +1222,7 @@ export function paintBuilding(cfg) {
       out.push(R(bx0 + 3, by0 + 3, 3, 2, '#ece4d0'), R(bx0 + 4, by0 + 3, 1, 2, CLO));
     }
 
-    // —— 酒旗幡 ——
+    // —— 酒旗幡（立于左侧）——
     if (banner) {
       const px = -16;
       out.push(R(px, wallTop - 6, 2, G.wallSpan + 6, '#4a3826'));
@@ -1035,15 +1239,18 @@ export function paintBuilding(cfg) {
     }
   }
 
-  // —— 组装 ——
+  // —— 组装：先右侧厚度面 → 正面 → 再盖屋顶（檐口压住墙顶）——
   if (G.two) {
-    hipRoof(0, ridgeW, w + 12, G.R0, false);
+    sideWallUpper(G.upperBottom);
+    sideWallLower(G.wallTop);
+    lowerStory(G.wallTop);
     upperStory(G.upperBottom);
     skirtRoof(G.skirtTop, G.R1);
-    lowerStory(G.wallTop);
+    roofMain(0, ridgeW, w + 14, G.R0, false);
   } else {
-    hipRoof(0, ridgeW, eaveW, G.R, roofStyle === 0);
+    sideWallLower(G.wallTop);
     lowerStory(G.wallTop);
+    roofMain(0, ridgeW, eaveW, G.R, roofStyle === 0);
   }
   return out.filter(Boolean);
 }

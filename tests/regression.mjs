@@ -1,7 +1,7 @@
 // 回归测试套件 —— Node 直测 core 纯模块（无需浏览器）
 // 运行：npm test
 
-import { VIEW_W, VIEW_H, TILE, MAP_W, MAP_H, PAL, VERSION } from '../src/core/constants.js';
+import { VIEW_W, VIEW_H, TILE, MAP_W, MAP_H, PAL, VERSION, CHAR_SCALE } from '../src/core/constants.js';
 import {
   buildWorld, isBlocked, worldMinimapColors,
   T_GRASS, T_STONE, T_CROWN, T_BASE, T_GATE, T_PLAZA, T_BRIDGE, T_WATER, T_IMPERIAL, T_REDWALL, T_MARKET,
@@ -261,8 +261,8 @@ section('长安专属画师（地标 / 新地砖 / 市井装饰）');
   ok(JSON.stringify(paintBridgeTile(5, { railN: true })) !== JSON.stringify(paintBridgeTile(5, { railN: true, railS: true })), '石桥南北栏杆变体不同');
   const landmarks = [
     ['含元殿', paintPalaceHall, 240, 168], ['朱雀门', paintPalaceGate, 136, 118], ['大雁塔', paintPagoda, 76, 176],
-    ['客栈茶楼', () => paintInn({ tea: true }), 136, 113], ['慈恩寺', paintTempleHall, 148, 94],
-    ['大秦寺', paintChurch, 124, 102], ['长信镖局', paintYamen, 148, 100], ['亭', paintPavilion, 72, 86],
+    ['客栈茶楼', () => paintInn({ tea: true }), 150, 126], ['慈恩寺', paintTempleHall, 164, 108],
+    ['大秦寺', paintChurch, 128, 104], ['长信镖局', paintYamen, 160, 112], ['亭', paintPavilion, 72, 86],
     ['牌坊', paintArchway, 136, 68], ['比武台', paintArenaBig, 120, 92],
   ];
   for (const [name, fn, W, H] of landmarks) {
@@ -408,6 +408,26 @@ ok(seeded(1)() !== seeded(2)(), '种子随机稳定性');
   const xMin = Math.min(...one.map(r => r.x)), xMax = Math.max(...one.map(r => r.x + r.w));
   ok(xMin <= -9 && xMax >= 96 + 9, '屋檐出挑超出台基两侧（不再是一堵平墙）');
   ok(paintBuilding({ w: 80, h: 44, roofH: 10, sign: '铁匠铺', id: 'smith' }).length > 800, '80 宽店铺构件齐全');
+  // v0.10：斜俯视屋舍（右侧厚度面）+ 人物比例校正
+  const xMaxOne = Math.max(...one.map(r => r.x + r.w));
+  ok(xMaxOne >= 96 + 14, '屋舍右侧露出厚度面（侧面 / 退檐超出台基右侧）');
+  ok(Math.min(...one.map(r => r.y)) >= 0, '后坡 / 鸱吻不越出画布顶');
+  const narrow = paintBuilding({ w: 80, h: 44, roofH: 10, sign: '墨香书店', id: 'book' });
+  ok(Math.max(...narrow.map(r => r.x + r.w)) >= 80 + 13, '80 宽店铺同样带右侧厚度面');
+  ok(one.some(r => r.x > 96 && r.w === 1) && narrow.some(r => r.x > 80 && r.w === 1), '侧面墙身按列上退（存在逐列 1px 宽的厚度面）');
+  ok(Math.max(...paintInn().map(r => r.x + r.w)) >= 140 && Math.max(...paintTempleHall().map(r => r.x + r.w)) >= 156
+    && Math.max(...paintYamen().map(r => r.x + r.w)) >= 150 && Math.max(...paintChurch().map(r => r.x + r.w)) >= 122,
+    '客栈 / 慈恩寺 / 镖局 / 大秦寺 均补上斜俯视厚度面');
+}
+{
+  // v0.10：场景人物比例（52px 原画按 CHAR_SCALE 收小，与屋舍高度协调）
+  ok(CHAR_SCALE >= 0.55 && CHAR_SCALE <= 0.68, '角色场景显示比例收小到 0.55~0.68');
+  const actorH = Math.round(52 * CHAR_SCALE);
+  const shopTop = Math.min(...paintBuilding({ w: 96, h: 44, roofH: 10, sign: '杂货铺', id: 'grocery' }).map(r => r.y));
+  const shopBot = Math.max(...paintBuilding({ w: 96, h: 44, roofH: 10, sign: '杂货铺', id: 'grocery' }).map(r => r.y + r.h));
+  ok((shopBot - shopTop) >= actorH * 2.4, '单层屋舍高度 ≥ 人物 2.4 倍（人物不再显大）');
+  const innTop = Math.min(...paintInn().map(r => r.y)), innBot = Math.max(...paintInn().map(r => r.y + r.h));
+  ok((innBot - innTop) >= actorH * 3.2, '两层客栈高度 ≥ 人物 3.2 倍');
 }
 ok(offset([R(1, 1, 1, 1, '#fff')], 2, 3)[0].x === 3, 'offset 平移正确');
 ok(merge([R(1, 1, 1, 1, '#fff')], null, [R(2, 2, 1, 1, '#000')]).length === 2, 'merge 过滤空组');
@@ -478,7 +498,7 @@ ok(paintTitleBackdrop().length > 80, '标题夜色长安背景构件丰富');
 ok(TITLE_BUTTONS.length === 1 && TITLE_BUTTONS_WITH_SAVE.length === 2, '标题按钮布局完整');
 ok(NAME_BOX.y + NAME_BOX.h + 8 === NAME_BTN.y, '输入框与确认按钮纵向对齐（间距 8px）');
 ok(NAME_BOX.x + NAME_BOX.w <= VIEW_W && NAME_BTN.y + NAME_BTN.h <= VIEW_H, '输入框与按钮在视口内');
-ok(VERSION === '0.9.0', '版本号 v0.9.0');
+ok(VERSION === '0.10.0', '版本号 v0.10.0');
 {
   // 换行工具（用假 ctx 按 10px/字测量）
   const fake = { measureText: t => ({ width: String(t).length * 10 }) };

@@ -3,7 +3,7 @@
 // 约定：每个建筑画师输出 rects 全部落在 [0,W) × [0,H) 内，锚点 = (W/2, H) 底部中心；
 // 匾额矩形以画师坐标导出（见各 *_PLAQUE 常量），由渲染层 normalize 后叠加文字。
 
-import { R, roofRows, noise, seeded } from './pixel.js';
+import { R, roofRows, noise, seeded, tintHex } from './pixel.js';
 import { PAL } from './constants.js';
 
 /* ===================== 新地砖 ===================== */
@@ -375,23 +375,127 @@ export function paintPagoda() {
   return o;
 }
 
-/* ===================== 客栈 / 茶楼（两层木楼） ===================== */
+/* ===================== 客栈 / 茶楼（两层木楼 · 斜俯视带侧面厚度） ===================== */
 
-// 两层木楼（120×91）：重檐瓦顶 + 二层回廊格窗 + 挂灯 + 腰檐 + 底层朱门格窗 + 金匾
+// 两层木楼（150×122）：重檐瓦顶（后坡 + 右侧坡 + 前坡 + 退檐）+ 二层回廊格窗 + 挂灯
+//                        + 腰檐（含右侧回转）+ 底层朱门格窗 + 金匾 + 右侧厚度墙（侧窗 / 栏杆 / 台基）
 export function paintInn(cfg = {}) {
   const tea = !!cfg.tea;
-  const W = 136, H = 113, cx = 68, o = [];
+  const W = 150, H = 126, cx = 68, o = [];
   const RT = { tile: PAL.roofTile, dark: PAL.roofTileDark, hi: PAL.roofTileHi, ridge: PAL.roofRidge };
+  const RT_SIDE = { tile: tintHex(RT.tile, 0.76), hi: tintHex(RT.hi, 0.72), dark: tintHex(RT.dark, 0.82) };
+  const RT_BACK = { tile: tintHex(RT.tile, 0.6), hi: tintHex(RT.hi, 0.56), dark: tintHex(RT.dark, 0.72) };
 
-  // ===== 大屋顶（正脊 + 鸱吻 + 梯形瓦坡 + 垂脊 + 瓦当滴水 + 翘角 + 檐椽）=====
-  const ridgeW = 84, ridgeX = 26, ridgeY = 8;
-  const slopeTop = 12, RH = 16, eaveY = slopeTop + RH;          // 檐口 y=28
-  const eaveX = 10, eaveW = 116;
-  const spreadAt = i => Math.round((eaveW - ridgeW) / 2 * (1 - Math.pow(1 - (RH > 1 ? i / (RH - 1) : 1), 1.35)));
-  // 瓦坡逐行：瓦唇明暗 + 瓦垄暗沟
+  // 斜俯视参数：右侧露出厚度面（横向后退 S、竖向抬升 D）
+  const S = 10, D = 16, backH = 7, sR = 6, sW = 8, dW = 13;
+  const mir = (x, ww) => 136 - x - ww;
+
+  // 三角形侧坡（pA 脊端 / pB 后檐角 / pF 前檐角）
+  function hipFace(pA, pB, pF, tones) {
+    const yMin = Math.ceil(pB.y), yMax = pF.y;
+    for (let y = yMin; y < yMax; y++) {
+      let lx;
+      if (y <= pA.y) {
+        const t = (y - pB.y) / Math.max(1, pA.y - pB.y);
+        lx = pB.x + (pA.x - pB.x) * t;
+      } else {
+        const t = (y - pA.y) / Math.max(1, pF.y - pA.y);
+        lx = pA.x + (pF.x - pA.x) * t;
+      }
+      const tr = (y - pB.y) / Math.max(1, pF.y - pB.y);
+      const rx = pB.x + (pF.x - pB.x) * tr;
+      const x0 = Math.round(lx), x1 = Math.round(rx);
+      if (x1 - x0 < 1) continue;
+      const i = y - yMin;
+      let c = tones.tile;
+      if (i % 3 === 1) c = tones.hi; else if (i % 3 === 2) c = tones.dark;
+      o.push(R(x0, y, x1 - x0, 1, c));
+      const gv = tintHex(c, 0.62);
+      for (let gx = Math.ceil((x0 + 1) / 4) * 4; gx < x1 - 1; gx += 4) o.push(R(gx, y, 1, 1, gv));
+    }
+  }
+
+  // 前檐带（瓦当滴水 + 暗影 + 檐椽 + 翘角）
+  function eaveBand(eX, eaveY, eW, big) {
+    o.push(R(eX, eaveY, eW, 2, RT.ridge));
+    for (let dx = eX + 1; dx < eX + eW - 2; dx += 4) {
+      o.push(R(dx, eaveY, 2, 2, RT.tile), R(dx, eaveY, 2, 1, RT.hi), R(dx + 1, eaveY + 1, 1, 1, RT.dark), R(dx + 2, eaveY + 1, 2, 1, RT.ridge));
+    }
+    o.push(R(eX + 1, eaveY + 2, eW - 2, 1, '#1a130c'));
+    o.push(R(eX + 2, eaveY + 3, eW - 4, 2, '#38241a'));
+    for (let dx = eX + 3; dx < eX + eW - 4; dx += 3) {
+      o.push(R(dx, eaveY + 3, 2, 1, '#b07c4a'), R(dx, eaveY + 4, 2, 1, '#7a4e2c'), R(dx + 2, eaveY + 4, 1, 1, '#38241a'));
+    }
+    const lift = big ? 0 : 2;
+    const hornL = [
+      [eX - 2, eaveY - 3, 2, 2, RT.ridge],
+      [eX - 4, eaveY - 1, 3, 3, RT.ridge], [eX - 4, eaveY - 1, 3, 1, RT.hi],
+      [eX - 6, eaveY - 4, 3, 2, RT.ridge], [eX - 6, eaveY - 4, 3, 1, RT.hi],
+      [eX - 4, eaveY + 1, 3, 1, RT.dark],
+      [eX - 7, eaveY - 6 + lift, 2, 1, PAL.hiltGold], [eX - 7, eaveY - 5 + lift, 1, 1, '#f0d878'],
+    ];
+    for (const [x, y, ww, hh, c] of hornL) {
+      o.push(R(x, y, ww, hh, c));
+      o.push(R(mir(x, ww), y, ww, hh, c));
+    }
+    return eaveY + 5;
+  }
+
+  // 右侧退檐（右檐角向后上方退去）
+  function sideEaveBand(xR, eaveY) {
+    for (let u = 0; u < S; u++) {
+      const x = xR + u;
+      const y = eaveY - Math.round(D * u / S);
+      o.push(R(x, y, 1, 2, (u % 2 === 0) ? RT.tile : RT.ridge));
+      o.push(R(x, y, 1, 1, RT.hi));
+      if (u % 2 === 1) o.push(R(x, y + 1, 1, 1, RT.dark));
+      o.push(R(x, y + 2, 1, 1, '#1a130c'));
+      o.push(R(x, y + 3, 1, 2, (u % 2 === 0) ? '#b07c4a' : '#5a3a24'));
+      o.push(R(x, y + 4, 1, 1, (u % 2 === 0) ? '#7a4e2c' : '#38241a'));
+    }
+    const bx = xR + S, by = eaveY - D;
+    o.push(R(bx, by - 1, 2, 2, RT.ridge), R(bx, by - 1, 2, 1, RT.hi));
+    o.push(R(bx + 1, by - 3, 2, 2, RT.ridge), R(bx + 1, by - 3, 2, 1, RT.hi));
+    o.push(R(bx + 2, by - 5, 1, 2, PAL.hiltGold));
+    o.push(R(bx, by + 1, 3, 1, RT.dark));
+  }
+
+  // ===== 一、主屋顶（斜俯视：后坡 + 右侧坡 + 前坡 + 正脊鸱吻 + 前檐带 + 退檐）=====
+  const ridgeW = 84, ridgeX0 = 26 + sR, yEB = 2, ridgeY = yEB + backH, slopeTop = ridgeY + 4, RH = 16, eaveYF = slopeTop + RH;
+  const eaveX = 10, eaveW = 116, xR = eaveX + eaveW;
+  const spreadAt = i => 1 - Math.pow(1 - (RH > 1 ? i / (RH - 1) : 1), 1.35);
+
+  // 后坡（远端坡面，压暗）
+  for (let i = 0; i < backH; i++) {
+    const y = yEB + i;
+    const u = backH > 1 ? i / (backH - 1) : 1;
+    const x0 = Math.round((eaveX + S) + (ridgeX0 - (eaveX + S)) * u);
+    const x1 = Math.round((xR + S) + (ridgeX0 + ridgeW - (xR + S)) * u);
+    let c = i % 4 === 1 ? RT_BACK.hi : RT_BACK.tile;
+    if (i === backH - 1) c = RT_BACK.dark;
+    o.push(R(x0, y, x1 - x0, 1, c));
+    const gv = tintHex(c, 0.62);
+    for (let gx = Math.ceil((x0 + 1) / 4) * 4; gx < x1 - 1; gx += 4) o.push(R(gx, y, 1, 1, gv));
+  }
+  // 右侧坡 + 后斜脊
+  {
+    const pA = { x: ridgeX0 + ridgeW, y: ridgeY };
+    const pB = { x: xR + S, y: yEB };
+    const pF = { x: xR, y: eaveYF };
+    hipFace(pA, pB, pF, RT_SIDE);
+    for (let y = yEB; y <= ridgeY; y++) {
+      const t = (y - yEB) / Math.max(1, ridgeY - yEB);
+      const x = Math.round(pB.x + (pA.x - pB.x) * t);
+      o.push(R(x - 2, y, 3, 1, RT.ridge), R(x - 2, y, 1, 1, RT.hi));
+    }
+  }
+  // 前坡逐行（瓦唇明暗 + 瓦垄暗沟）
+  const leftTop = ridgeX0, rightTop = ridgeX0 + ridgeW;
   for (let i = 0; i < RH; i++) {
-    const y = slopeTop + i, sp = spreadAt(i);
-    const x0 = ridgeX - sp, rw = ridgeW + sp * 2;
+    const y = slopeTop + i, f = spreadAt(i);
+    const x0 = Math.round(leftTop + (eaveX - leftTop) * f);
+    const x1 = Math.round(rightTop + (xR - rightTop) * f);
+    const rw = x1 - x0;
     let c = i % 3 === 1 ? RT.hi : (i % 3 === 2 ? RT.dark : RT.tile);
     if (i < 2) c = RT.dark;
     if (i === RH - 1) c = RT.ridge;
@@ -404,8 +508,9 @@ export function paintInn(cfg = {}) {
   }
   // 两侧垂脊 + 脊兽
   for (let i = 0; i < RH; i++) {
-    const y = slopeTop + i, sp = spreadAt(i);
-    const xl = ridgeX - sp, xr = ridgeX + ridgeW + sp - 1;
+    const y = slopeTop + i, f = spreadAt(i);
+    const xl = Math.round(leftTop + (eaveX - leftTop) * f);
+    const xr = Math.round(rightTop + (xR - rightTop) * f) - 1;
     o.push(R(xl, y, 3, 1, RT.ridge), R(xl, y, 1, 1, RT.hi));
     o.push(R(xr - 2, y, 3, 1, RT.ridge), R(xr, y, 1, 1, RT.hi));
     if (i > 2 && i % 5 === 2) {
@@ -414,66 +519,99 @@ export function paintInn(cfg = {}) {
     }
   }
   // 正脊 + 筒瓦 + 鸱吻
-  o.push(R(ridgeX - 2, ridgeY, ridgeW + 4, 4, RT.ridge), R(ridgeX - 2, ridgeY, ridgeW + 4, 1, RT.hi), R(ridgeX - 2, ridgeY + 3, ridgeW + 4, 1, '#141a1e'));
-  for (let gx = ridgeX + 1; gx < ridgeX + ridgeW - 2; gx += 5) o.push(R(gx, ridgeY + 1, 3, 2, RT.tile), R(gx, ridgeY + 1, 3, 1, RT.dark));
+  o.push(R(ridgeX0 - 2, ridgeY, ridgeW + 4, 4, RT.ridge), R(ridgeX0 - 2, ridgeY, ridgeW + 4, 1, RT.hi), R(ridgeX0 - 2, ridgeY + 3, ridgeW + 4, 1, '#141a1e'));
+  for (let gx = ridgeX0 + 1; gx < ridgeX0 + ridgeW - 2; gx += 5) o.push(R(gx, ridgeY + 1, 3, 2, RT.tile), R(gx, ridgeY + 1, 3, 1, RT.dark));
   for (const s of [-1, 1]) {
-    const bx = s < 0 ? ridgeX - 7 : ridgeX + ridgeW + 1;
+    const bx = s < 0 ? ridgeX0 - 7 : ridgeX0 + ridgeW + 1;
     o.push(R(bx, ridgeY - 1, 7, 6, RT.ridge), R(s < 0 ? bx : bx + 6, ridgeY - 1, 1, 6, RT.hi));
     o.push(R(bx, ridgeY - 4, 3, 4, RT.ridge), R(bx, ridgeY - 4, 3, 1, RT.hi));
     o.push(R(s < 0 ? bx - 1 : bx + 5, ridgeY - 6, 2, 3, RT.ridge), R(s < 0 ? bx - 1 : bx + 5, ridgeY - 6, 2, 1, RT.hi));
     o.push(R(s < 0 ? bx - 2 : bx + 6, ridgeY - 8, 1, 2, PAL.hiltGold));
     o.push(R(bx + 1, ridgeY + 1, 2, 2, RT.tile));
   }
-  // 檐口：瓦当滴水 + 檐下暗影 + 檐椽 + 两端翘角
-  o.push(R(eaveX, eaveY, eaveW, 2, RT.ridge));
-  for (let dx = eaveX + 1; dx < eaveX + eaveW - 2; dx += 4) {
-    o.push(R(dx, eaveY, 2, 2, RT.tile), R(dx, eaveY, 2, 1, RT.hi), R(dx + 1, eaveY + 1, 1, 1, RT.dark), R(dx + 2, eaveY + 1, 2, 1, RT.ridge));
-  }
-  o.push(R(eaveX + 1, eaveY + 2, eaveW - 2, 1, '#1a130c'));
-  o.push(R(eaveX + 2, eaveY + 3, eaveW - 4, 2, '#38241a'));
-  for (let dx = eaveX + 3; dx < eaveX + eaveW - 4; dx += 3) {
-    o.push(R(dx, eaveY + 3, 2, 1, '#b07c4a'), R(dx, eaveY + 4, 2, 1, '#7a4e2c'), R(dx + 2, eaveY + 4, 1, 1, '#38241a'));
-  }
-  {
-    const hornL = [
-      [eaveX - 2, eaveY - 3, 2, 2, RT.ridge],
-      [eaveX - 5, eaveY - 1, 3, 3, RT.ridge], [eaveX - 5, eaveY - 1, 3, 1, RT.hi],
-      [eaveX - 8, eaveY - 4, 3, 2, RT.ridge], [eaveX - 8, eaveY - 4, 3, 1, RT.hi],
-      [eaveX - 4, eaveY + 1, 4, 1, RT.dark],
-      [eaveX - 9, eaveY - 6, 2, 1, PAL.hiltGold], [eaveX - 9, eaveY - 5, 1, 1, '#f0d878'],
-    ];
-    const mir = (x, ww) => W - x - ww;
-    for (const [x, y, ww, hh, c] of hornL) {
-      o.push(R(x, y, ww, hh, c));
-      o.push(R(mir(x, ww), y, ww, hh, c));
+  eaveBand(eaveX, eaveYF, eaveW, false);
+  sideEaveBand(xR, eaveYF);
+
+  // ===== 二、右侧厚度面：上层墙 + 下层墙（先画侧面，屋顶再压上去）=====
+  // 上层右侧（34..58）：额枋 + 白灰墙 + 侧格窗 + 回廊栏杆 + 后台柱
+  for (let i = 0; i < sW; i++) {
+    const dy = Math.round(dW * (i + 1) / sW);
+    const x = 122 + i;
+    const k = Math.max(0.74, 0.9 - i * 0.02);
+    o.push(R(x, 35 - dy, 1, 2, tintHex(PAL.woodRedDark, k)), R(x, 35 - dy, 1, 1, tintHex(PAL.woodRedHi, k)));
+    o.push(R(x, 37 - dy, 1, 21, tintHex(PAL.wallPlaster, k)));
+    o.push(R(x, 37 - dy, 1, 1, tintHex(PAL.wallPlasterDark, k)));
+    o.push(R(x, 37 - dy, 1, 3, 'rgba(0,0,0,0.14)'));
+    if (i >= 2 && i <= sW - 4) {
+      o.push(R(x, 40 - dy, 1, 12, '#2a1d12'));
+      o.push(R(x, 41 - dy, 1, 10, PAL.windowDark));
+      o.push(R(x, 41 - dy, 1, 1, PAL.latticeGold));
+      o.push(R(x, 45 - dy, 1, 1, PAL.latticeGold));
     }
+    // 回廊栏杆（底部 4px）
+    o.push(R(x, 54 - dy, 1, 4, i % 2 ? tintHex(PAL.woodRedDark, k) : tintHex(PAL.woodRed, k)));
+    o.push(R(x, 54 - dy, 1, 1, tintHex(PAL.woodRedHi, k)));
+    if (i >= sW - 2) o.push(R(x, 34 - dy, 1, 24, i === sW - 1 ? PAL.woodRedDark : PAL.woodRed));
   }
 
-  // ===== 二层：白灰墙 + 木柱 + 回廊格窗 + 挂灯 =====
-  o.push(R(13, 34, 110, 27, PAL.wallPlaster), R(13, 34, 110, 1, '#fdf8ea'), R(13, 36, 110, 1, 'rgba(0,0,0,0.10)'));
-  for (const px of [12, 42, 70, 96, 120]) {
-    o.push(R(px, 34, 4, 30, PAL.woodRedDark), R(px, 34, 1, 30, PAL.woodRedHi), R(px + 3, 34, 1, 30, PAL.woodRed));
+  // 下层右侧（74..118）：白灰墙 + 墙裙 + 侧格窗 + 后台柱 + 台基侧面
+  for (let i = 0; i < sW + 2; i++) {
+    const dy = Math.round((dW + 1) * (i + 1) / (sW + 2));
+    const k = Math.max(0.7, 0.88 - i * 0.022);
+    const x = 122 + i;
+    o.push(R(x, 118 - dy, 1, 5, tintHex('#b0a68e', k)));
+    o.push(R(x, 118 - dy, 1, 1, tintHex('#d6ccb6', k)));
+    o.push(R(x, 122 - dy, 1, 1, tintHex('#6e6455', k)));
   }
-  o.push(R(13, 36, 110, 2, PAL.woodRedDark), R(13, 36, 110, 1, PAL.woodRedHi));
+  for (let i = 0; i < sW; i++) {
+    const dy = Math.round(dW * (i + 1) / sW);
+    const k = Math.max(0.74, 0.9 - i * 0.02);
+    const x = 122 + i;
+    o.push(R(x, 74 - dy, 1, 3, tintHex(PAL.timberDark, k)), R(x, 74 - dy, 1, 1, tintHex(PAL.timberHi, k)));
+    o.push(R(x, 77 - dy, 1, 36, tintHex(PAL.wallPlaster, k)));
+    o.push(R(x, 77 - dy, 1, 1, '#fdf8ea'));
+    const hsh = (i * 29 + 5) % 6;
+    o.push(R(x, 84 + hsh - dy, 1, 2, tintHex(PAL.wallPlasterDark, k)));
+    // 墙裙
+    o.push(R(x, 113 - dy, 1, 5, tintHex(PAL.wallPlasterDark, k)));
+    o.push(R(x, 113 - dy, 1, 1, tintHex('#b8ac92', k)));
+    o.push(R(x, 117 - dy, 1, 1, tintHex('#6e6455', k)));
+    // 侧格窗
+    if (i >= 2 && i <= sW - 4) {
+      const wy = 92 - dy;
+      o.push(R(x, wy - 1, 1, 18, PAL.timberDark));
+      o.push(R(x, wy, 1, 16, PAL.windowDark));
+      o.push(R(x, wy, 1, 1, PAL.woodBrown));
+      o.push(R(x, wy + 5, 1, 1, PAL.latticeGold));
+      o.push(R(x, wy + 10, 1, 1, PAL.latticeGold));
+    }
+    if (i >= sW - 2) o.push(R(x, 77 - dy, 1, 41, i === sW - 1 ? PAL.woodRedDark : PAL.woodRed));
+  }
+
+  // ===== 三、二层正面（34..58）：额枋 + 白灰墙 + 木柱 + 回廊格窗 + 挂灯 =====
+  o.push(R(12, 34, 112, 3, PAL.timberDark), R(12, 34, 112, 1, PAL.timberHi));
+  o.push(R(13, 37, 110, 21, PAL.wallPlaster), R(13, 37, 110, 1, '#fdf8ea'), R(13, 39, 110, 1, 'rgba(0,0,0,0.10)'));
+  for (const px of [12, 42, 70, 96, 120]) {
+    o.push(R(px, 34, 4, 24, PAL.woodRedDark), R(px, 34, 1, 24, PAL.woodRedHi), R(px + 3, 34, 1, 24, PAL.woodRed));
+  }
   for (const wx of [18, 48, 76, 100]) {
     o.push(R(wx - 1, 40, 22, 13, PAL.timberDark), R(wx, 41, 20, 11, PAL.windowDark));
     for (let k = wx + 3; k < wx + 20; k += 4) o.push(R(k, 41, 1, 11, PAL.latticeGold));
     o.push(R(wx, 45, 20, 1, PAL.latticeGold), R(wx, 41, 20, 1, PAL.woodBrown));
   }
-  // 回廊栏杆
-  o.push(R(13, 54, 110, 2, PAL.woodRed), R(13, 54, 110, 1, PAL.woodRedHi));
-  for (let rx = 16; rx < 122; rx += 5) o.push(R(rx, 56, 2, 4, PAL.woodRedDark));
-  o.push(R(11, 60, 114, 3, PAL.timberDark), R(11, 60, 114, 1, PAL.timberHi));
+  // 回廊栏杆（扶手 + 栏杆柱）
+  o.push(R(13, 53, 110, 2, PAL.woodRed), R(13, 53, 110, 1, PAL.woodRedHi));
+  for (let rx = 16; rx < 122; rx += 5) o.push(R(rx, 55, 2, 3, PAL.woodRedDark));
   // 挂灯
-  for (const lx of [14, 116]) {
-    o.push(R(lx, 38, 6, 8, PAL.lanternRed), R(lx, 38, 6, 2, PAL.lanternRedHi), R(lx, 37, 6, 1, PAL.lanternGold), R(lx, 46, 6, 1, PAL.lanternGold), R(lx + 2, 47, 2, 3, PAL.lanternTassel));
+  for (const lx of [14, 114]) {
+    o.push(R(lx, 41, 6, 8, PAL.lanternRed), R(lx, 41, 6, 2, PAL.lanternRedHi), R(lx, 40, 6, 1, PAL.lanternGold), R(lx, 49, 6, 1, PAL.lanternGold), R(lx + 2, 50, 2, 3, PAL.lanternTassel));
   }
 
-  // ===== 腰檐（下层披檐，逐行外扩 + 瓦垄 + 檐口金饰）=====
-  o.push(R(8, 63, 120, 2, RT.ridge), R(8, 63, 120, 1, RT.hi));
-  const skR = 9;
+  // ===== 四、腰檐（下层披檐：正面逐行外扩 + 右侧回转坡面 + 退檐）=====
+  o.push(R(8, 58, 120, 2, RT.ridge), R(8, 58, 120, 1, RT.hi));
+  const skR = 9, skEaveY = 60 + skR;                 // 披檐檐口 y=69
   for (let i = 0; i < skR; i++) {
-    const y = 65 + i;
+    const y = 60 + i;
     const t = (i + 1) / skR;
     const rw = Math.round(122 + 6 * t);
     const x0 = Math.round(cx - rw / 2);
@@ -484,51 +622,240 @@ export function paintInn(cfg = {}) {
       for (let gx = x0 + 2; gx < x0 + rw - 1; gx += 4) o.push(R(gx, y, 1, 1, i % 3 === 1 ? RT.tile : RT.dark));
     }
   }
-  o.push(R(7, 74, 122, 2, RT.dark), R(7, 74, 122, 1, RT.tile));
-  for (let dx = 9; dx < 127; dx += 4) o.push(R(dx, 75, 2, 1, PAL.hiltGold));
-  o.push(R(9, 76, 118, 1, '#221a10'));
+  {
+    // 披檐右侧（上缘贴墙 → 后檐角 → 前檐角）
+    const pA = { x: 124, y: 60 };
+    const pB = { x: 132 + S, y: skEaveY - D };
+    const pF = { x: 132, y: skEaveY };
+    hipFace(pA, pB, pF, RT_SIDE);
+    for (let y = Math.ceil(pB.y); y <= pA.y; y++) {
+      const t = (y - pB.y) / Math.max(1, pA.y - pB.y);
+      const x = Math.round(pB.x + (pA.x - pB.x) * t);
+      o.push(R(x - 1, y, 2, 1, RT.ridge), R(x - 1, y, 1, 1, RT.hi));
+    }
+  }
+  // 披檐檐口带（瓦当 + 金钉 + 暗影 + 檐椽）
+  o.push(R(4, 69, 128, 2, RT.dark), R(4, 69, 128, 1, RT.tile));
+  for (let dx = 6; dx < 130; dx += 4) o.push(R(dx, 70, 2, 1, PAL.hiltGold));
+  o.push(R(5, 71, 126, 1, '#221a10'));
+  o.push(R(6, 72, 124, 2, '#38241a'));
+  for (let dx = 7; dx < 128; dx += 3) o.push(R(dx, 72, 2, 1, '#b07c4a'), R(dx, 73, 2, 1, '#7a4e2c'));
+  sideEaveBand(132, skEaveY);
 
-  // ===== 底层：白灰墙 + 朱柱 + 格窗 + 朱门 =====
-  o.push(R(14, 77, 108, 33, PAL.wallPlaster), R(14, 77, 108, 1, '#fdf8ea'));
+  // ===== 五、底层正面（74..118）：额枋朱柱 + 白灰墙 + 格窗 + 朱门 + 金匾 =====
+  o.push(R(13, 74, 110, 3, PAL.timberDark), R(13, 74, 110, 1, PAL.timberHi));
+  o.push(R(14, 77, 108, 36, PAL.wallPlaster), R(14, 77, 108, 1, '#fdf8ea'));
+  noise(o, 14, 80, 108, 30, [PAL.wallPlasterDark, '#f4efe2'], 26, 913);
+  o.push(R(14, 80, 108, 3, 'rgba(0,0,0,0.08)'));
+  // 墙裙
+  o.push(R(14, 113, 108, 5, PAL.wallPlasterDark), R(14, 113, 108, 1, '#b8ac92'), R(14, 117, 108, 1, '#6e6455'));
+  // 朱柱
   for (const px of [13, 48, 84, 119]) {
-    o.push(R(px, 77, 4, 33, PAL.woodRedDark), R(px, 77, 1, 33, PAL.woodRedHi), R(px + 3, 77, 1, 33, PAL.woodRed));
+    o.push(R(px, 77, 4, 41, PAL.woodRedDark), R(px, 77, 1, 41, PAL.woodRedHi), R(px + 3, 77, 1, 41, PAL.woodRed));
   }
-  o.push(R(14, 106, 108, 4, PAL.wallPlasterDark), R(14, 106, 108, 1, '#b8ac92'), R(14, 109, 108, 1, '#6e6455'));
-  // 左右格窗
+  // 左右格窗（24×17 格扇）
   for (const wx of [20, 90]) {
-    o.push(R(wx - 1, 92, 24, 14, PAL.timberDark), R(wx, 93, 22, 11, PAL.windowDark));
-    for (let k = wx + 3; k < wx + 21; k += 4) o.push(R(k, 93, 1, 11, PAL.latticeGold));
-    o.push(R(wx, 97, 22, 1, PAL.latticeGold), R(wx, 101, 22, 1, PAL.latticeGold));
-    o.push(R(wx - 1, 105, 24, 1, '#b8ac92'));
+    o.push(R(wx - 1, 92, 26, 19, PAL.timberDark), R(wx - 1, 92, 26, 1, PAL.woodBrown));
+    o.push(R(wx, 93, 24, 17, '#e6d2a0'), R(wx, 93, 24, 1, '#f8ecc4'));
+    for (let k = wx + 3; k < wx + 23; k += 4) o.push(R(k, 93, 1, 17, '#5a3a24'));
+    o.push(R(wx, 98, 24, 1, '#5a3a24'), R(wx, 104, 24, 1, '#5a3a24'));
+    o.push(R(wx + 2, 94, 3, 1, 'rgba(255,255,255,0.4)'));
+    o.push(R(wx - 2, 111, 28, 2, '#b8ac92'), R(wx - 2, 111, 28, 1, '#d6ccb6'));
   }
-  // 中门
-  const dx = 54;
-  o.push(R(dx - 3, 91, 3, 18, PAL.timberDark), R(dx + 25, 91, 3, 18, PAL.timberDark));
-  o.push(R(dx - 1, 92, 2, 1, PAL.hiltGold), R(dx + 23, 92, 2, 1, PAL.hiltGold));
-  o.push(R(dx, 93, 22, 17, PAL.woodBrownDark), R(dx + 1, 94, 20, 16, '#3a2c1a'));
-  o.push(R(dx + 1, 94, 20, 1, PAL.woodBrown), R(dx + 11, 94, 1, 16, PAL.woodBrownDark));
-  for (const sy of [98, 103]) for (const sx of [dx + 3, dx + 7, dx + 15, dx + 19]) o.push(R(sx, sy, 1, 1, PAL.hiltGold));
+  // 中门（朱门 24×28：门钉 / 门环 / 门槛）
+  const dx = 54, dTop = 90, dBot = 118, dW2 = 24;
+  o.push(R(dx - 4, dTop - 3, dW2 + 8, 3, PAL.timberDark), R(dx - 4, dTop - 3, dW2 + 8, 1, PAL.timberHi));
+  o.push(R(dx - 3, dTop - 1, 3, dBot - dTop + 1, PAL.timberDark), R(dx + dW2, dTop - 1, 3, dBot - dTop + 1, PAL.timberDark));
+  o.push(R(dx - 1, dTop - 2, 2, 2, PAL.hiltGold), R(dx + dW2 - 1, dTop - 2, 2, 2, PAL.hiltGold));
+  o.push(R(dx, dTop, dW2, dBot - dTop, '#3a2c1a'));
+  const lw = 11;
+  for (const lx of [dx + 1, dx + dW2 - 1 - lw]) {
+    o.push(R(lx, dTop + 1, lw, dBot - dTop - 1, '#6a3d22'));
+    o.push(R(lx, dTop + 1, 1, dBot - dTop - 1, '#8a5632'));
+    o.push(R(lx + lw - 1, dTop + 1, 1, dBot - dTop - 1, '#4a2814'));
+    o.push(R(lx, dTop + 1, lw, 1, '#8a5632'));
+  }
+  o.push(R(dx + 1 + lw, dTop + 1, 1, dBot - dTop - 1, '#1e1208'));
+  for (const f of [0.22, 0.5, 0.76]) {
+    const yy = Math.round(dTop + 2 + (dBot - dTop - 5) * f);
+    for (const k of [3, 6]) {
+      o.push(R(dx + k, yy, 1, 1, PAL.hiltGold));
+      o.push(R(dx + dW2 - 1 - k, yy, 1, 1, PAL.hiltGold));
+    }
+  }
+  const dRing = dTop + Math.round((dBot - dTop) * 0.58);
+  o.push(R(dx + lw - 1, dRing - 1, 2, 2, PAL.hiltGold), R(dx + dW2 - lw - 1, dRing - 1, 2, 2, PAL.hiltGold));
+  o.push(R(dx - 1, dBot - 1, dW2 + 2, 1, '#8a8274'));
+  o.push(R(dx - 4, dBot - 3, 3, 3, '#b0a898'), R(dx - 4, dBot - 3, 3, 1, '#d0c8b8'));
+  o.push(R(dx + dW2 + 1, dBot - 3, 3, 3, '#b0a898'), R(dx + dW2 + 1, dBot - 3, 3, 1, '#d0c8b8'));
   // 门灯
-  o.push(R(dx - 7, 93, 3, 5, '#221a10'), R(dx - 7, 94, 3, 3, PAL.lanternGlow), R(dx + 28, 93, 3, 5, '#221a10'), R(dx + 28, 94, 3, 3, PAL.lanternGlow));
-  o.push(R(dx - 2, 108, 26, 2, PAL.wallBrickDark));
-  // 茶楼幌子（绿布底）
+  o.push(R(dx - 7, 90, 3, 5, '#221a10'), R(dx - 7, 91, 3, 3, PAL.lanternGlow));
+  o.push(R(dx + dW2 + 4, 90, 3, 5, '#221a10'), R(dx + dW2 + 4, 91, 3, 3, PAL.lanternGlow));
+  // 茶楼幌子（绿布底，挂在右侧檐角下）
   if (tea) {
-    o.push(R(112, 50, 10, 14, '#3e6a50'), R(112, 50, 10, 1, PAL.hiltGold), R(112, 63, 10, 1, PAL.hiltGold), R(112, 50, 1, 14, '#2c4e3a'), R(121, 50, 1, 14, '#2c4e3a'));
-    o.push(R(114, 53, 6, 8, '#e8e0cf'), R(115, 54, 4, 6, '#3e6a50'));
+    o.push(R(123, 58, 11, 1, '#3a2416'));
+    o.push(R(124, 59, 9, 15, '#3e6a50'), R(124, 59, 9, 1, PAL.hiltGold), R(124, 73, 9, 1, PAL.hiltGold));
+    o.push(R(124, 59, 1, 15, '#2c4e3a'), R(132, 59, 1, 15, '#2c4e3a'));
+    o.push(R(126, 62, 5, 8, '#e8e0cf'), R(127, 63, 3, 6, '#3e6a50'));
   }
   // 匾额底「长安客栈 / 清风茶楼 / 曲江茶肆」
-  plaqueBase(o, 42, 77, 52, 13);
-  // 贴地阴影
-  o.push(R(8, 110, 120, 2, 'rgba(0,0,0,0.3)'));
+  plaqueBase(o, 42, 72, 52, 13);
+  // 台基 + 踏跺 + 贴地阴影（含右侧退去的厚度面）
+  o.push(R(10, 118, 114, 4, '#b8b0a2'), R(10, 118, 114, 1, '#d6cfc0'), R(10, 121, 114, 1, '#6c6456'));
+  o.push(R(dx - 5, 119, dW2 + 10, 2, '#c6beae'), R(dx - 5, 119, dW2 + 10, 1, '#e2dacc'));
+  o.push(R(dx - 7, 121, dW2 + 14, 2, '#b2aa9a'), R(dx - 7, 121, dW2 + 14, 1, '#d0c8b8'));
+  o.push(R(8, 123, 120, 2, 'rgba(0,0,0,0.30)'));
+  for (let i = 0; i < S + 2; i++) {
+    const y = 122 - Math.round(D * (i / (S + 1)));
+    o.push(R(122 + i, y, 1, 2, 'rgba(0,0,0,0.26)'));
+  }
   return o;
 }
-export const INN_PLAQUE = { x: 42, y: 77, w: 52, h: 13 };
+export const INN_PLAQUE = { x: 42, y: 72, w: 52, h: 13 };
 
+
+
+/* ===================== 斜俯视公用零件（为正面画师补右侧厚度面） ===================== */
+
+// 三角形侧坡（o 目标数组；pA 脊端 / pB 后檐角 / pF 前檐角，坐标已含位移）
+function obliqueHipFace(o, pA, pB, pF, tones) {
+  const yMin = Math.ceil(pB.y), yMax = pF.y;
+  for (let y = yMin; y < yMax; y++) {
+    let lx;
+    if (y <= pA.y) {
+      const t = (y - pB.y) / Math.max(1, pA.y - pB.y);
+      lx = pB.x + (pA.x - pB.x) * t;
+    } else {
+      const t = (y - pA.y) / Math.max(1, pF.y - pA.y);
+      lx = pA.x + (pF.x - pA.x) * t;
+    }
+    const tr = (y - pB.y) / Math.max(1, pF.y - pB.y);
+    const rx = pB.x + (pF.x - pB.x) * tr;
+    const x0 = Math.round(lx), x1 = Math.round(rx);
+    if (x1 - x0 < 1) continue;
+    const i = y - yMin;
+    let c = tones.tile;
+    if (i % 3 === 1) c = tones.hi; else if (i % 3 === 2) c = tones.dark;
+    o.push(R(x0, y, x1 - x0, 1, c));
+    const gv = tintHex(c, 0.62);
+    for (let gx = Math.ceil((x0 + 1) / 5) * 5; gx < x1 - 1; gx += 5) o.push(R(gx, y, 1, 1, gv));
+  }
+}
+
+// 右侧退檐：从右檐角 (xR, eaveY) 向后上方退 S / D 的瓦当 + 暗影 + 檐椽，末端带后檐角翘角
+function obliqueSideEave(o, xR, eaveY, S, D, tones) {
+  for (let u = 0; u < S; u++) {
+    const x = xR + u;
+    const y = eaveY - Math.round(D * u / S);
+    o.push(R(x, y, 1, 2, (u % 2 === 0) ? tones.tile : tones.ridge));
+    o.push(R(x, y, 1, 1, tones.hi));
+    if (u % 2 === 1) o.push(R(x, y + 1, 1, 1, tones.dark));
+    o.push(R(x, y + 2, 1, 1, '#1a130c'));
+    o.push(R(x, y + 3, 1, 2, (u % 2 === 0) ? '#b07c4a' : '#5a3a24'));
+    o.push(R(x, y + 4, 1, 1, (u % 2 === 0) ? '#7a4e2c' : '#38241a'));
+  }
+  const bx = xR + S, by = eaveY - D;
+  o.push(R(bx, by - 1, 2, 2, tones.ridge), R(bx, by - 1, 2, 1, tones.hi));
+  o.push(R(bx + 1, by - 3, 2, 2, tones.ridge), R(bx + 1, by - 3, 2, 1, tones.hi));
+  o.push(R(bx + 2, by - 5, 1, 2, '#c9a227'));
+  o.push(R(bx, by + 1, 3, 1, tones.dark));
+}
+
+// 为正面立面补右侧厚度面：
+// 1) 正面整体下移 padY（给后坡留出高度）；
+// 2) 右侧墙柱面（逐列上退 + 渐暗）与台基侧面、落影；
+// 3) 屋顶：后坡 + 右侧坡 + 后斜脊 + 退檐（最后画，压住墙顶）。
+// opts = { front, padY, wallX1, S, D, backH, sW, dW, clampY,
+//          bands:[{y0,y1,c,hi,dk}], sideWin:{c0,c1,y,h,frame,glass,bar},
+//          plinth:{y0,y1,c,hi,dk}, roof:{ridgeX0,ridgeX1,ridgeY,eaveX0,eaveX1,eaveY,tones} }
+function obliqueHall(front, opts) {
+  const { padY, wallX1, S, D, backH, sW, dW, bands, plinth, roof, sideWin, clampY, dyFrom0 } = opts;
+  const out = front.map(r => ({ ...r, y: r.y + padY }));
+  const clamp = (roof && clampY != null) ? clampY + padY : -1e9;
+
+  // —— 右侧墙柱面（先画，台基/墙身逐列上退）——
+  for (let i = 0; i < sW; i++) {
+    const dy = dyFrom0 ? Math.round(dW * i / Math.max(1, sW - 1)) : Math.round(dW * (i + 1) / sW);
+    const x = wallX1 + i;
+    const k = Math.max(0.68, 0.9 - i * 0.024);
+    for (const b of bands) {
+      const ya = b.y0 + padY - dy, yb = b.y1 + padY - dy;
+      const t0 = Math.max(ya, clamp), h = yb - t0;
+      if (h <= 0) continue;
+      out.push(R(x, t0, 1, h, tintHex(b.c, k)));
+      if (b.hi && t0 === ya) out.push(R(x, t0, 1, 1, tintHex(b.hi, k)));
+      if (b.dk) out.push(R(x, yb - 1, 1, 1, tintHex(b.dk, k)));
+    }
+    // 侧窗（斜向格窗，逐列上退成透视，下端不越过 clamp）
+    if (sideWin && i >= sideWin.c0 && i <= sideWin.c1) {
+      const wy = sideWin.y + padY - dy;
+      const top = Math.max(wy - 1, clamp);
+      const bot = wy + sideWin.h;
+      if (bot > top) {
+        out.push(R(x, top, 1, bot - top, sideWin.frame || '#241810'));
+        if (wy >= clamp) {
+          out.push(R(x, wy, 1, sideWin.h, sideWin.glass || '#e2cf9c'));
+          out.push(R(x, wy, 1, 1, tintHex(sideWin.glass || '#e2cf9c', 1.18)));
+          out.push(R(x, wy + Math.floor(sideWin.h / 2), 1, 1, sideWin.bar || '#5a3a24'));
+        }
+      }
+    }
+    // 后台角柱（最后两列）
+    if (i >= sW - 2) {
+      const bTop = bands[0].y0, bBot = plinth ? plinth.y1 : bands[bands.length - 1].y1;
+      const t0 = Math.max(bTop + padY - dy, clamp), hh = bBot + padY - dy - t0;
+      if (hh > 0) out.push(R(x, t0, 1, hh, i === sW - 1 ? '#3a2416' : '#5e3c22'));
+    }
+  }
+  // 台基侧面 + 右侧落影
+  if (plinth) {
+    const b = plinth;
+    for (let i = 0; i < sW + 2; i++) {
+      const dy = Math.round((dW + 1) * (i + 1) / (sW + 2));
+      const x = wallX1 + i;
+      const k = Math.max(0.64, 0.88 - i * 0.024);
+      out.push(R(x, b.y0 + padY - dy, 1, b.y1 - b.y0, tintHex(b.c, k)));
+      if (b.hi) out.push(R(x, b.y0 + padY - dy, 1, 1, tintHex(b.hi, k)));
+      if (b.dk) out.push(R(x, b.y1 + padY - dy - 1, 1, 1, tintHex(b.dk, k)));
+    }
+    for (let i = 0; i < S + 2; i++) {
+      const y = b.y1 + padY + 2 - Math.round((D - 3) * (i / (S + 1)));
+      out.push(R(wallX1 + 1 + i, y, 1, 2, 'rgba(0,0,0,0.26)'));
+    }
+  }
+  // —— 屋顶：后坡 + 右侧坡 + 后斜脊 + 退檐 ——
+  if (roof) {
+    const { ridgeX0, ridgeX1, ridgeY, eaveX0, eaveX1, eaveY, tones } = roof;
+    const yR = ridgeY + padY, yE = eaveY + padY, yEB = yR - backH;
+    const sideTones = { tile: tintHex(tones.tile, 0.76), hi: tintHex(tones.hi, 0.72), dark: tintHex(tones.dark, 0.82) };
+    const backTones = { tile: tintHex(tones.tile, 0.6), hi: tintHex(tones.hi, 0.56), dark: tintHex(tones.dark, 0.72) };
+    for (let i = 0; i < backH; i++) {
+      const y = yEB + i;
+      const u = backH > 1 ? i / (backH - 1) : 1;
+      const x0 = Math.round((eaveX0 + S) + (ridgeX0 - (eaveX0 + S)) * u);
+      const x1 = Math.round((eaveX1 + S) + (ridgeX1 - (eaveX1 + S)) * u);
+      let c = i % 4 === 1 ? backTones.hi : backTones.tile;
+      if (i === backH - 1) c = backTones.dark;
+      out.push(R(x0, y, x1 - x0, 1, c));
+      const gv = tintHex(c, 0.62);
+      for (let gx = Math.ceil((x0 + 1) / 5) * 5; gx < x1 - 1; gx += 5) out.push(R(gx, y, 1, 1, gv));
+    }
+    const pA = { x: ridgeX1, y: yR }, pB = { x: eaveX1 + S, y: yEB }, pF = { x: eaveX1, y: yE };
+    obliqueHipFace(out, pA, pB, pF, sideTones);
+    for (let y = yEB; y <= yR; y++) {
+      const t = (y - yEB) / Math.max(1, yR - yEB);
+      const x = Math.round(pB.x + (pA.x - pB.x) * t);
+      out.push(R(x - 2, y, 3, 1, tones.ridge), R(x - 2, y, 1, 1, tones.hi));
+    }
+    obliqueSideEave(out, eaveX1, yE, S, D, tones);
+  }
+  return out;
+}
 
 /* ===================== 慈恩寺大殿 ===================== */
 
 // 慈恩寺大殿（148×94）：灰蓝大瓦顶 + 朱红墙柱 + 朱漆大门 + 汉白玉台基
-export function paintTempleHall() {
+function paintTempleFront() {
   const W = 148, H = 94, cx = 74, o = [];
   // 正脊 + 鸱吻
   o.push(R(30, 1, 88, 4, PAL.roofRidge), R(30, 1, 88, 1, PAL.roofTileHi), R(30, 4, 88, 1, '#1c2228'));
@@ -579,10 +906,26 @@ export function paintTempleHall() {
 }
 export const TEMPLE_PLAQUE = { x: 52, y: 41, w: 44, h: 13, text: '慈恩寺' };
 
+// 慈恩寺大殿（斜俯视补厚度面：变 164×108，正面锚点 x=74、y=108）
+export function paintTempleHall() {
+  const tones = { tile: PAL.roofTile, hi: PAL.roofTileHi, dark: PAL.roofTileDark, ridge: PAL.roofRidge };
+  return obliqueHall(paintTempleFront(), {
+    padY: 8, wallX1: 135, S: 10, D: 16, backH: 7, sW: 8, dW: 13, clampY: 31,
+    bands: [
+      { y0: 33, y1: 35, c: '#221a10' },
+      { y0: 35, y1: 40, c: PAL.timberDark, hi: PAL.timberHi },
+      { y0: 40, y1: 84, c: '#a63e2c', hi: '#c4583e', dk: '#8e3224' },
+    ],
+    sideWin: { c0: 2, c1: 4, y: 55, h: 17, frame: PAL.timberDark, glass: '#ecd9a6', bar: '#5a3a24' },
+    plinth: { y0: 84, y1: 94, c: M.base, hi: M.top, dk: M.shade },
+    roof: { ridgeX0: 30, ridgeX1: 118, ridgeY: 1, eaveX0: 2, eaveX1: 146, eaveY: 27, tones },
+  });
+}
+
 /* ===================== 大秦寺 ===================== */
 
 // 大秦寺（124×102）：鎏金十字 + 穹顶钟楼 + 拱窗石堂，长安西市异域景致
-export function paintChurch() {
+function paintChurchFront() {
   const W = 124, H = 102, cx = 62, o = [];
   // 十字
   o.push(R(60, 0, 4, 16, '#d4a73c'), R(61, 0, 1, 16, '#f0d070'), R(56, 5, 12, 3, '#d4a73c'), R(56, 5, 12, 1, '#f0d070'), R(60, 6, 4, 2, '#f4e09a'));
@@ -627,10 +970,23 @@ export function paintChurch() {
 }
 export const CHURCH_PLAQUE = { x: 44, y: 40, w: 36, h: 12, text: '大秦寺' };
 
+// 大秦寺（斜俯视补右侧石墙厚度面：128×104，锚点 x=62、y=104）
+export function paintChurch() {
+  return obliqueHall(paintChurchFront(), {
+    padY: 0, wallX1: 114, S: 8, D: 14, backH: 0, sW: 7, dW: 12, dyFrom0: true,
+    bands: [
+      { y0: 49, y1: 86, c: '#d6cab0', hi: '#ece3d0' },
+      { y0: 86, y1: 91, c: '#b0a48c', hi: '#c8bca2' },
+    ],
+    sideWin: { c0: 2, c1: 4, y: 60, h: 19, frame: '#8a7e68', glass: '#345a76', bar: '#d4a73c' },
+    plinth: { y0: 91, y1: 98, c: '#c2b69c', hi: '#ded4bc', dk: '#8e826c' },
+  });
+}
+
 /* ===================== 长信镖局 ===================== */
 
 // 长信镖局（148×100）：灰瓦硬山 + 镖旗猎猎 + 朱门金钉 + 金字匾额
-export function paintYamen() {
+function paintYamenFront() {
   const W = 148, H = 100, cx = 74, o = [];
   // 旗杆 + 镖旗
   for (const [px, dir] of [[4, 1], [142, -1]]) {
@@ -691,6 +1047,23 @@ export function paintYamen() {
   return o;
 }
 export const YAMEN_PLAQUE = { x: 48, y: 39, w: 52, h: 13, text: '长信镖局' };
+
+// 长信镖局（斜俯视补厚度面：160×112，正面锚点 x=74、y=112）
+export function paintYamen() {
+  const tones = { tile: PAL.roofTile, hi: PAL.roofTileHi, dark: PAL.roofTileDark, ridge: PAL.roofRidge };
+  return obliqueHall(paintYamenFront(), {
+    padY: 9, wallX1: 135, S: 10, D: 16, backH: 7, sW: 8, dW: 13, clampY: 30,
+    bands: [
+      { y0: 31, y1: 33, c: '#221a10' },
+      { y0: 33, y1: 38, c: PAL.timberDark, hi: PAL.timberHi },
+      { y0: 38, y1: 76, c: PAL.wallPlaster, hi: '#fdf8ea' },
+      { y0: 76, y1: 86, c: PAL.wallBrick, hi: PAL.wallBrickHi, dk: PAL.wallBrickDark },
+    ],
+    sideWin: { c0: 2, c1: 4, y: 50, h: 16, frame: PAL.timberDark, glass: '#e6d2a0', bar: '#5a3a24' },
+    plinth: { y0: 86, y1: 95, c: '#b8ac96', hi: '#d8ceb8', dk: '#8a8070' },
+    roof: { ridgeX0: 26, ridgeX1: 122, ridgeY: 0, eaveX0: 8, eaveX1: 140, eaveY: 25, tones },
+  });
+}
 
 /* ===================== 湖心亭 ===================== */
 

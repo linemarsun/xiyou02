@@ -1,6 +1,6 @@
 // 世界场景渲染：tile 底图（草/石/广场/市集/御道/渠水/石桥/宫墙）+ 前置门楼牌坊 + 实体 y 排序
 
-import { VIEW_W, VIEW_H, TILE, PAL, WORLD_ZOOM } from '../core/constants.js';
+import { VIEW_W, VIEW_H, TILE, PAL, WORLD_ZOOM, CHAR_SCALE } from '../core/constants.js';
 import {
   T_GRASS, T_STONE, T_WALL, T_CROWN, T_BASE, T_GATE, T_PLAZA,
   T_BRIDGE, T_WATER, T_IMPERIAL, T_REDWALL, T_MARKET,
@@ -226,20 +226,21 @@ export function buildSprites(world) {
   const ART = {
     palace:   { paint: paintPalaceHall, W: 240, H: 168, plaque: PALACE_PLAQUE, color: '#f0d878', shadow: 0.5 },
     pagoda:   { paint: paintPagoda, W: 76, H: 176, shadow: 0.36 },
-    inn:      { paint: () => paintInn(), W: 136, H: 113, plaque: { ...INN_PLAQUE, text: '长安客栈', font: 11 }, shadow: 0.48 },
-    innTea:   { paint: () => paintInn({ tea: true }), W: 136, H: 113, plaque: { ...INN_PLAQUE, font: 10 }, shadow: 0.48 },
-    temple:   { paint: paintTempleHall, W: 148, H: 94, plaque: TEMPLE_PLAQUE, shadow: 0.5 },
-    church:   { paint: paintChurch, W: 124, H: 102, plaque: CHURCH_PLAQUE, shadow: 0.46 },
-    yamen:    { paint: paintYamen, W: 148, H: 100, plaque: YAMEN_PLAQUE, shadow: 0.5 },
+    inn:      { paint: () => paintInn(), W: 150, H: 126, ax: 68, plaque: { ...INN_PLAQUE, text: '长安客栈', font: 11 }, shadow: 0.48 },
+    innTea:   { paint: () => paintInn({ tea: true }), W: 150, H: 126, ax: 68, plaque: { ...INN_PLAQUE, font: 10 }, shadow: 0.48 },
+    temple:   { paint: paintTempleHall, W: 164, H: 108, ax: 74, padY: 8, plaque: TEMPLE_PLAQUE, shadow: 0.5 },
+    church:   { paint: paintChurch, W: 128, H: 104, ax: 62, plaque: CHURCH_PLAQUE, shadow: 0.46 },
+    yamen:    { paint: paintYamen, W: 160, H: 112, ax: 74, padY: 9, plaque: YAMEN_PLAQUE, shadow: 0.5 },
     pavilion: { paint: paintPavilion, W: 72, H: 86, shadow: 0.4 },
   };
   for (const b of world.buildings) {
     if (b.art && ART[b.art]) {
       const A = ART[b.art];
-      const norm = normalize(A.paint(), A.W / 2, A.H);
+      const ax0 = A.ax != null ? A.ax : A.W / 2;      // 正面中线（斜俯视建筑正面略偏左）
+      const norm = normalize(A.paint(), ax0, A.H);
       const cv = makeSprite(norm);
       const plq = A.plaque ? { ...A.plaque, text: b.sign || A.plaque.text } : null;
-      addPlaque(cv, norm, A.W, A.H, plq, A.color || '#3a2c12');
+      addPlaque(cv, norm, ax0 * 2, A.H - (A.padY || 0), plq, A.color || '#3a2c12');
       S.buildings[b.id] = cv;
       continue;
     }
@@ -540,9 +541,9 @@ export function drawWorld(ctx, G) {
     ents.push({
       y: n.y,
       draw: () => {
-        drawShadow(ctx, n.x - cam.x, n.y - cam.y, 8);
-        drawAnchored(ctx, cv, n.x, n.y, cam);
-        drawNameTag(ctx, n.x - cam.x, n.y - cam.y - 55, n.name, '#f0d27a');
+        drawShadow(ctx, n.x - cam.x, n.y - cam.y, 5);
+        drawActor(ctx, cv, n.x, n.y, cam);
+        drawNameTag(ctx, n.x - cam.x, n.y - cam.y - actorH(cv) - 7, n.name, '#f0d27a');
       },
     });
   }
@@ -554,9 +555,9 @@ export function drawWorld(ctx, G) {
     ents.push({
       y: pet.y,
       draw: () => {
-        drawShadow(ctx, pet.x - cam.x, pet.y - cam.y, isMonster ? Math.round(cv.width * 0.35) : 7);
-        drawAnchored(ctx, cv, pet.x, pet.y, cam);
-        drawNameTag(ctx, pet.x - cam.x, pet.y - cam.y - cv.height - 8, pet.name || '守护', '#9af09a');
+        drawShadow(ctx, pet.x - cam.x, pet.y - cam.y, isMonster ? Math.max(4, Math.round(cv.width * 0.35 * CHAR_SCALE)) : 5);
+        drawActor(ctx, cv, pet.x, pet.y, cam);
+        drawNameTag(ctx, pet.x - cam.x, pet.y - cam.y - actorH(cv) - 6, pet.name || '守护', '#9af09a');
       },
     });
   }
@@ -567,9 +568,9 @@ export function drawWorld(ctx, G) {
     ents.push({
       y: hero.y,
       draw: () => {
-        drawShadow(ctx, hero.x - cam.x, hero.y - cam.y, 8);
-        drawAnchored(ctx, cv, hero.x, hero.y, cam);
-        if (hero.name) drawNameTag(ctx, hero.x - cam.x, hero.y - cam.y - 55, hero.name, '#f4df9a');
+        drawShadow(ctx, hero.x - cam.x, hero.y - cam.y, 5);
+        drawActor(ctx, cv, hero.x, hero.y, cam);
+        if (hero.name) drawNameTag(ctx, hero.x - cam.x, hero.y - cam.y - actorH(cv) - 7, hero.name, '#f4df9a');
       },
     });
   }
@@ -617,6 +618,14 @@ function drawAnchored(ctx, cv, ax, ay, cam) {
   if (!cv) return;
   ctx.drawImage(cv, Math.round(ax - cv.width / 2 - cam.x), Math.round(ay - cv.height - cam.y));
 }
+// 场景人物 / 守护：按 CHAR_SCALE 缩小绘制（与屋舍高度保持 ~1:2.6 的比例）
+function drawActor(ctx, cv, ax, ay, cam) {
+  if (!cv) return;
+  const dw = actorW(cv), dh = actorH(cv);
+  ctx.drawImage(cv, Math.round(ax - dw / 2 - cam.x), Math.round(ay - dh - cam.y), dw, dh);
+}
+function actorW(cv) { return Math.max(1, Math.round(cv.width * CHAR_SCALE)); }
+function actorH(cv) { return Math.max(1, Math.round(cv.height * CHAR_SCALE)); }
 function drawAnchoredFlip(ctx, cv, ax, ay, cam) {
   if (!cv) return;
   const x = Math.round(ax - cv.width / 2 - cam.x), y = Math.round(ay - cv.height - cam.y);
@@ -650,18 +659,18 @@ export function drawVignette(ctx) {
 
 // 名牌：带底衬 + 描边（世界坐标单位；经 WORLD_ZOOM 放大后约合 10.5 逻辑像素，清晰可读）
 function drawNameTag(ctx, x, y, text, color) {
-  ctx.font = '7px "KaiTi", "STKaiti", "SimSun", serif';
+  ctx.font = '6px "KaiTi", "STKaiti", "SimSun", serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const w = Math.max(24, ctx.measureText(text).width + 7);
+  const w = Math.max(20, ctx.measureText(text).width + 6);
   ctx.fillStyle = 'rgba(12,9,5,0.78)';
-  ctx.fillRect(x - w / 2, y - 5.5, w, 11);
+  ctx.fillRect(x - w / 2, y - 4.5, w, 9);
   ctx.strokeStyle = 'rgba(201,162,39,0.6)';
-  ctx.lineWidth = 0.6;
-  ctx.strokeRect(x - w / 2 + 0.4, y - 5.1, w - 0.8, 10.2);
+  ctx.lineWidth = 0.5;
+  ctx.strokeRect(x - w / 2 + 0.4, y - 4.2, w - 0.8, 8.4);
   ctx.lineWidth = 1;
   ctx.fillStyle = 'rgba(0,0,0,0.85)';
-  ctx.fillText(text, x + 0.6, y + 0.6);
+  ctx.fillText(text, x + 0.5, y + 0.5);
   ctx.fillStyle = color;
   ctx.fillText(text, x, y);
   ctx.textBaseline = 'alphabetic';

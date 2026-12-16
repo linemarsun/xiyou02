@@ -1,6 +1,6 @@
 // 全局常量与调色板（core 纯模块，Node 可直测）
 
-export const VERSION = '0.9.0';
+export const VERSION = '0.10.0';
 
 // 内部渲染分辨率（4:3，贴近端游玩家的习惯视野），实际绘制时按整数倍设备像素渲染（高分字体）
 export const VIEW_W = 512;
@@ -9,8 +9,11 @@ export const VIEW_H = 384;
 // 世界 tile
 export const TILE = 16;
 
-// 场景镜头缩放：世界像素按 1.5× 绘制（人物/建筑更大，视野 341×256 世界像素 ≈ 21×16 格）
+// 场景镜头缩放：世界像素按 1.5× 绘制（视野 341×256 世界像素 ≈ 21×16 格）
 export const WORLD_ZOOM = 1.5;
+
+// 人物 / 守护在场景中的显示比例：52px 高的小人缩到约 32px，与屋舍（单层约 90px、两层约 120px）比例协调
+export const CHAR_SCALE = 0.62;
 
 // 长安城格网尺寸（112×88 tiles = 1792×1408 px）
 export const MAP_W = 112;
