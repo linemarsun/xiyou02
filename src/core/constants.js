@@ -1,6 +1,6 @@
 // 全局常量与调色板（core 纯模块，Node 可直测）
 
-export const VERSION = '0.7.0';
+export const VERSION = '0.8.0';
 
 // 内部渲染分辨率（4:3，贴近端游玩家的习惯视野），实际绘制时按整数倍设备像素渲染（高分字体）
 export const VIEW_W = 512;

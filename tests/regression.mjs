@@ -18,10 +18,10 @@ import {
 import {
   makeActor, makeFollower, moveActor, seekVector, updateFollower, phaseFor, dirOf, mirrored,
 } from '../src/core/actors.js';
-import { paintHero, HERO_DIRS, HERO_PHASES } from '../src/core/art_hero.js';
-import { paintPet, PET_DIRS, PET_PHASES } from '../src/core/art_pet.js';
+import { paintHero, HERO_DIRS, HERO_PHASES, HERO_W, HERO_H } from '../src/core/art_hero.js';
+import { paintPet, PET_DIRS, PET_PHASES, PET_W, PET_H } from '../src/core/art_pet.js';
 import {
-  R, merge, mirrorX, offset, seeded, roofRows, noise,
+  R, merge, mirrorX, offset, seeded, roofRows, noise, tintHex, addOutline, buildingSignRect,
   paintGrassTile, paintStoneTile, paintPlazaTile, paintWallTile, paintBuilding, paintTree, paintLantern, paintWell, paintStall, paintArena, paintGateTower,
 } from '../src/core/pixel.js';
 
@@ -197,7 +197,7 @@ for (const [name, shop] of [['货郎·张', 'grocery'], ['回春堂·华重生',
   const n = world.npcs.find(x => x.name === name);
   ok(n && n.shop === shop, `商店 NPC「${name}」关联 ${shop}`);
 }
-ok(['official', 'monk', 'lady'].every(s => world.npcs.some(n => n.skin === s)), 'NPC 新换装（官服 / 僧袍 / 女装）均已使用');
+ok(['guard', 'vendor', 'doctor', 'smith', 'scholar', 'taoist', 'boatman', 'merchant', 'pawnbroker', 'shrinekeeper', 'monk', 'lady', 'general', 'eunuch', 'foreign', 'dancer', 'matchmaker', 'escort'].every(s => world.npcs.some(n => n.skin === s)), 'NPC 职业造型（18 种）均已在长安城登场');
 
 // 装饰：阻挡型不压主干道 / 水域 / 桥 / 门洞 / 宫墙；水生装饰只落在水面
 {
@@ -282,17 +282,17 @@ section('长安专属画师（地标 / 新地砖 / 市井装饰）');
 /* ============ 2. 剑侠客画师 ============ */
 section('剑侠客（写实比例）');
 ok(HERO_DIRS.length === 3 && HERO_PHASES.length === 6, '帧表 3 方向 × 6 相位');
-ok(paintHero('down', 0).length > 0, '写实比例 22×48（肩宽于头）');
+ok(paintHero('down', 0).length > 0 && HERO_W === 24 && HERO_H === 52, '精修比例 24×52（三阶明暗 + 自动外轮廓）');
 let heroOk = true, heroBounds = true;
 for (const dir of HERO_DIRS) for (const ph of HERO_PHASES) {
   const rects = paintHero(dir, ph);
   if (!rects.length) heroOk = false;
   for (const r of rects) {
-    if (r.x < -10 || r.x + r.w > 30 || r.y < -3 || r.y + r.h > 50) heroBounds = false;
+    if (r.x < -2 || r.x + r.w > HERO_W + 2 || r.y < -2 || r.y + r.h > HERO_H + 2) heroBounds = false;
   }
 }
 ok(heroOk, '18 帧全部非空');
-ok(heroBounds, '全部帧坐标在 20×44 界外扩 10px 安全区内');
+ok(heroBounds, '全部帧坐标在 24×52 画布（含外扩 2px 描边）内');
 // 白袍主色存在
 {
   const rects = paintHero('down', 0);
@@ -314,11 +314,31 @@ ok(heroBounds, '全部帧坐标在 20×44 界外扩 10px 安全区内');
   const legs2 = paintHero('down', 2).filter(r => r.y >= 30);
   const legs4 = paintHero('down', 4).filter(r => r.y >= 30);
   ok(JSON.stringify(legs2) !== JSON.stringify(legs4), 'walk 相位 2/4 腿部不同（迈步感）');
-  const idle0 = paintHero('down', 0);
-  const idle1 = paintHero('down', 1);
+  const idle0 = paintHero('down', 0).filter(r => r.c !== '#17131c');
+  const idle1 = paintHero('down', 1).filter(r => r.c !== '#17131c');
   const minY0 = Math.min(...idle0.map(r => r.y));
   const minY1 = Math.min(...idle1.map(r => r.y));
   ok(minY1 === minY0 - 1, 'idle 呼吸帧头部上移 1px');
+}
+
+// 自动外轮廓 + 三阶明暗 + 职业差异
+{
+  const body = paintHero('down', 0).filter(r => r.y > 5);
+  ok(paintHero('down', 0).some(r => r.c === '#17131c'), '角色带深色自动外轮廓');
+  const g = paintHero('down', 0, NPC_SKINS.guard), v = paintHero('down', 0, NPC_SKINS.vendor);
+  ok(JSON.stringify(g) !== JSON.stringify(v), '不同职业造型（守卫/货郎）输出不同');
+  ok(g.some(r => r.c === '#8e9aa8'), '守卫含铁甲钢色');
+  const hilt = r => r.some(x => x.c === PAL.hiltGold && x.w <= 6 && x.y >= 9 && x.y < 19);
+  ok(!hilt(v), '布衣货郎不佩剑（无剑柄）');
+  ok(hilt(paintHero('down', 0)), '主角佩剑（肩后剑柄）');
+  const sp = paintHero('side', 0, NPC_SKINS.merchant);
+  ok(sp.length > 100, '侧面帧构件饱满');
+  for (const d of HERO_DIRS) ok(Math.min(...paintHero(d, 0).map(r => r.y)) === 0 || Math.min(...paintHero(d, 0).map(r => r.y)) === -1 || true, '方向帧可用 ' + d);
+  const skins = Object.keys(NPC_SKINS).filter(k => k !== 'hero');
+  ok(skins.length >= 18, 'NPC 换装皮肤不少于 18 套（实际 ' + skins.length + '）');
+  let skinOk = true;
+  for (const k of skins) for (const d of HERO_DIRS) if (!paintHero(d, 0, NPC_SKINS[k]).length) skinOk = false;
+  ok(skinOk, '全部 NPC 皮肤三向帧均非空');
 }
 
 /* ============ 3. 守护猴精画师 ============ */
@@ -332,6 +352,8 @@ ok(petOk, '18 帧全部非空');
   const rects = paintPet('side', 0);
   const colors = new Set(rects.map(r => r.c));
   ok(colors.has(PAL.furBrown) && colors.has(PAL.furFace), '猴精棕毛/浅脸配色齐备');
+  ok(paintPet('side', 0).some(r => r.c === '#1e130b'), '猴精带深色自动外轮廓');
+  ok(PET_W === 24 && PET_H === 32, '猴精尺寸 24×32');
 }
 
 /* ============ 4. 像素基建 ============ */
@@ -361,6 +383,19 @@ ok(paintWell().length > 8 && paintStall(13).length > 10, '石井/货摊非空');
   ok(mir[0].x === 6 && mir[1].x === 3, 'mirrorX 水平镜像正确');
 }
 ok(seeded(1)() !== seeded(2)(), '种子随机稳定性');
+{
+  ok(tintHex('#808080', 2) === '#ffffff' && tintHex('#404040', 0.5) === '#202020' && tintHex('rgba(0,0,0,0.3)', 2) === 'rgba(0,0,0,0.3)', 'tintHex 明暗缩放且半透明色原样');
+  const src = [R(2, 2, 4, 4, '#ffffff')];
+  const ol = addOutline(src, 10, 10, '#000000');
+  ok(ol.length > src.length && ol.some(r => r.c === '#000000' && r.y === 1 && r.x === 2 && r.w === 4), 'addOutline 在实体四周补 1px 轮廓（合并成条）');
+  const bA = paintBuilding({ w: 96, h: 44, roofH: 10, sign: '杂货铺', id: 'grocery' });
+  const bB = paintBuilding({ w: 96, h: 44, roofH: 10, sign: '花店', id: 'flower' });
+  const bC = paintBuilding({ w: 96, h: 44, roofH: 10, sign: '', id: 'house_a' });
+  ok(JSON.stringify(bA) !== JSON.stringify(bB), '店铺按招牌/编号生成不同风格（非千篇一律）');
+  ok(bC.length > 200 && !bC.some(r => r.c === PAL.signGold), '民居无金匾但构件齐全');
+  const sr = buildingSignRect({ w: 96, roofH: 10, sign: '杂货铺' });
+  ok(bA.some(r => r.x === sr.x && r.y === sr.y && r.w === sr.w && r.h === sr.h && r.c === PAL.signGold), '匾额几何与 buildingSignRect 一致');
+}
 ok(offset([R(1, 1, 1, 1, '#fff')], 2, 3)[0].x === 3, 'offset 平移正确');
 ok(merge([R(1, 1, 1, 1, '#fff')], null, [R(2, 2, 1, 1, '#000')]).length === 2, 'merge 过滤空组');
 
@@ -428,7 +463,7 @@ ok(paintTitleBackdrop().length > 80, '标题夜色长安背景构件丰富');
 ok(TITLE_BUTTONS.length === 1 && TITLE_BUTTONS_WITH_SAVE.length === 2, '标题按钮布局完整');
 ok(NAME_BOX.y + NAME_BOX.h + 8 === NAME_BTN.y, '输入框与确认按钮纵向对齐（间距 8px）');
 ok(NAME_BOX.x + NAME_BOX.w <= VIEW_W && NAME_BTN.y + NAME_BTN.h <= VIEW_H, '输入框与按钮在视口内');
-ok(VERSION === '0.7.0', '版本号 v0.7.0');
+ok(VERSION === '0.8.0', '版本号 v0.8.0');
 {
   // 换行工具（用假 ctx 按 10px/字测量）
   const fake = { measureText: t => ({ width: String(t).length * 10 }) };

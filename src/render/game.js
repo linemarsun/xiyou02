@@ -25,16 +25,132 @@ import { paintPet, PET_W, PET_H } from '../core/art_pet.js';
 import { paintTreant, paintWildDog, paintBandit } from '../core/art_monster.js';
 import { phaseFor, dirOf, mirrored } from '../core/actors.js';
 
-// NPC 换装表（复用剑侠客骨架）
+// NPC 换装表（复用剑侠客骨架；role 驱动职业造型：盔甲/官帽/袈裟/发髻披帛/布巾围裙/员外巾/方巾/道冠/斗笠/缠头……）
 export const NPC_SKINS = {
   hero: {},
-  guard: { robeHi: '#a8b6c2', robe: '#8a9aa8', robeDark: '#74848f', beltBlue: '#6e2b1e', beltBlueHi: '#8a4430', bandRed: '#8a9aa8', bandRedDark: '#6a7680', tassel: '#b23a2e' },
-  vendor: { robeHi: '#e2e6da', robe: '#c8b070', robeDark: '#a89058', beltBlue: '#8a5a30', beltBlueHi: '#a87444' },
-  escort: { robeHi: '#78889a', robe: '#5a6a7a', robeDark: '#48566a', beltBlue: '#3a4a5a', beltBlueHi: '#52687c' },
-  smith: { robeHi: '#8a7458', robe: '#6a5a48', robeDark: '#524434', beltBlue: '#2a2018', beltBlueHi: '#4a3a28', hair: '#1a140e', bandRed: '#3a2c1a', bandRedDark: '#2a2012', boot: '#2e261a', sheath: '#241c12', sheathDark: '#18120c' },
-  official: { robeHi: '#c8523e', robe: '#a8352a', robeDark: '#7e241e', beltBlue: '#c9a227', beltBlueHi: '#e8c96a', bandRed: '#2a2a30', bandRedDark: '#1a1a20', hair: '#1a1a20', hairHi: '#34343e', tassel: '#c9a227' },
-  monk: { robeHi: '#f0b84a', robe: '#d8962e', robeDark: '#a86e20', beltBlue: '#8a5a2e', beltBlueHi: '#b07a40', bandRed: '#b06a20', bandRedDark: '#8a4e18', hair: '#6a4a2a', hairHi: '#8a6a3a', tassel: '#e8c96a' },
-  lady: { robeHi: '#f4d0d8', robe: '#e08a9c', robeDark: '#b85c70', beltBlue: '#4a8a6a', beltBlueHi: '#6aae88', bandRed: '#4a8a6a', bandRedDark: '#356a50', tassel: '#e8c96a' },
+  guard: {
+    role: 'guard', robeHi: '#b6c2ce', robe: '#8e9cac', robeDark: '#6e7c8c', robeDeep: '#4a5666',
+    beltBlue: '#7a2a20', beltBlueHi: '#a24434', beltBlueDark: '#4e1812',
+    bandRed: '#b23a2e', bandRedHi: '#d45a48', bandRedDark: '#7a221a', tassel: '#b23a2e',
+  },
+  general: {
+    role: 'general', robeHi: '#7a8ca0', robe: '#52647a', robeDark: '#3c4c60', robeDeep: '#283444',
+    beltBlue: '#8a2a20', beltBlueHi: '#b24434', beltBlueDark: '#561810',
+    bandRed: '#c23a2a', bandRedHi: '#e4604a', bandRedDark: '#862418', hair: '#1a1c24',
+  },
+  vendor: {
+    role: 'vendor', cap: '#3a4a5e', apron: '#7a5a3a',
+    robeHi: '#e8e2d2', robe: '#c8b070', robeDark: '#a89058', robeDeep: '#7e6a3e',
+    beltBlue: '#7a4a2e', beltBlueHi: '#a06a44', beltBlueDark: '#4e2e1a',
+    trouser: '#565a66', trouserDark: '#3e4250', trouserHi: '#707688',
+  },
+  merchant: {
+    role: 'merchant', vest: '#3a4e6a',
+    robeHi: '#f0e6cc', robe: '#d8c9a8', robeDark: '#b6a482', robeDeep: '#8a7a5e',
+    beltBlue: '#8a6a2a', beltBlueHi: '#c9a227', beltBlueDark: '#5a4218',
+    hair: '#1a1a22', hairHi: '#34343e', bandRed: '#8a2c24', bandRedDark: '#5e1c16',
+  },
+  pawnbroker: {
+    role: 'merchant', vest: '#5a3a2a',
+    robeHi: '#d8d2c4', robe: '#b8b0a0', robeDark: '#938b7a', robeDeep: '#6c665a',
+    beltBlue: '#3e3a36', beltBlueHi: '#6a6258', beltBlueDark: '#25221e',
+    hair: '#1a1a22', hairHi: '#34343e', bandRed: '#6a5040', bandRedDark: '#463226',
+  },
+  scholar: {
+    role: 'scholar', cap: '#243244',
+    robeHi: '#eef6fb', robe: '#cfe0ea', robeDark: '#a4bccd', robeDeep: '#7894a8',
+    beltBlue: '#2f5d8a', beltBlueHi: '#4f81b5', beltBlueDark: '#1c3a58',
+    hair: '#1c2028', hairHi: '#3a4250', bandRed: '#2f5d8a', bandRedDark: '#1c3a58',
+    trouser: '#3a4558', trouserDark: '#2a3242', boot: '#22242c',
+  },
+  doctor: {
+    role: 'scholar', cap: '#2a4a3a',
+    robeHi: '#e6f2e8', robe: '#b8d4c2', robeDark: '#8eb09a', robeDeep: '#668a72',
+    beltBlue: '#3e6a4a', beltBlueHi: '#5e9670', beltBlueDark: '#254a30',
+    hair: '#2a2622', hairHi: '#4a423a', bandRed: '#3e6a4a', bandRedDark: '#254a30',
+  },
+  smith: {
+    role: 'smith', apron: '#6a4426',
+    robeHi: '#8a7458', robe: '#6a5a48', robeDark: '#524434', robeDeep: '#362c22',
+    beltBlue: '#2a2018', beltBlueHi: '#4a3a28', beltBlueDark: '#1a130e',
+    hair: '#1a140e', bandRed: '#3a2c1a', bandRedDark: '#2a2012', boot: '#2e261a',
+    sheath: '#241c12', sheathDark: '#18120c', trouser: '#3a3226', trouserDark: '#2c261c',
+  },
+  escort: {
+    role: 'escort', cape: '#7a2a24',
+    robeHi: '#7a8c9e', robe: '#5a6a7a', robeDark: '#46566a', robeDeep: '#2e3a4a',
+    beltBlue: '#3a4a5a', beltBlueHi: '#52687c', beltBlueDark: '#222e3c',
+    bandRed: '#a8342c', bandRedHi: '#d05a48', bandRedDark: '#74201a',
+    trouser: '#33394a', trouserDark: '#252a38', trouserHi: '#4a5268',
+  },
+  official: {
+    role: 'official', robeHi: '#c8523e', robe: '#a8352a', robeDark: '#7e241e', robeDeep: '#561612',
+    beltBlue: '#c9a227', beltBlueHi: '#e8c96a', beltBlueDark: '#8a6a1e',
+    bandRed: '#2a2a30', bandRedDark: '#1a1a20', hair: '#1a1a20', hairHi: '#34343e', tassel: '#c9a227',
+  },
+  eunuch: {
+    role: 'official', noBeard: true, robeHi: '#8a6a9c', robe: '#6a4a7c', robeDark: '#4e345c', robeDeep: '#34203e',
+    beltBlue: '#c9a227', beltBlueHi: '#e8c96a', beltBlueDark: '#8a6a1e',
+    bandRed: '#22222a', bandRedDark: '#14141a', hair: '#1e1e26', hairHi: '#3a3a46', tassel: '#c9a227',
+  },
+  monk: {
+    role: 'monk', bald: true,
+    robeHi: '#f0b84a', robe: '#d8962e', robeDark: '#a86e20', robeDeep: '#7a4e14',
+    beltBlue: '#8a5a2e', beltBlueHi: '#b07a40', beltBlueDark: '#5e3a1c',
+    bandRed: '#b06a20', bandRedDark: '#8a4e18', hair: '#6a4a2a',
+    skin: '#f0c89c', skinHi: '#ffe0b8', skinDark: '#d6a67a', skinDeep: '#b8885c',
+    trouser: '#7a5a2e', trouserDark: '#5e4422', boot: '#4a3622', bootHi: '#6a5036',
+  },
+  lady: {
+    role: 'lady', shawl: '#f7e6ea', shoe: '#a83a4a',
+    robeHi: '#f6c4d0', robe: '#e08a9c', robeDark: '#b85c70', robeDeep: '#8a3e50',
+    beltBlue: '#4a8a6a', beltBlueHi: '#6aae88', beltBlueDark: '#2f5c44',
+    bandRed: '#d85a6a', bandRedHi: '#f08a98', bandRedDark: '#a83a4a', tassel: '#e8c96a',
+    hair: '#1e1a24', hairHi: '#3e3a4e', skin: '#f6d0b0',
+  },
+  dancer: {
+    role: 'lady', shawl: '#f6d28a', shoe: '#8a4a2a',
+    robeHi: '#f6b48a', robe: '#d86a3a', robeDark: '#a84a22', robeDeep: '#7a3214',
+    beltBlue: '#3e8a8a', beltBlueHi: '#62b4b4', beltBlueDark: '#286060',
+    bandRed: '#e8a03a', bandRedHi: '#f6c46a', bandRedDark: '#a86a1e', tassel: '#e8c96a',
+    hair: '#2a1c1e', hairHi: '#4e363a', skin: '#f6d0b0',
+  },
+  matchmaker: {
+    role: 'lady', shawl: '#f4d49a', shoe: '#8a2c2a',
+    robeHi: '#f08a7a', robe: '#c84a4a', robeDark: '#983034', robeDeep: '#6a1e24',
+    beltBlue: '#c9a227', beltBlueHi: '#e8c96a', beltBlueDark: '#8a6a1e',
+    bandRed: '#e8c04a', bandRedHi: '#f6dc86', bandRedDark: '#a87a22', tassel: '#e8c96a',
+    hair: '#1e1a24', hairHi: '#3e3a4e', skin: '#f6d0b0',
+  },
+  taoist: {
+    role: 'taoist', crown: '#2a3a56',
+    robeHi: '#ffffff', robe: '#e6eef6', robeDark: '#b4c6d8', robeDeep: '#849cb4',
+    beltBlue: '#3e6a96', beltBlueHi: '#6a9ac6', beltBlueDark: '#254a6e',
+    bandRed: '#3e6a96', bandRedHi: '#6a9ac6', bandRedDark: '#254a6e',
+    hair: '#242832', hairHi: '#444c5c', tassel: '#e8c96a',
+  },
+  shrinekeeper: {
+    role: 'taoist', crown: '#2a3a3a',
+    robeHi: '#6a9a94', robe: '#3e6e6a', robeDark: '#2a504e', robeDeep: '#1a3636',
+    beltBlue: '#c9a227', beltBlueHi: '#e8c96a', beltBlueDark: '#8a6a1e',
+    bandRed: '#3e6e6a', bandRedDark: '#2a504e',
+    hair: '#2a2622', hairHi: '#4a423a',
+  },
+  boatman: {
+    role: 'boatman',
+    robeHi: '#b0a080', robe: '#8a7a5a', robeDark: '#6a5c42', robeDeep: '#4a3e2c',
+    beltBlue: '#5a3e2a', beltBlueHi: '#86603e', beltBlueDark: '#3a281a',
+    trouser: '#4a4e5e', trouserDark: '#363a48', trouserHi: '#667088',
+    hair: '#2a221c', hairHi: '#463a30',
+  },
+  foreign: {
+    role: 'foreign', turban: '#ece4d0', jewel: '#2a8a72',
+    robeHi: '#fbf4e4', robe: '#e6dcc4', robeDark: '#bcae92', robeDeep: '#8e8068',
+    beltBlue: '#8a3a2a', beltBlueHi: '#b85a42', beltBlueDark: '#5e2218',
+    bandRed: '#8a3a2a', bandRedHi: '#b85a42', bandRedDark: '#5e2218',
+    hair: '#221c18', skin: '#d8ac84', skinHi: '#eec4a0', skinDark: '#b88a64',
+    sheath: '#4a2a1a', sheathDark: '#2e1a10',
+  },
 };
 
 // 匾额文字叠加（norm 为 normalize 产物；plq 为画师坐标）
@@ -128,7 +244,7 @@ export function buildSprites(world) {
       continue;
     }
     const wallH = b.bh * TILE - 20;
-    const cfg = { w: b.bw * TILE, h: wallH, roofH: b.roofH, sign: b.sign };
+    const cfg = { w: b.bw * TILE, h: wallH, roofH: b.roofH, sign: b.sign, id: b.id };
     const norm = normalize(paintBuilding(cfg), b.bw * TILE / 2, b.bh * TILE);
     const cv = makeSprite(norm);
     if (b.sign) {

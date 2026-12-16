@@ -94,10 +94,12 @@ export function paintWildDog() {
 // 山贼：复用剑侠客骨架换装（棕褐短打、黑巾束发、背插鬼头刀）
 export function paintBandit() {
   return paintHero('down', 0, {
-    robe: '#5a4632', robeDark: '#453524', robeHi: '#755d40', sleeve: '#5a4632',
-    belt: '#2a2018', trouser: '#3a3226', trouserDark: '#2c261c',
-    hair: '#17120e', headband: '#3a2c1a', boot: '#2e261a',
-    swordSheath: '#241c12', swordGuard: '#7a6a3a',
+    role: 'bandit',
+    robe: '#5a4632', robeHi: '#755d40', robeDark: '#453524',
+    trouser: '#3a3226', trouserDark: '#2c261c', trouserHi: '#504534',
+    hair: '#17120e', boot: '#2e261a', bootHi: '#4a3c28',
+    beltBlue: '#3a2c1a', beltBlueHi: '#5a4630', beltBlueDark: '#241a10',
+    sheath: '#241c12', sheathDark: '#17110a', sheathHi: '#3a2c1c', hiltGold: '#7a6a3a',
   });
 }
 

@@ -39,6 +39,40 @@ export function seeded(seed) {
   };
 }
 
+// 颜色明暗微调（f<1 变暗，f>1 变亮）；只处理 #rrggbb，其余原样返回
+export function tintHex(hex, f) {
+  if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hex)) return hex;
+  const n = parseInt(hex.slice(1), 16);
+  const ch = s => Math.max(0, Math.min(255, Math.round(((n >> s) & 255) * f)));
+  return '#' + ((1 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).slice(1);
+}
+
+// 自动外轮廓：把实体 rects 光栅化后，在紧邻实体的空像素处补 1px 深色描边（横向合并成条，置于最底层）。
+// 让角色在石板/草地等复杂底色上依然轮廓清晰，也是像素小人的经典画法。
+export function addOutline(rects, W, H, color = '#1a1410') {
+  const grid = new Uint8Array(W * H);
+  for (const r of rects) {
+    if (!r || typeof r.c === 'string' && r.c.startsWith('rgba')) continue;
+    const x0 = Math.max(0, r.x), y0 = Math.max(0, r.y);
+    const x1 = Math.min(W, r.x + r.w), y1 = Math.min(H, r.y + r.h);
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) grid[y * W + x] = 1;
+  }
+  const line = [];
+  for (let y = 0; y < H; y++) {
+    let run = -1;
+    for (let x = 0; x <= W; x++) {
+      let edge = false;
+      if (x < W && !grid[y * W + x]) {
+        if ((x > 0 && grid[y * W + x - 1]) || (x < W - 1 && grid[y * W + x + 1])
+          || (y > 0 && grid[(y - 1) * W + x]) || (y < H - 1 && grid[(y + 1) * W + x])) edge = true;
+      }
+      if (edge) { if (run < 0) run = x; }
+      else if (run >= 0) { line.push({ x: run, y, w: x - run, h: 1, c: color }); run = -1; }
+    }
+  }
+  return [...line, ...rects];
+}
+
 // 横向铺一条瓦行（屋顶）：底色 + 每隔 n 的深色瓦沟 + 顶部高光
 export function roofRows(x, y, w, rows, pal) {
   const out = [];
@@ -413,12 +447,6 @@ export function paintRock(seed) {
   return out;
 }
 
-// 匾额几何（供浏览器端 fillText 金字定位；与 paintBuilding 内部公式保持一致）
-export function buildingSignRect(cfg) {
-  const sw = Math.max(16, cfg.sign.length * 10 + 6);
-  return { x: Math.floor((cfg.w - sw) / 2), y: cfg.roofH + 11, w: sw, h: 9 }; // 与 paintBuilding v2 匾额位置一致
-}
-
 // 广场大石板（16×16 整板 + 十字缝 + 铆点）
 export function paintPlazaTile(seed, edges) {
   const out = [R(0, 0, 16, 16, '#8e8478')];
@@ -493,137 +521,377 @@ export function paintBanner() {
   ];
 }
 
-// 中式坡顶建筑：参数化生成。footprint 单位像素；门朝南。
-// cfg: { w, h(墙高), roofH, roofType: 'gable'|'hip', wall:'#', sign:'客栈', signBg:'#', twoStory }
-// 中式坡顶建筑 v2：参数化生成。footprint 单位像素；门朝南。
-// 手法：瓦当檐口 / 斗拱示意 / 木骨框架 / 墙裙线脚 / 步步锦格窗 / 门簪门枕石 / 匾额回纹角 / 燕尾酒旗。
-// cfg: { w, h(墙高), roofH, sign:'客栈', signBg:'#', banner }
+/* ================= 建筑：中式店铺 / 民居 v3 ================= */
+function strSeed(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function bldgSignSize(sign) {
+  const sw = Math.max(18, sign.length * 9 + 8);
+  return { sw, sh: 11 };
+}
+// 墙体顶边（正脊 + 瓦坡 + 檐口瓦当/檐椽/暗影 + 斗拱 + 横枋之后），供 paintBuilding 与 buildingSignRect 共用
+function bldgWallTop(roofH = 12) { return roofH + 20; }
+
+// 匾额几何（供浏览器端 fillText 金字定位；与 paintBuilding 内部公式保持一致）
+export function buildingSignRect(cfg) {
+  const { sw, sh } = bldgSignSize(cfg.sign || '');
+  return { x: Math.floor((cfg.w - sw) / 2), y: bldgWallTop(cfg.roofH || 12) + 1, w: sw, h: sh };
+}
+
+// 中式坡顶建筑 v3：参数化生成，门朝南。footprint 单位像素。
+// 手法：鸱吻正脊 / 三色琉璃瓦坡（逐行瓦垄 + 翘角）/ 瓦当滴水 / 檐椽 / 斗拱 / 横枋 /
+//       白灰墙（随机墙色 + 斑驳）/ 木骨角柱柱础 / 青砖墙裙 / 台基踏跺 /
+//       板门（门钉铺首门簪门枕石）/ 格扇窗或支摘窗（窗楣小瓦檐 + 石窗台）/
+//       金匾回纹框 / 楹联 / 檐下灯笼 / 布幌子 / 门前陈设（花盆·酒坛·水缸）/ 酒旗。
+// 每栋建筑按 { sign, id, w, h } 生成稳定随机风格，避免整条街一模一样。
+// cfg: { w, h(墙高), roofH, sign:'客栈', signBg, banner, id }
 export function paintBuilding(cfg) {
-  const { w, h, roofH = 12, sign = '', signBg = PAL.signGold, banner = false } = cfg;
-  const x0 = 0;
+  const { w, h, roofH = 12, sign = '', signBg = PAL.signGold, banner = false, id = '' } = cfg;
   const out = [];
+  const rnd = seeded(strSeed(sign + '|' + id + '|' + w + '|' + h));
+  const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+  const shop = !!sign;
 
-  // —— 屋顶：正脊 + 高鸱吻 + 瓦垄 + 檐口瓦当 ——
-  out.push(R(x0 - 2, 0, w + 4, 3, PAL.roofRidge));
-  out.push(R(x0 - 2, 0, w + 4, 1, PAL.roofTileHi));
-  out.push(R(x0 - 4, -4, 2, 6, PAL.roofRidge), R(x0 + w + 2, -4, 2, 6, PAL.roofRidge)); // 鸱吻加高
-  out.push(R(x0 - 4, -4, 1, 3, PAL.roofTileHi), R(x0 + w + 3, -4, 1, 3, PAL.roofTileHi));
-  out.push(R(x0 - 4, 1, 1, 2, PAL.roofTileHi), R(x0 + w + 3, 1, 1, 2, PAL.roofTileHi)); // 吻钩
-  out.push(...roofRows(x0 - 4, 3, w + 8, Math.max(1, Math.floor((roofH - 2) / 3)), PAL));
-  // 瓦垄（竖向暗线，每 3px 一垄）
-  for (let rx = x0 - 3; rx < x0 + w + 4; rx += 3) {
-    out.push(R(rx, 4, 1, Math.max(1, roofH - 3), PAL.roofTileDark));
-  }
-  out.push(R(x0 - 4, roofH - 1, w + 8, 1, PAL.roofTileDark));
-  out.push(R(x0 - 5, roofH, w + 10, 2, PAL.roofTileDark));
-  out.push(R(x0 - 5, roofH + 1, w + 10, 1, PAL.roofRidge));
-  // 檐口瓦当（一排间隔金钉）
-  for (let dx = x0 - 4; dx < x0 + w + 5; dx += 3) {
-    out.push(R(dx, roofH + 2, 2, 1, PAL.hiltGold));
-  }
+  // —— 稳定风格 ——
+  const WALLS = [
+    { base: '#ece4d2', hi: '#f8f2e2', dark: '#cfc5b0', shade: '#a89e8a' }, // 暖白灰泥
+    { base: '#f2efe6', hi: '#fdfbf4', dark: '#d6d0c0', shade: '#aaa594' }, // 冷白
+    { base: '#e6dcc2', hi: '#f4ecd6', dark: '#c8bca0', shade: '#9e927a' }, // 米黄
+    { base: '#dfe3e0', hi: '#eef2ef', dark: '#c0c6c2', shade: '#98a09c' }, // 青白
+  ];
+  const ROOFS = [
+    { tile: PAL.roofTile, dark: PAL.roofTileDark, hi: PAL.roofTileHi, ridge: PAL.roofRidge },
+    { tile: '#3f6a5c', dark: '#2e5348', hi: '#548475', ridge: '#24423a' },  // 绿琉璃
+    { tile: '#5c4a54', dark: '#463640', hi: '#74606c', ridge: '#33262e' },  // 紫灰
+  ];
+  const W = pick(WALLS);
+  const RF = (shop && rnd() < 0.28) ? pick(ROOFS.slice(1)) : ROOFS[0];
+  const hasLantern = shop ? rnd() < 0.85 : rnd() < 0.2;
+  const hasCouplet = shop && rnd() < 0.72;
+  const winType = rnd() < 0.5 ? 0 : 1;                   // 0 格扇窗 / 1 支摘窗
+  const hasCloth = shop && rnd() < 0.5;                  // 檐下布幌子
+  const propKind = shop ? (rnd() < 0.45 ? 0 : rnd() < 0.8 ? 1 : 2) : (rnd() < 0.5 ? 0 : 2);
+  const CLOTHS = ['#3e6a96', '#4a7a50', '#a8402c', '#8a5a2e'];
+  const CLO = pick(CLOTHS);
 
-  // —— 檐下：阴影带 + 横枋 + 斗拱示意 ——
-  out.push(R(x0 - 2, roofH + 3, w + 4, 1, '#221a10'));
-  out.push(R(x0 - 2, roofH + 4, w + 4, 3, PAL.timberDark));
-  out.push(R(x0 - 2, roofH + 4, w + 4, 1, PAL.timberHi));
-  for (let dx = x0 + 1; dx < x0 + w - 2; dx += 4) {   // 一排小斗托檐
-    out.push(R(dx, roofH + 7, 2, 2, PAL.timberDark), R(dx, roofH + 7, 1, 1, PAL.timberHi));
-  }
+  const CN = {
+    red: PAL.lanternRed || '#c23a28', redHi: PAL.lanternRedHi || '#e05a3a', redDk: '#8a2a20',
+    gold: PAL.hiltGold || '#c9a227', goldHi: '#f0d878',
+    wood: '#5e3c22', woodDk: '#3a2416', woodHi: '#8a6440',
+  };
 
-  // —— 墙体：白灰 + 受光顶行 + 木骨框架 + 墙裙 ——
-  const wallY = roofH + 9;
-  const wallH = h - 2;
-  out.push(R(x0, wallY, w, wallH, PAL.wallPlaster));
-  noise(out, x0, wallY, w, wallH, [PAL.wallPlasterDark], Math.floor(w * wallH / 48), 1234);
-  out.push(R(x0, wallY, w, 1, '#fdf8ea'));             // 受光顶行
-  // 木骨框架（角柱 + 按宽布中柱）
-  const posts = [x0, x0 + w - 3];
-  if (w >= 60) posts.push(x0 + Math.floor(w / 2) - 1);
-  if (w >= 100) posts.push(x0 + Math.floor(w / 4) - 1, x0 + Math.floor(3 * w / 4) - 1);
+  // —— 几何基准 ——
+  const roofSlope = roofH + 6;            // 瓦面坡高
+  const eaveY = 4 + roofSlope;            // 瓦当行起点
+  const wallTop = bldgWallTop(roofH);     // 墙体顶边
+  const wallH = h - 8;
+  const bottomY = wallTop + wallH;
+  const platTop = bottomY - 5;            // 台基顶
+
+  /* ---------- 屋顶 ---------- */
+  // 正脊 + 脊上筒瓦
+  out.push(R(-4, 0, w + 8, 4, RF.ridge));
+  out.push(R(-4, 0, w + 8, 1, RF.hi));
+  out.push(R(-4, 3, w + 8, 1, '#1a1f24'));
+  for (let gx = -1; gx < w + 2; gx += 6) out.push(R(gx, 1, 3, 1, RF.tile));
+  // 鸱吻（两端加高卷尾 + 金尖）
+  out.push(R(-6, -6, 3, 3, RF.ridge), R(-6, -3, 4, 6, RF.ridge), R(-6, -6, 1, 2, RF.hi), R(-4, -5, 1, 2, RF.tile));
+  out.push(R(w + 3, -6, 3, 3, RF.ridge), R(w + 2, -3, 4, 6, RF.ridge), R(w + 5, -6, 1, 2, RF.hi), R(w + 4, -5, 1, 2, RF.tile));
+  out.push(R(-6, -6, 1, 1, CN.gold), R(w + 5, -6, 1, 1, CN.gold));
+  // 垂脊鼓钉
+  for (const sy of [-2, 0, 1]) {
+    out.push(R(-5, sy, 1, 1, RF.hi), R(w + 4, sy, 1, 1, RF.hi));
+  }
+  // 瓦坡：逐行外扩成梯形，每隔 3 行一道高光瓦唇，每 4px 一条瓦垄暗沟
+  for (let i = 0; i < roofSlope; i++) {
+    const y = 4 + i;
+    const extra = Math.round((i + 1) * 4 / roofSlope);
+    const xr = -4 - extra, wr = w + 8 + extra * 2;
+    let c = RF.tile;
+    if (i % 3 === 0) c = RF.hi;
+    if (i >= roofSlope - 3) c = i === roofSlope - 1 ? RF.ridge : RF.dark;
+    out.push(R(xr, y, wr, 1, c));
+    const groove = i >= roofSlope - 2 ? '#141a1e' : RF.dark;
+    for (let gx = xr + 2; gx < xr + wr - 1; gx += 4) out.push(R(gx, y, 1, 1, groove));
+  }
+  // 翘角（檐口两端上挑）
+  out.push(R(-8, eaveY - 4, 3, 4, RF.ridge), R(-8, eaveY - 4, 3, 1, RF.hi), R(-8, eaveY - 5, 1, 1, CN.gold));
+  out.push(R(w + 5, eaveY - 4, 3, 4, RF.ridge), R(w + 5, eaveY - 4, 3, 1, RF.hi), R(w + 7, eaveY - 5, 1, 1, CN.gold));
+  // 瓦当 + 滴水
+  out.push(R(-8, eaveY, w + 16, 2, RF.ridge));
+  for (let dx = -7; dx < w + 8; dx += 4) {
+    out.push(R(dx, eaveY, 2, 1, RF.hi), R(dx, eaveY + 1, 2, 1, RF.tile));
+  }
+  // 檐椽（出挑椽头，明暗相间）
+  out.push(R(-7, eaveY + 2, w + 14, 2, '#4a3220'));
+  for (let dx = -6; dx < w + 7; dx += 3) {
+    out.push(R(dx, eaveY + 2, 2, 1, '#8a6440'), R(dx, eaveY + 3, 2, 1, '#6a4a2e'));
+  }
+  // 檐下暗影带
+  out.push(R(-7, eaveY + 4, w + 14, 1, '#1c1610'));
+  // 斗拱（一排小斗拱托檐）
+  out.push(R(-6, eaveY + 5, w + 12, 3, '#2e2214'));
+  for (let dx = -5; dx < w + 5; dx += 5) {
+    out.push(R(dx, eaveY + 5, 3, 3, '#6a4a2e'));
+    out.push(R(dx, eaveY + 5, 3, 1, '#8e6a44'));
+    out.push(R(dx + 1, eaveY + 6, 1, 2, '#47301c'));
+  }
+  // 横枋（额枋 + 高光 + 彩画金点）
+  out.push(R(-2, wallTop - 2, w + 4, 2, '#33261a'));
+  out.push(R(-2, wallTop - 2, w + 4, 1, '#5e4630'));
+  for (let dx = 4; dx < w - 2; dx += 10) out.push(R(dx, wallTop - 2, 2, 1, CN.gold));
+
+  /* ---------- 墙体 ---------- */
+  const bodyH = platTop - wallTop;
+  out.push(R(0, wallTop, w, bodyH, W.base));
+  noise(out, 0, wallTop, w, bodyH, [W.dark, W.hi, W.dark], Math.floor(w * bodyH / 70), 1234 + w);
+  // 檐下阴影渐变
+  out.push(R(0, wallTop, w, 1, W.shade));
+  out.push(R(0, wallTop + 1, w, 1, W.dark));
+  out.push(R(0, wallTop, w, 2, 'rgba(0,0,0,0.10)'));
+
+  // 青砖墙裙（含错缝砖）
+  const dadoTop = platTop - 6;
+  out.push(R(0, dadoTop, w, 6, '#9a9184'));
+  out.push(R(0, dadoTop, w, 1, '#b8b0a2'));
+  out.push(R(0, dadoTop + 3, w, 1, '#827a6c'));
+  for (let bx = 0; bx < w; bx += 8) {
+    out.push(R(bx, dadoTop + 1, 1, 3, '#7e766a'));
+    out.push(R(bx + 4, dadoTop + 3, 1, 3, '#7e766a'));
+  }
+  out.push(R(0, dadoTop + 1, w, 1, 'rgba(0,0,0,0.06)'));
+
+  /* ---------- 台基 + 踏跺 ---------- */
+  out.push(R(-2, platTop, w + 4, 5, '#b8b0a2'));
+  out.push(R(-2, platTop, w + 4, 1, '#d2cabc'));
+  out.push(R(-2, platTop + 2, w + 4, 1, '#a8a092'));
+  out.push(R(-2, platTop + 4, w + 4, 1, '#7e7668'));
+  for (let bx = 2; bx < w - 2; bx += 9) out.push(R(bx, platTop + 1, 1, 3, '#9a9284'));
+
+  /* ---------- 门窗定位 ---------- */
+  const doorW = 14;
+  const doorX = Math.floor((w - doorW) / 2);
+  const doorBot = platTop;
+  const doorTop = Math.max(wallTop + 12, doorBot - 30);
+  const doorH = doorBot - doorTop;
+
+  // 木骨柱（角柱 + 中柱），先画柱后画门窗
+  const posts = w >= 100 ? [0, Math.floor(w / 3) - 1, Math.floor(2 * w / 3) - 1, w - 3]
+    : w >= 76 ? [0, Math.floor(w / 2) - 1, w - 3] : [0, w - 3];
   for (const cx of posts) {
-    out.push(R(cx, wallY, 3, wallH, PAL.timberDark));
-    out.push(R(cx, wallY, 1, wallH, PAL.timberHi));
-    out.push(R(cx + 2, wallY, 1, wallH, '#221a10'));
+    out.push(R(cx, wallTop, 3, bodyH, CN.wood));
+    out.push(R(cx, wallTop, 1, bodyH, CN.woodHi));
+    out.push(R(cx + 2, wallTop, 1, bodyH, CN.woodDk));
   }
-  out.push(R(x0, wallY + 3, w, 1, PAL.timberDark));    // 横枋
-  // 墙裙（下部沉降 + 线脚）
-  out.push(R(x0, wallY + wallH - 4, w, 4, PAL.wallPlasterDark));
-  out.push(R(x0, wallY + wallH - 4, w, 1, '#b8ac92'));
-  out.push(R(x0, wallY + wallH - 1, w, 1, '#6e6455'));
 
-  // —— 门：门簪 + 门框 + 门枕石 ——
-  const doorW = 12;
-  const doorX = x0 + Math.floor((w - doorW) / 2);
-  out.push(R(doorX - 3, wallY, 3, wallH, PAL.timberDark));
-  out.push(R(doorX + doorW, wallY, 3, wallH, PAL.timberDark));
-  out.push(R(doorX - 3, wallY, 1, wallH, PAL.timberHi));
-  out.push(R(doorX + doorW, wallY, 1, wallH, '#221a10'));
-  out.push(R(doorX - 1, wallY + 1, 2, 1, PAL.hiltGold), R(doorX + doorW - 1, wallY + 1, 2, 1, PAL.hiltGold)); // 门簪
-  const doorTop = wallY + 6;
-  const doorBottom = wallY + wallH;
-  out.push(R(doorX, doorTop, doorW, doorBottom - doorTop, PAL.woodBrownDark));
-  out.push(R(doorX + 1, doorTop + 1, doorW - 2, doorBottom - doorTop - 1, '#3a2c1a'));
-  out.push(R(doorX + 1, doorTop + 1, doorW - 2, 1, PAL.woodBrown));
-  out.push(R(doorX + Math.floor(doorW / 2), doorTop + 1, 1, doorBottom - doorTop - 2, PAL.woodBrownDark));
-  for (const dy of [doorTop + 3, doorTop + 8]) {
-    for (const dxx of [doorX + 2, doorX + 5, doorX + 9]) out.push(R(dxx, dy, 1, 1, PAL.hiltGold));
+  // 踏跺（台阶：两级，向外放宽；画在台基之下）
+  out.push(R(doorX - 3, bottomY - 1, doorW + 6, 2, '#c6beae'), R(doorX - 3, bottomY - 1, doorW + 6, 1, '#e0d8ca'));
+  out.push(R(doorX - 5, bottomY + 1, doorW + 10, 2, '#b2aa9a'), R(doorX - 5, bottomY + 1, doorW + 10, 1, '#cfc7b8'));
+  out.push(R(doorX - 5, bottomY + 2, doorW + 10, 1, '#7a7264'));
+  // 柱础
+  for (const cx of posts) {
+    out.push(R(cx - 1, platTop - 1, 5, 2, '#c8c0b2'), R(cx - 1, platTop, 5, 1, '#8a8274'));
   }
-  out.push(R(doorX - 1, doorBottom - 1, doorW + 2, 1, PAL.wallBrickDark)); // 门槛
-  out.push(R(doorX - 3, doorBottom - 3, 2, 3, '#9a9284'), R(doorX - 3, doorBottom - 3, 1, 3, '#b0a898'));   // 门枕石
-  out.push(R(doorX + doorW + 1, doorBottom - 3, 2, 3, '#9a9284'), R(doorX + doorW + 2, doorBottom - 3, 1, 3, '#6e6455'));
-  // 门侧墙灯
-  out.push(R(doorX - 3, wallY + 5, 3, 5, '#221a10'));
-  out.push(R(doorX - 3, wallY + 6, 3, 3, PAL.lanternGlow));
-  out.push(R(doorX + doorW, wallY + 5, 3, 5, '#221a10'));
-  out.push(R(doorX + doorW, wallY + 6, 3, 3, PAL.lanternGlow));
 
-  // —— 步步锦格窗（窗框双线 + 密棂 + 出挑窗台）——
-  const winY = wallY + 6;
-  for (const wx of [x0 + 6, x0 + w - 14]) {
-    if (wx + 8 < doorX - 3 || wx > doorX + doorW + 3) {
-      out.push(R(wx - 1, winY - 1, 10, 9, PAL.timberDark));
-      out.push(R(wx, winY, 8, 7, PAL.windowDark));
-      out.push(R(wx, winY, 8, 1, '#3a2c1a'));
-      out.push(R(wx + 2, winY + 1, 1, 6, PAL.latticeGold), R(wx + 5, winY + 1, 1, 6, PAL.latticeGold));
-      out.push(R(wx + 1, winY + 3, 6, 1, PAL.latticeGold));
-      out.push(R(wx + 1, winY + 1, 1, 1, PAL.latticeGold), R(wx + 6, winY + 1, 1, 1, PAL.latticeGold));
-      out.push(R(wx + 3, winY + 5, 2, 1, PAL.latticeGold));
-      out.push(R(wx - 1, winY + 8, 10, 1, '#b8ac92'));
-      out.push(R(wx - 1, winY + 9, 10, 1, '#6e6455'));
+  /* ---------- 板门 ---------- */
+  // 门楣 + 门簪
+  out.push(R(doorX - 4, doorTop - 3, doorW + 8, 3, CN.woodDk));
+  out.push(R(doorX - 4, doorTop - 3, doorW + 8, 1, CN.woodHi));
+  out.push(R(doorX - 2, doorTop - 2, 2, 2, CN.gold), R(doorX - 2, doorTop - 2, 1, 1, CN.goldHi));
+  out.push(R(doorX + doorW, doorTop - 2, 2, 2, CN.gold), R(doorX + doorW + 1, doorTop - 2, 1, 1, CN.goldHi));
+  // 门框（两侧抱框）
+  out.push(R(doorX - 3, doorTop - 1, 3, doorH + 1, CN.woodDk));
+  out.push(R(doorX - 3, doorTop - 1, 1, doorH + 1, CN.woodHi));
+  out.push(R(doorX + doorW, doorTop - 1, 3, doorH + 1, CN.woodDk));
+  out.push(R(doorX + doorW + 2, doorTop - 1, 1, doorH + 1, '#221810'));
+  // 门洞暗底 + 两扇门
+  out.push(R(doorX, doorTop, doorW, doorH, PAL.windowDark || '#2a2620'));
+  const lh = doorH - 2;
+  out.push(R(doorX + 1, doorTop + 1, 5, lh, '#6a3d22'));
+  out.push(R(doorX + 8, doorTop + 1, 5, lh, '#6a3d22'));
+  out.push(R(doorX + 1, doorTop + 1, 1, lh, '#8a5632'), R(doorX + 8, doorTop + 1, 1, lh, '#8a5632'));
+  out.push(R(doorX + 5, doorTop + 1, 1, lh, '#4a2814'), R(doorX + 12, doorTop + 1, 1, lh, '#4a2814'));
+  out.push(R(doorX + 7, doorTop + 1, 1, lh, '#1e1208'));
+  out.push(R(doorX + 1, doorTop + 1, 11, 1, '#8a5632'));
+  // 门钉（三行，每扇两列）
+  for (const f of [0.28, 0.5, 0.72]) {
+    const yy = Math.round(doorTop + 2 + (lh - 3) * f);
+    for (const sx of [doorX + 2, doorX + 4, doorX + 9, doorX + 11]) out.push(R(sx, yy, 1, 1, CN.gold));
+  }
+  // 铺首门环
+  const ringY = doorTop + Math.round(doorH * 0.56);
+  out.push(R(doorX + 5, ringY - 1, 2, 2, CN.gold), R(doorX + 8, ringY - 1, 2, 2, CN.gold));
+  out.push(R(doorX + 6, ringY + 1, 1, 1, CN.goldHi), R(doorX + 8, ringY + 1, 1, 1, CN.goldHi));
+  // 门槛 + 门枕石
+  out.push(R(doorX - 1, doorBot - 1, doorW + 2, 1, '#8a8274'));
+  out.push(R(doorX - 3, doorBot - 3, 3, 3, '#b0a898'), R(doorX - 3, doorBot - 3, 3, 1, '#d0c8b8'));
+  out.push(R(doorX + doorW, doorBot - 3, 3, 3, '#b0a898'), R(doorX + doorW, doorBot - 3, 3, 1, '#d0c8b8'));
+
+  /* ---------- 楹联 ---------- */
+  if (hasCouplet) {
+    for (const cx of [doorX - 8, doorX + doorW + 3]) {
+      const cy0 = doorTop - 2, cy1 = doorBot - 4;
+      out.push(R(cx, cy0, 5, cy1 - cy0, '#b02e24'));
+      out.push(R(cx, cy0, 1, cy1 - cy0, '#d0453a'));
+      out.push(R(cx + 4, cy0, 1, cy1 - cy0, '#8a221c'));
+      out.push(R(cx, cy0, 5, 1, '#e8c96a'), R(cx, cy0 + 1, 5, 1, '#8a221c'));
+      out.push(R(cx, cy1 - 1, 5, 1, '#8a221c'));
+      for (let yy = cy0 + 3; yy < cy1 - 3; yy += 4) {
+        out.push(R(cx + 2, yy, 1, 2, CN.gold), R(cx + 1, yy + 1, 3, 1, CN.gold));
+      }
     }
   }
 
-  // —— 匾额（回纹角框）——
-  if (sign) {
-    const sw = Math.max(16, sign.length * 10 + 6);
-    const sx = x0 + Math.floor((w - sw) / 2);
-    const sy = wallY + 2;
-    out.push(R(sx, sy, sw, 9, signBg));
-    out.push(R(sx, sy, sw, 1, '#f0d878'));
-    out.push(R(sx, sy + 8, sw, 1, PAL.signInk));
-    out.push(R(sx - 1, sy, 1, 9, PAL.signInk), R(sx + sw, sy, 1, 9, PAL.signInk));
-    out.push(R(sx + 1, sy + 1, 2, 1, PAL.signInk), R(sx + 1, sy + 1, 1, 2, PAL.signInk));
-    out.push(R(sx + sw - 3, sy + 1, 2, 1, PAL.signInk), R(sx + sw - 2, sy + 1, 1, 2, PAL.signInk));
-    out.push(R(sx + 1, sy + 7, 1, 2, PAL.signInk), R(sx + 1, sy + 8, 2, 1, PAL.signInk));
-    out.push(R(sx + sw - 3, sy + 8, 2, 1, PAL.signInk), R(sx + sw - 2, sy + 7, 1, 2, PAL.signInk));
-    out.push(R(sx + 1, sy + 1, 1, 7, 'rgba(255,255,255,0.25)'));
+  /* ---------- 窗（含窗楣小瓦檐 + 石窗台） ---------- */
+  const winW = 11, winH = 12;
+  const winY = wallTop + 15;
+  const leftMax = doorX - (hasCouplet ? 10 : 6);
+  const rightMin = doorX + doorW + (hasCouplet ? 10 : 6);
+  const winXs = [];
+  const lx = Math.round((5 + leftMax) / 2 - winW / 2);
+  if (lx >= 4 && lx + winW <= leftMax + 2) winXs.push(Math.max(4, lx));
+  const rx = Math.round((rightMin + w - 5) / 2 - winW / 2);
+  if (rx >= rightMin - 2 && rx + winW <= w - 3) winXs.push(Math.min(w - 4 - winW, rx));
+  for (const wx of winXs) {
+    // 窗楣小瓦檐
+    out.push(R(wx - 2, winY - 4, winW + 4, 2, RF.ridge));
+    out.push(R(wx - 2, winY - 4, winW + 4, 1, RF.hi));
+    out.push(R(wx - 1, winY - 2, winW + 2, 1, 'rgba(0,0,0,0.18)'));
+    // 窗框
+    out.push(R(wx - 1, winY - 1, winW + 2, winH + 2, '#2a1d12'));
+    out.push(R(wx - 1, winY - 1, winW + 2, 1, CN.woodHi));
+    if (winType === 0) {
+      // 格扇窗：暖纸底 + 冰裂纹棂
+      out.push(R(wx, winY, winW, winH, '#e6d5a8'));
+      out.push(R(wx, winY, winW, 1, '#f6e8be'));
+      out.push(R(wx, winY + winH - 1, winW, 1, '#c2ad7c'));
+      for (let gx = wx + 2; gx < wx + winW - 1; gx += 3) out.push(R(gx, winY, 1, winH, '#5a3a24'));
+      out.push(R(wx, winY + 3, winW, 1, '#5a3a24'), R(wx, winY + 8, winW, 1, '#5a3a24'));
+      out.push(R(wx, winY + Math.floor(winH / 2), 1, 1, '#5a3a24'));
+      // 棂上小高光
+      out.push(R(wx + 1, winY + 1, 2, 1, 'rgba(255,255,255,0.35)'));
+    } else {
+      // 支摘窗：上半纸棂 + 下半木板
+      const half = Math.floor(winH / 2);
+      out.push(R(wx, winY, winW, half, '#e6d5a8'));
+      out.push(R(wx, winY, winW, 1, '#f6e8be'));
+      for (let gx = wx + 2; gx < wx + winW - 1; gx += 3) out.push(R(gx, winY, 1, half, '#5a3a24'));
+      out.push(R(wx, winY + 1, winW, 1, '#5a3a24'));
+      out.push(R(wx, winY + half, winW, winH - half, '#6e4a2a'));
+      out.push(R(wx, winY + half, winW, 1, '#8a6440'));
+      out.push(R(wx, winY + winH - 1, winW, 1, '#3a2414'));
+      out.push(R(wx + 3, winY + half + 2, 1, winH - half - 3, '#4a2e18'));
+      out.push(R(wx + 7, winY + half + 2, 1, winH - half - 3, '#4a2e18'));
+      out.push(R(wx + 5, winY + half + 3, 1, 1, CN.gold));
+    }
+    // 石窗台
+    out.push(R(wx - 2, winY + winH + 1, winW + 4, 2, '#c2baac'), R(wx - 2, winY + winH + 1, winW + 4, 1, '#e0d8ca'));
+    out.push(R(wx - 2, winY + winH + 3, winW + 4, 1, 'rgba(0,0,0,0.16)'));
   }
 
-  // —— 酒旗幡（燕尾布 + 横杆出头）——
-  if (banner) {
-    out.push(R(x0 - 10, wallY - 2, 2, wallH + 2, PAL.timberDark));
-    out.push(R(x0 - 10, wallY - 2, 1, wallH + 2, PAL.timberHi));
-    out.push(R(x0 - 12, wallY - 3, 6, 1, PAL.timberDark));
-    out.push(R(x0 - 9, wallY - 2, 9, 2, PAL.timberDark));
-    out.push(R(x0 - 7, wallY, 7, 12, PAL.bannerCloth));
-    out.push(R(x0 - 7, wallY, 7, 1, PAL.bannerRed));
-    out.push(R(x0 - 7, wallY + 11, 3, 1, PAL.bannerRed));
-    out.push(R(x0 - 4, wallY + 11, 1, 3, PAL.bannerRed), R(x0 - 2, wallY + 11, 1, 2, PAL.bannerRed));
-    out.push(R(x0 - 7, wallY, 1, 12, PAL.bannerRed), R(x0 - 1, wallY, 1, 12, PAL.bannerRed));
-    out.push(R(x0 - 5, wallY + 3, 3, 5, PAL.bannerRed));
-    out.push(R(x0 - 4, wallY + 4, 1, 3, PAL.bannerCloth));
+  /* ---------- 匾额 ---------- */
+  if (sign) {
+    const { sw, sh } = bldgSignSize(sign);
+    const sx = Math.floor((w - sw) / 2);
+    const sy = wallTop + 1;
+    // 深木框 + 金线
+    out.push(R(sx - 2, sy - 1, sw + 4, sh + 2, '#33200f'));
+    out.push(R(sx - 2, sy - 1, sw + 4, 1, '#6a4a2e'));
+    out.push(R(sx - 2, sy + sh, sw + 4, 1, '#1c1008'));
+    out.push(R(sx, sy, sw, sh, signBg));
+    out.push(R(sx, sy, sw, 1, '#f0d878'));
+    out.push(R(sx, sy + sh - 1, sw, 1, tintHex(signBg, 0.68)));
+    out.push(R(sx, sy, 1, sh, '#f4e2a0'));
+    out.push(R(sx + sw - 1, sy, 1, sh, tintHex(signBg, 0.62)));
+    // 回纹角
+    out.push(R(sx + 1, sy + 1, 2, 1, PAL.signInk), R(sx + 1, sy + 1, 1, 2, PAL.signInk));
+    out.push(R(sx + sw - 3, sy + 1, 2, 1, PAL.signInk), R(sx + sw - 2, sy + 1, 1, 2, PAL.signInk));
+    out.push(R(sx + 1, sy + sh - 3, 2, 1, PAL.signInk), R(sx + 1, sy + sh - 2, 1, 2, PAL.signInk));
+    out.push(R(sx + sw - 3, sy + sh - 3, 2, 1, PAL.signInk), R(sx + sw - 2, sy + sh - 2, 1, 2, PAL.signInk));
+    // 斜向受光
+    out.push(R(sx + 2, sy + 1, 1, sh - 2, 'rgba(255,255,255,0.22)'));
   }
+
+  /* ---------- 檐下灯笼 / 布幌子 ---------- */
+  const lantern = (lx0, ly0) => {
+    out.push(R(lx0 + 2, ly0 - 4, 1, 4, '#2e2014'));            // 挂绳
+    out.push(R(lx0, ly0, 5, 1, '#3a2416'));                    // 上盖
+    out.push(R(lx0, ly0 + 1, 5, 6, CN.red));                   // 灯身
+    out.push(R(lx0, ly0 + 1, 1, 6, CN.redHi));
+    out.push(R(lx0 + 4, ly0 + 1, 1, 6, CN.redDk));
+    out.push(R(lx0 + 1, ly0 + 2, 1, 4, '#ee8a60'));            // 灯芯亮面
+    out.push(R(lx0, ly0 + 7, 5, 1, CN.gold));                  // 下盖金箍
+    out.push(R(lx0 + 1, ly0 + 8, 3, 1, '#3a2416'));
+    out.push(R(lx0 + 2, ly0 + 9, 1, 3, CN.red));               // 流苏
+    out.push(R(lx0 + 1, ly0 + 12, 3, 1, CN.redDk));
+    out.push(R(lx0 - 1, ly0, 7, 8, 'rgba(255,190,90,0.10)'));  // 灯晕
+  };
+  if (hasLantern) lantern(6, wallTop + 1);
+  if (shop && hasCloth) {
+    // 布幌子（挑杆 + 垂布 + 白腰线 + 流苏）
+    const bx0 = w - 17;
+    out.push(R(bx0 - 2, wallTop - 1, 11, 1, '#3a2416'));
+    out.push(R(bx0 + 1, wallTop, 7, 15, CLO));
+    out.push(R(bx0 + 1, wallTop, 1, 15, tintHex(CLO, 1.35)));
+    out.push(R(bx0 + 7, wallTop, 1, 15, tintHex(CLO, 0.7)));
+    out.push(R(bx0 + 1, wallTop, 7, 1, tintHex(CLO, 0.7)));
+    out.push(R(bx0 + 1, wallTop + 5, 7, 2, '#ece4d0'));
+    out.push(R(bx0 + 1, wallTop + 11, 7, 1, tintHex(CLO, 0.7)));
+    out.push(R(bx0 + 2, wallTop + 15, 1, 2, '#ece4d0'), R(bx0 + 4, wallTop + 15, 1, 2, '#ece4d0'), R(bx0 + 6, wallTop + 15, 1, 2, '#ece4d0'));
+    out.push(R(bx0 + 3, wallTop + 3, 3, 2, '#ece4d0'), R(bx0 + 4, wallTop + 3, 1, 2, CLO));
+  } else if (hasLantern) {
+    lantern(w - 11, wallTop + 1);
+  }
+
+  /* ---------- 门前陈设 ---------- */
+  const propAt = (px, kind) => {
+    const py = platTop;
+    if (kind === 0) {
+      // 花盆（陶盆 + 绿叶 + 小花）
+      out.push(R(px, py - 4, 6, 4, '#b06a42'), R(px, py - 4, 6, 1, '#d08a5a'), R(px + 5, py - 4, 1, 4, '#8a4e2e'));
+      out.push(R(px, py - 1, 6, 1, '#8a4e2e'));
+      out.push(R(px + 1, py - 7, 4, 3, '#4a7a38'), R(px, py - 6, 6, 2, '#4a7a38'));
+      out.push(R(px + 1, py - 7, 2, 1, '#6aa04e'), R(px + 2, py - 5, 1, 1, '#3a642c'));
+      out.push(R(px + 1, py - 8, 1, 1, '#e87a8a'), R(px + 4, py - 8, 1, 1, '#e8c04a'));
+    } else if (kind === 1) {
+      // 酒坛（红布封口 + 金绳）
+      out.push(R(px, py - 4, 7, 4, '#7a5434'), R(px + 1, py - 6, 5, 2, '#7a5434'));
+      out.push(R(px, py - 4, 1, 4, '#9a7048'), R(px + 6, py - 4, 1, 4, '#5a3c22'));
+      out.push(R(px + 2, py - 6, 3, 1, '#b23a2e'), R(px + 2, py - 6, 1, 1, '#d2553f'));
+      out.push(R(px + 1, py - 5, 5, 1, '#d8b34a'));
+      out.push(R(px + 2, py - 3, 3, 1, '#5a3c22'));
+    } else {
+      // 水缸（青石缸 + 水面 + 缸沿）
+      out.push(R(px, py - 5, 7, 5, '#5e6a78'), R(px, py - 5, 1, 5, '#7e8a98'), R(px + 6, py - 5, 1, 5, '#46505c'));
+      out.push(R(px, py - 6, 7, 1, '#8a94a2'), R(px + 1, py - 6, 5, 1, '#3e6a8a'));
+      out.push(R(px + 1, py - 6, 3, 1, '#6aa0c0'));
+      out.push(R(px, py - 1, 7, 1, '#3a424c'));
+    }
+  };
+  const pL = Math.max(4, doorX - 18);
+  if (pL + 7 <= doorX - (hasCouplet ? 9 : 5)) propAt(pL, propKind);
+  const pR = Math.min(w - 12, doorX + doorW + 11);
+  if (pR >= doorX + doorW + (hasCouplet ? 9 : 5) && pR + 7 <= w - 4) propAt(pR, propKind === 0 ? 2 : propKind);
+
+  /* ---------- 酒旗幡 ---------- */
+  if (banner) {
+    const px = -11;
+    out.push(R(px, wallTop - 6, 2, bodyH, '#4a3826'));
+    out.push(R(px, wallTop - 6, 1, bodyH, '#6a5238'));
+    out.push(R(px - 2, wallTop - 7, 7, 1, '#4a3826'));
+    out.push(R(px + 2, wallTop - 6, 9, 2, '#4a3826'));
+    out.push(R(px + 4, wallTop - 4, 8, 14, PAL.bannerCloth));
+    out.push(R(px + 4, wallTop - 4, 8, 1, PAL.bannerRed));
+    out.push(R(px + 4, wallTop - 4, 1, 14, PAL.bannerRed), R(px + 11, wallTop - 4, 1, 14, PAL.bannerRed));
+    out.push(R(px + 4, wallTop + 9, 8, 1, PAL.bannerRed));
+    out.push(R(px + 5, wallTop + 10, 2, 2, PAL.bannerRed), R(px + 9, wallTop + 10, 2, 2, PAL.bannerRed));
+    out.push(R(px + 7, wallTop, 2, 6, PAL.bannerRed));
+    out.push(R(px + 7, wallTop + 1, 1, 4, PAL.bannerCloth));
+  }
+
   // 贴地阴影
-  out.push(R(x0 - 3, wallY + wallH, w + 6, 2, 'rgba(0,0,0,0.3)'));
+  out.push(R(-3, bottomY + 3, w + 6, 2, 'rgba(0,0,0,0.30)'));
   return out;
 }

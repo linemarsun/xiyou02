@@ -1,147 +1,328 @@
-// 守护·猴精像素画师 v2 —— 大话西游3 经典守护（精修重绘版）
-// 18×26，三阶毛色 + 毛边锯齿轮廓、桃心浅脸、眉弓大眼、S 形卷尾。
-// 跟随主角。纯函数输出 rects，dir: down|up|side（left；right 由镜像生成），phase 0-5。
+// 守护·猴精像素画师 v3 —— 大话西游3 经典守护（精修重绘版）
+// 24×32：额束紧箍金圈（红宝石）+ 朱红小袄金边、桃心浅脸、大眼琥珀瞳、S 形卷尾，
+// 三阶毛色 + 自动外轮廓（addOutline），行走时摆臂甩尾、双脚交替。
+// 纯函数输出 rects，dir: down|up|side（left；right 由镜像生成），phase 0-5。
 
-import { R, merge, offset } from './pixel.js';
+import { R, tintHex, addOutline } from './pixel.js';
 import { PAL } from './constants.js';
 
-export const PET_W = 18;
-export const PET_H = 26;
+export const PET_W = 24;
+export const PET_H = 32;
+
+const OUT = '#1e130b';
+const P = (o, x, y, w, h, c) => { const r = R(x, y, w, h, c); if (r) o.push(r); };
 
 // 毛色家族（三阶）+ 细节色
 const F = PAL.furBrown, Fd = PAL.furBrownDark, Fh = PAL.furBrownHi;
-const Fc = PAL.furFace, Fcd = PAL.furFaceDark;
-const BEL = PAL.furBelly;
-const OUT = '#241608';
-const PUP = PAL.petPupil;
-const WHITE = PAL.petEyeWhite;
+const Fc = PAL.furFace, Fcd = PAL.furFaceDark, BEL = PAL.furBelly;
+const PUP = PAL.petPupil, WHITE = PAL.petEyeWhite;
+const Fhh = tintHex(Fh, 1.22), Fdd = tintHex(Fd, 0.74);
+// 紧箍金圈 / 朱红小袄 / 金边
+const GOLD = { hi: '#f6e08c', base: '#e2b83e', dark: '#a87a22' };
+const VEST = { hi: '#da5c4a', base: '#b4382c', dark: '#7c2018' };
+const TRIM = '#efc652';
 
-function petHead(dir, lift) {
-  const o = [];
-  if (dir === 'down') {
-    // 双耳（外深内浅 + 毛缘）
-    o.push(R(2, 2, 3, 3, Fd), R(13, 2, 3, 3, Fd));
-    o.push(R(3, 3, 1, 2, Fc), R(14, 3, 1, 2, Fc));
-    o.push(R(2, 5, 1, 1, OUT), R(15, 5, 1, 1, OUT));
-    // 颅顶（毛边锯齿）
-    o.push(R(4, 1, 10, 1, Fd), R(3, 2, 12, 3, F), R(3, 2, 1, 2, OUT), R(14, 2, 1, 2, OUT));
-    o.push(R(5, 1, 3, 1, Fh), R(9, 1, 2, 1, Fh));
-    // 额毛（中分刘海）
-    o.push(R(4, 5, 3, 2, Fd), R(11, 5, 3, 2, Fd));
-    o.push(R(4, 5, 1, 1, Fh), R(13, 5, 1, 1, Fh));
-    // 桃心浅脸
-    o.push(R(5, 6, 8, 2, Fc), R(4, 8, 10, 4, Fc));
-    o.push(R(4, 8, 1, 3, Fcd), R(13, 8, 1, 3, Fcd));
-    o.push(R(5, 12, 8, 1, Fcd));            // 颌影
-    o.push(R(5, 12, 1, 1, OUT), R(12, 12, 1, 1, OUT)); // 脸缘
-    // 眉弓
-    o.push(R(5, 8, 3, 1, Fd), R(10, 8, 3, 1, Fd));
-    // 大眼（黑瞳 + 高光）
-    o.push(R(6, 9, 2, 2, PUP), R(10, 9, 2, 2, PUP));
-    o.push(R(6, 9, 1, 1, WHITE), R(10, 9, 1, 1, WHITE));
-    // 吻鼻嘴
-    o.push(R(8, 11, 2, 1, Fcd));
-    o.push(R(8, 12, 2, 1, '#8a5a48'));
-    o.push(R(7, 13, 4, 1, Fcd));
-  } else if (dir === 'up') {
-    o.push(R(2, 2, 3, 3, Fd), R(13, 2, 3, 3, Fd));
-    o.push(R(4, 1, 10, 1, Fd), R(3, 2, 12, 3, F), R(3, 2, 1, 2, OUT), R(14, 2, 1, 2, OUT));
-    o.push(R(5, 1, 3, 1, Fh), R(9, 1, 2, 1, Fh));
-    // 后脑毛（旋窝）
-    o.push(R(4, 5, 10, 6, F), R(4, 5, 1, 5, OUT), R(13, 5, 1, 5, OUT));
-    o.push(R(6, 5, 5, 3, Fh), R(8, 6, 2, 2, F));  // 旋
-    o.push(R(5, 10, 8, 1, Fd));
-    o.push(R(6, 11, 6, 2, Fd));
-  } else {
-    // side（朝左）
-    o.push(R(2, 3, 3, 3, Fd), R(2, 3, 1, 2, OUT));         // 后耳
-    o.push(R(4, 1, 9, 1, Fd), R(3, 2, 11, 3, F), R(3, 2, 1, 3, OUT));
-    o.push(R(5, 1, 3, 1, Fh), R(6, 2, 2, 1, Fh));
-    // 后脑毛 + 侧脸
-    o.push(R(3, 5, 4, 6, F), R(3, 5, 1, 5, OUT));
-    o.push(R(6, 5, 8, 2, Fc), R(6, 7, 9, 4, Fc));
-    o.push(R(6, 7, 1, 4, Fcd), R(6, 11, 8, 1, Fcd));
-    o.push(R(14, 7, 1, 3, Fcd));
-    o.push(R(6, 11, 1, 1, OUT), R(14, 10, 1, 1, OUT));
-    // 眉弓 + 单眼
-    o.push(R(8, 7, 4, 1, Fd));
-    o.push(R(9, 8, 2, 2, PUP), R(9, 8, 1, 1, WHITE));
-    // 吻部前突
-    o.push(R(13, 9, 3, 2, Fc), R(15, 10, 1, 1, Fcd));
-    o.push(R(14, 10, 2, 1, '#8a5a48'));
-    o.push(R(13, 12, 4, 1, Fcd));
-    o.push(R(13, 12, 4, 1, OUT));
-  }
-  return offset(o, 0, lift);
+function earLeft(o, y0 = 0) {
+  P(o, 3, 5 + y0, 2, 1, Fd);
+  P(o, 2, 6 + y0, 3, 2, F);
+  P(o, 2, 8 + y0, 3, 2, Fd);
+  P(o, 3, 6 + y0, 1, 2, Fc);
+  P(o, 3, 7 + y0, 1, 1, '#c97a6a');
+  P(o, 2, 9 + y0, 2, 1, Fdd);
+}
+function earRight(o, y0 = 0) {
+  P(o, 19, 5 + y0, 2, 1, Fd);
+  P(o, 19, 6 + y0, 3, 2, F);
+  P(o, 19, 8 + y0, 3, 2, Fd);
+  P(o, 20, 6 + y0, 1, 2, Fc);
+  P(o, 20, 7 + y0, 1, 1, '#c97a6a');
+  P(o, 20, 9 + y0, 2, 1, Fdd);
 }
 
-function petBody(dir, armSwing) {
+function petHeadDown(lift, blink) {
   const o = [];
-  if (dir === 'down' || dir === 'up') {
-    // 躯干（毛边）
-    o.push(R(5, 13, 8, 8, F), R(5, 13, 1, 8, OUT), R(12, 13, 1, 8, OUT));
-    o.push(R(4, 15, 10, 4, F), R(4, 19, 10, 1, OUT));
-    o.push(R(6, 14, 6, 6, BEL));            // 胸腹浅色
-    o.push(R(6, 19, 6, 1, Fcd));
-    // 腿（站姿）
-    o.push(R(5, 20, 3, 4, Fd), R(5, 20, 1, 4, OUT), R(4, 23, 4, 1, OUT));
-    o.push(R(10, 20, 3, 4, Fd), R(12, 20, 1, 4, OUT), R(10, 23, 4, 1, OUT));
-    o.push(R(5, 20, 1, 3, F), R(10, 20, 1, 3, F));
-    // 两臂（walk 摆）
-    o.push(R(2, 13 + armSwing, 3, 5, F), R(2, 13 + armSwing, 1, 5, OUT));
-    o.push(R(2, 18 + armSwing, 3, 2, Fd));  // 手（深色）
-    o.push(R(13, 13 - armSwing, 3, 5, F), R(15, 13 - armSwing, 1, 5, OUT));
-    o.push(R(13, 18 - armSwing, 3, 2, Fd));
+  const L = lift;
+  // 双耳
+  earLeft(o, L); earRight(o, L);
+  // 颅顶与额毛（毛边锯齿）
+  P(o, 9, 1 + L, 6, 1, Fh);
+  P(o, 8, 1 + L, 1, 1, F); P(o, 15, 1 + L, 1, 1, F);
+  P(o, 7, 2 + L, 10, 1, F); P(o, 8, 2 + L, 4, 1, Fh); P(o, 14, 2 + L, 3, 1, Fd);
+  P(o, 6, 3 + L, 12, 1, F); P(o, 7, 3 + L, 4, 1, Fh); P(o, 14, 3 + L, 3, 1, Fd);
+  P(o, 5, 4 + L, 14, 1, F); P(o, 6, 4 + L, 4, 1, Fh); P(o, 16, 4 + L, 2, 1, Fd);
+  P(o, 5, 5 + L, 14, 1, F); P(o, 6, 5 + L, 2, 1, Fh);
+  // 额前毛簇（分缕刘海）
+  P(o, 8, 6 + L, 2, 1, F); P(o, 14, 6 + L, 2, 1, F);
+  // 紧箍金圈 + 中心红宝石
+  P(o, 5, 6 + L, 14, 1, GOLD.base);
+  P(o, 5, 6 + L, 5, 1, GOLD.hi);
+  P(o, 6, 7 + L, 12, 1, GOLD.dark);
+  P(o, 9, 5 + L, 6, 1, GOLD.hi);
+  P(o, 10, 5 + L, 4, 1, GOLD.base);
+  P(o, 11, 5 + L, 2, 1, '#e8c96a');
+  // 鬓毛
+  P(o, 5, 7 + L, 3, 1, F); P(o, 16, 7 + L, 3, 1, F);
+  P(o, 5, 8 + L, 2, 4, F); P(o, 17, 8 + L, 2, 4, Fd);
+  P(o, 5, 8 + L, 1, 2, Fh);
+  // 桃心浅脸
+  P(o, 8, 8 + L, 8, 1, Fc);
+  P(o, 7, 9 + L, 10, 2, Fc);
+  P(o, 7, 11 + L, 10, 1, Fc);
+  P(o, 8, 12 + L, 8, 1, Fc);
+  P(o, 8, 13 + L, 8, 1, Fc);
+  P(o, 9, 14 + L, 6, 1, Fc);
+  P(o, 10, 15 + L, 4, 1, Fcd);
+  // 脸缘与腮影
+  P(o, 7, 9 + L, 1, 3, Fcd); P(o, 16, 9 + L, 1, 3, Fcd);
+  P(o, 8, 13 + L, 1, 2, Fcd); P(o, 15, 13 + L, 1, 2, Fcd);
+  P(o, 9, 15 + L, 1, 1, Fdd); P(o, 14, 15 + L, 1, 1, Fdd);
+  // 颊毛（两侧毛簇）
+  P(o, 6, 10 + L, 1, 2, Fh); P(o, 17, 10 + L, 1, 2, Fd);
+  // 眉弓
+  P(o, 8, 9 + L, 3, 1, Fd); P(o, 13, 9 + L, 3, 1, Fd);
+  // 大眼（琥珀瞳 + 双高光）
+  if (blink) {
+    P(o, 8, 11 + L, 2, 1, '#4a3222'); P(o, 14, 11 + L, 2, 1, '#4a3222');
   } else {
-    // side 躯干
-    o.push(R(5, 13, 9, 7, F), R(5, 13, 1, 7, OUT), R(13, 13, 1, 7, OUT));
-    o.push(R(6, 15, 6, 4, BEL), R(6, 18, 6, 1, Fcd));
-    o.push(R(5, 19, 8, 1, OUT));
-    // 前后腿
-    o.push(R(10, 19, 3, 5, Fd), R(10, 19, 1, 5, OUT), R(9, 23, 5, 1, OUT));
-    o.push(R(5, 19, 3, 4, Fd), R(4, 22, 5, 1, OUT));
-    o.push(R(10, 19, 1, 4, F));
-    // 单臂
-    o.push(R(8, 14 + armSwing, 3, 5, F), R(8, 14 + armSwing, 1, 5, OUT));
-    o.push(R(8, 19 + armSwing, 3, 2, Fd));
+    P(o, 8, 10 + L, 2, 2, PUP); P(o, 14, 10 + L, 2, 2, PUP);
+    P(o, 8, 10 + L, 1, 1, WHITE); P(o, 14, 10 + L, 1, 1, WHITE);
+    P(o, 9, 11 + L, 1, 1, '#d8983a'); P(o, 15, 11 + L, 1, 1, '#d8983a');
   }
+  P(o, 8, 12 + L, 2, 1, Fcd); P(o, 14, 12 + L, 2, 1, Fcd);
+  // 鼻与微笑
+  P(o, 11, 12 + L, 2, 1, '#8a5240');
+  P(o, 10, 13 + L, 4, 1, '#8a5040');
+  P(o, 9, 12 + L, 1, 1, '#8a5040'); P(o, 14, 12 + L, 1, 1, '#8a5040');
+  P(o, 11, 14 + L, 2, 1, BEL);
   return o;
 }
 
-function petTail(dir, tailSwing) {
+function petHeadUp(lift) {
   const o = [];
-  const T = PAL.tailDark;
-  if (dir === 'down' || dir === 'up') {
-    // S 卷尾（右侧，随相位上下摆）
-    o.push(R(14, 20 - tailSwing, 2, 3, T));
-    o.push(R(15, 17 - tailSwing, 2, 4, T));
-    o.push(R(14, 14 - tailSwing, 3, 4, Fd));
-    o.push(R(13, 11 - tailSwing, 2, 4, T));
-    o.push(R(13, 10 - tailSwing, 2, 1, OUT));  // 尾尖深
-  } else {
-    o.push(R(13, 16 + tailSwing, 3, 2, T));
-    o.push(R(15, 13 + tailSwing, 2, 4, T));
-    o.push(R(14, 10 + tailSwing, 2, 4, Fd));
-    o.push(R(14, 9 + tailSwing, 2, 1, OUT));
-  }
+  const L = lift;
+  earLeft(o, L); earRight(o, L);
+  P(o, 9, 1 + L, 6, 1, Fh);
+  P(o, 8, 1 + L, 1, 1, F); P(o, 15, 1 + L, 1, 1, F);
+  P(o, 7, 2 + L, 10, 1, F); P(o, 8, 2 + L, 4, 1, Fh); P(o, 14, 2 + L, 3, 1, Fd);
+  P(o, 6, 3 + L, 12, 1, F); P(o, 7, 3 + L, 4, 1, Fh); P(o, 14, 3 + L, 3, 1, Fd);
+  P(o, 5, 4 + L, 14, 1, F); P(o, 6, 4 + L, 4, 1, Fh);
+  P(o, 5, 5 + L, 14, 1, F);
+  // 紧箍金圈（绕后脑一圈）
+  P(o, 5, 6 + L, 14, 1, GOLD.base);
+  P(o, 5, 6 + L, 6, 1, GOLD.hi);
+  P(o, 6, 7 + L, 12, 1, GOLD.dark);
+  // 后脑毛旋
+  P(o, 5, 7 + L, 14, 5, F);
+  P(o, 6, 8 + L, 4, 2, Fh); P(o, 9, 8 + L, 3, 1, Fh);
+  P(o, 12, 9 + L, 4, 2, Fd); P(o, 14, 8 + L, 3, 2, Fd);
+  P(o, 9, 10 + L, 3, 2, Fh); P(o, 10, 11 + L, 3, 1, Fd);
+  P(o, 5, 11 + L, 2, 2, Fd); P(o, 17, 11 + L, 2, 2, Fdd);
+  // 后颈
+  P(o, 7, 12 + L, 10, 1, Fd);
+  P(o, 8, 13 + L, 8, 1, Fcd);
+  P(o, 9, 14 + L, 6, 1, Fd);
   return o;
+}
+
+function petHeadSide(lift) {
+  const o = [];
+  const L = lift;
+  // 后耳（头顶靠后）
+  P(o, 12, 4 + L, 2, 1, Fd);
+  P(o, 11, 5 + L, 3, 2, F);
+  P(o, 12, 6 + L, 1, 2, Fc);
+  P(o, 12, 7 + L, 1, 1, '#c97a6a');
+  P(o, 11, 7 + L, 2, 1, Fd);
+  // 颅顶 + 额毛
+  P(o, 7, 1 + L, 6, 1, Fh);
+  P(o, 6, 1 + L, 1, 1, F); P(o, 13, 1 + L, 1, 1, F);
+  P(o, 5, 2 + L, 9, 1, F); P(o, 6, 2 + L, 4, 1, Fh); P(o, 12, 2 + L, 2, 1, Fd);
+  P(o, 4, 3 + L, 11, 1, F); P(o, 5, 3 + L, 4, 1, Fh); P(o, 12, 3 + L, 3, 1, Fd);
+  P(o, 4, 4 + L, 12, 1, F); P(o, 5, 4 + L, 3, 1, Fh); P(o, 13, 4 + L, 3, 1, Fd);
+  P(o, 4, 5 + L, 12, 1, F);
+  // 紧箍金圈
+  P(o, 4, 6 + L, 12, 1, GOLD.base);
+  P(o, 4, 6 + L, 5, 1, GOLD.hi);
+  P(o, 5, 7 + L, 10, 1, GOLD.dark);
+  P(o, 8, 5 + L, 4, 1, GOLD.hi); P(o, 9, 5 + L, 2, 1, '#e8c96a');
+  // 后脑毛
+  P(o, 11, 7 + L, 5, 4, F);
+  P(o, 12, 8 + L, 2, 2, Fh);
+  P(o, 15, 8 + L, 1, 3, Fd);
+  P(o, 11, 11 + L, 4, 2, Fd);
+  // 桃心浅脸侧影
+  P(o, 7, 8 + L, 6, 1, Fc);
+  P(o, 6, 9 + L, 7, 2, Fc);
+  P(o, 5, 10 + L, 9, 2, Fc);
+  P(o, 7, 12 + L, 7, 1, Fc);
+  P(o, 8, 13 + L, 6, 1, Fc);
+  P(o, 9, 14 + L, 4, 1, Fc);
+  P(o, 10, 15 + L, 3, 1, Fcd);
+  P(o, 6, 11 + L, 1, 2, Fcd);
+  P(o, 9, 13 + L, 1, 2, Fcd);
+  P(o, 8, 15 + L, 2, 1, Fdd);
+  // 颊毛
+  P(o, 8, 7 + L, 2, 1, F); P(o, 9, 8 + L, 1, 1, F);
+  // 眉弓 + 单眼
+  P(o, 7, 9 + L, 3, 1, Fd);
+  P(o, 7, 10 + L, 2, 2, PUP);
+  P(o, 7, 10 + L, 1, 1, WHITE);
+  P(o, 8, 11 + L, 1, 1, '#d8983a');
+  P(o, 7, 12 + L, 2, 1, Fcd);
+  // 吻部前突 + 鼻 + 嘴
+  P(o, 4, 12 + L, 3, 1, Fc);
+  P(o, 4, 11 + L, 1, 1, Fcd);
+  P(o, 5, 13 + L, 2, 1, '#8a5040');
+  P(o, 4, 13 + L, 1, 1, '#8a5240');
+  return o;
+}
+
+function petBodyDown(o, arm, tail, vestOn = true) {
+  // 两臂（朱红短袖 + 毛臂 + 浅色手）
+  // 左
+  P(o, 4, 15, 2, 1, VEST.hi);
+  P(o, 3, 16, 3, 2, VEST.base);
+  P(o, 3, 18, 3, 1, VEST.dark);
+  P(o, 3, 19 + arm, 3, 4, F); P(o, 3, 19 + arm, 1, 4, Fh);
+  P(o, 3, 23 + arm, 3, 2, BEL); P(o, 3, 24 + arm, 3, 1, Fcd);
+  P(o, 5, 23 + arm, 1, 1, Fcd);
+  // 右
+  P(o, 18, 15, 2, 1, VEST.hi);
+  P(o, 18, 16, 3, 2, VEST.base);
+  P(o, 18, 18, 3, 1, VEST.dark);
+  P(o, 18, 19 - arm, 3, 4, Fd); P(o, 18, 19 - arm, 1, 4, F);
+  P(o, 18, 23 - arm, 3, 2, BEL); P(o, 18, 24 - arm, 3, 1, Fcd);
+  // 腿（毛腿 + 浅色脚掌）
+  P(o, 7, 25, 4, 3, F); P(o, 7, 25, 1, 3, Fh); P(o, 7, 27, 1, 1, Fd);
+  P(o, 7, 28, 4, 3, BEL); P(o, 7, 30, 5, 1, Fd); P(o, 8, 29, 1, 1, Fcd); P(o, 10, 29, 1, 1, Fcd);
+  P(o, 13, 25, 4, 3, Fd); P(o, 13, 25, 1, 3, F);
+  P(o, 13, 28, 4, 3, BEL); P(o, 13, 30, 4, 1, Fd); P(o, 14, 29, 1, 1, Fcd); P(o, 16, 29, 1, 1, Fcd);
+  // 躯干（朱红小袄 + 露腹浅毛 + 金边）
+  P(o, 6, 15, 12, 1, VEST.base); P(o, 9, 15, 5, 1, VEST.hi);
+  P(o, 6, 16, 12, 8, VEST.base);
+  P(o, 6, 16, 2, 8, VEST.dark); P(o, 15, 16, 3, 8, VEST.dark);
+  P(o, 7, 16, 1, 8, VEST.hi);
+  // 露出的浅毛肚
+  P(o, 9, 17, 6, 7, BEL);
+  P(o, 9, 17, 6, 1, '#ecc68c');
+  P(o, 9, 22, 6, 1, Fcd); P(o, 11, 23, 2, 1, Fcd);
+  P(o, 9, 17, 1, 7, Fcd); P(o, 14, 17, 1, 7, Fcd);
+  // 金边对襟
+  P(o, 8, 16, 1, 8, TRIM); P(o, 15, 16, 1, 8, TRIM);
+  P(o, 8, 16, 1, 1, GOLD.hi); P(o, 15, 16, 1, 1, GOLD.hi);
+  P(o, 8, 23, 1, 1, GOLD.dark); P(o, 15, 23, 1, 1, GOLD.dark);
+  // 腰绳
+  P(o, 6, 24, 12, 1, VEST.dark);
+  P(o, 8, 24, 2, 2, TRIM);
+  // 尾巴（右侧 S 形上卷）
+  P(o, 17, 23, 3, 2, PAL.tailDark);
+  P(o, 19, 21 - tail, 2, 3, Fd);
+  P(o, 20, 18 - tail, 2, 4, PAL.tailDark);
+  P(o, 21, 14 - tail, 2, 5, F);
+  P(o, 20, 10 - tail, 2, 4, Fd);
+  P(o, 19, 7 - tail, 2, 4, F);
+  P(o, 18, 5 - tail, 2, 3, Fh);
+  P(o, 19, 4 - tail, 2, 2, Fhh);
+  P(o, 20, 4 - tail, 1, 1, '#e0b478');
+}
+
+function petBodyUp(o, arm, tail) {
+  P(o, 4, 15, 2, 1, VEST.hi);
+  P(o, 3, 16, 3, 2, VEST.base);
+  P(o, 3, 18, 3, 1, VEST.dark);
+  P(o, 3, 19 + arm, 3, 4, F); P(o, 3, 19 + arm, 1, 4, Fh);
+  P(o, 3, 23 + arm, 3, 2, BEL); P(o, 3, 24 + arm, 3, 1, Fcd);
+  P(o, 18, 15, 2, 1, VEST.hi);
+  P(o, 18, 16, 3, 2, VEST.base);
+  P(o, 18, 18, 3, 1, VEST.dark);
+  P(o, 18, 19 - arm, 3, 4, Fd); P(o, 18, 19 - arm, 1, 4, F);
+  P(o, 18, 23 - arm, 3, 2, BEL); P(o, 18, 24 - arm, 3, 1, Fcd);
+  P(o, 7, 25, 4, 3, F); P(o, 7, 25, 1, 3, Fh);
+  P(o, 7, 28, 4, 3, BEL); P(o, 7, 30, 4, 1, Fd);
+  P(o, 13, 25, 4, 3, Fd);
+  P(o, 13, 28, 4, 3, BEL); P(o, 13, 30, 4, 1, Fd);
+  // 小袄背面 + 团纹
+  P(o, 6, 15, 12, 1, VEST.base); P(o, 8, 15, 5, 1, VEST.hi);
+  P(o, 6, 16, 12, 8, VEST.base);
+  P(o, 6, 16, 2, 8, VEST.dark); P(o, 15, 16, 3, 8, VEST.dark);
+  P(o, 7, 16, 1, 5, VEST.hi);
+  P(o, 6, 23, 12, 1, VEST.dark);
+  P(o, 11, 16, 1, 7, VEST.dark);
+  // 背面团纹（金线圆 + 心）
+  P(o, 10, 18, 3, 1, TRIM); P(o, 10, 22, 3, 1, TRIM);
+  P(o, 9, 19, 1, 3, TRIM); P(o, 13, 19, 1, 3, TRIM);
+  P(o, 11, 20, 1, 1, GOLD.hi);
+  // 腰绳蝴蝶结
+  P(o, 6, 24, 12, 1, VEST.dark);
+  P(o, 10, 24, 3, 2, TRIM); P(o, 11, 24, 1, 1, GOLD.hi);
+  // 尾巴（从尾椎甩出）
+  P(o, 11, 23, 2, 3, PAL.tailDark);
+  P(o, 13, 21, 3, 2, Fd);
+  P(o, 15, 18 - tail, 2, 4, PAL.tailDark);
+  P(o, 17, 15 - tail, 2, 4, F);
+  P(o, 18, 11 - tail, 2, 4, Fd);
+  P(o, 17, 8 - tail, 2, 3, F);
+  P(o, 16, 6 - tail, 2, 3, Fh);
+  P(o, 17, 5 - tail, 1, 1, Fhh);
+}
+
+function petBodySide(o, arm, tail) {
+  // 单臂（前侧）
+  P(o, 7, 15, 2, 1, VEST.hi);
+  P(o, 6, 16, 3, 2, VEST.base);
+  P(o, 6, 18, 3, 1, VEST.dark);
+  P(o, 6, 19 + arm, 3, 4, F); P(o, 7, 19 + arm, 1, 4, Fh);
+  P(o, 6, 23 + arm, 3, 2, BEL); P(o, 6, 24 + arm, 3, 1, Fcd);
+  // 腿（前后）
+  P(o, 8, 25, 4, 3, F); P(o, 8, 25, 1, 3, Fh);
+  P(o, 8, 28, 4, 3, BEL); P(o, 7, 30, 5, 1, Fd);
+  P(o, 13, 25, 4, 3, Fd);
+  P(o, 13, 28, 4, 3, BEL); P(o, 12, 30, 5, 1, Fd);
+  // 躯干侧影
+  P(o, 6, 15, 10, 1, VEST.base); P(o, 7, 15, 4, 1, VEST.hi);
+  P(o, 6, 16, 10, 8, VEST.base);
+  P(o, 6, 16, 2, 8, VEST.dark); P(o, 13, 16, 3, 8, VEST.dark);
+  P(o, 7, 16, 1, 6, VEST.hi);
+  // 前襟露腹
+  P(o, 6, 18, 1, 6, BEL); P(o, 6, 23, 1, 1, Fcd);
+  P(o, 9, 16, 1, 8, TRIM); P(o, 9, 16, 1, 1, GOLD.hi);
+  // 腰绳
+  P(o, 6, 24, 10, 1, VEST.dark);
+  // 尾巴（身后上卷）
+  P(o, 15, 23, 3, 2, PAL.tailDark);
+  P(o, 17, 21 - tail, 2, 3, Fd);
+  P(o, 18, 18 - tail, 2, 4, PAL.tailDark);
+  P(o, 19, 14 - tail, 2, 5, F);
+  P(o, 18, 10 - tail, 2, 4, Fd);
+  P(o, 17, 7 - tail, 2, 4, F);
+  P(o, 16, 5 - tail, 2, 3, Fh);
+  P(o, 17, 4 - tail, 2, 2, Fhh);
 }
 
 /**
  * 绘制一帧猴精
  * @param {string} dir down|up|side
  * @param {number} phase 0-5
- * @returns rects[]
+ * @returns rects[]（含自动外轮廓）
  */
 export function paintPet(dir, phase) {
   const lift = phase === 1 ? -1 : 0;
-  const armSwing = [0, 0, 0, 0, 1, -1][phase] ?? 0;
-  const tailSwing = [0, 0, 1, 0, 0, -1][phase] ?? 0;
-  return merge(
-    petTail(dir, tailSwing),
-    petBody(dir, armSwing),
-    petHead(dir, lift)
-  );
+  const arm = [0, 0, 0, 0, 1, -1][phase] ?? 0;
+  const tail = [0, 0, 1, 0, 0, -1][phase] ?? 0;
+  // 行走时身体轻微起伏（相位 2/4 下沉 1px，脚步更实）
+  const bodyLift = (phase === 3 || phase === 5) ? 1 : 0;
+  const o = [];
+  if (dir === 'down') {
+    petBodyDown(o, arm, tail);
+    o.push(...petHeadDown(lift + bodyLift));
+  } else if (dir === 'up') {
+    petBodyUp(o, arm, tail);
+    o.push(...petHeadUp(lift + bodyLift));
+  } else {
+    petBodySide(o, arm, tail);
+    o.push(...petHeadSide(lift + bodyLift));
+  }
+  return addOutline(o, PET_W, PET_H, OUT);
 }
 
 export const PET_DIRS = ['down', 'up', 'side'];

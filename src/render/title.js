@@ -2,6 +2,7 @@
 
 import { VIEW_W, VIEW_H, PAL, VERSION } from '../core/constants.js';
 import { noise, seeded } from '../core/pixel.js';
+import { HERO_W, HERO_H } from '../core/art_hero.js';
 
 const FONT = '"KaiTi", "STKaiti", "FangSong", "SimSun", serif';
 
@@ -162,7 +163,7 @@ export function drawTitle(ctx, backdropCv, hasSave, hoverId) {
   // 版本
   ctx.font = `10px ${FONT}`;
   ctx.fillStyle = 'rgba(170,152,108,0.92)';
-  ctx.fillText(`v${VERSION}「长安焕新」· 含元殿 · 东西市 · 曲江池 · 东郊历练`, 8, VIEW_H - 7);
+  ctx.fillText(`v${VERSION}「丹青焕彩」· 含元殿 · 东西市 · 曲江池 · 东郊历练`, 8, VIEW_H - 7);
   ctx.textAlign = 'right';
   ctx.fillText('WASD 移动 · 鼠标点击行走', VIEW_W - 8, VIEW_H - 7);
   ctx.textAlign = 'left';
@@ -184,7 +185,7 @@ export function drawSelect(ctx, heroIdleCv, nameText) {
   ctx.textAlign = 'left';
 
   // 立绘（左区，4x 放大）
-  const cx = 128, cy = 220;
+  const cx = 128, cy = 236, PS = 3.5;
   ctx.strokeStyle = 'rgba(201,162,39,0.5)';
   ctx.beginPath();
   ctx.ellipse(cx, cy + 12, 48, 9, 0, 0, Math.PI * 2);
@@ -192,11 +193,11 @@ export function drawSelect(ctx, heroIdleCv, nameText) {
   ctx.fillStyle = 'rgba(201,162,39,0.12)';
   ctx.fill();
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(heroIdleCv, cx - 22 * 4 / 2, cy - 48 * 4 + 12, 22 * 4, 48 * 4);
+  ctx.drawImage(heroIdleCv, cx - HERO_W * PS / 2, cy - HERO_H * PS + 12, HERO_W * PS, HERO_H * PS);
   ctx.font = `12px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.fillStyle = '#f4df9a';
-  ctx.fillText('剑 侠 客', cx, cy + 36);
+  ctx.fillText('剑 侠 客', cx, cy + 34);
   ctx.textAlign = 'left';
 
   // 右侧属性面板

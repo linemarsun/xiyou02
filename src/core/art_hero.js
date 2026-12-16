@@ -1,285 +1,1431 @@
-// 剑侠客像素画师 v2 —— 大话西游3 端游第一人气角色（精修重绘版）
-// 写实比例 22×48（约 1:4 头身、肩宽于头，非 Q 版），白衣束发、金冠束发、额束红带、背负长剑。
-// 手法：每部件三阶色（亮/基/暗）、明暗交界 dither、selective outline 外轮廓、衣袍褶皱与锯齿下摆。
+// 剑侠客像素画师 v3 —— 大话西游3 端游第一人气角色（2026 精修重绘版）
+// 24×52（约 1:4.5 头身），三阶明暗 + 自动外轮廓（addOutline）+ 发丝/衣褶/佩剑/玉坠；
+// 通过 ov.role 叠加职业造型（守门兵/官服/僧袍/女装/布衣/掌柜/书生/铁匠/镖师/道士/斗笠/胡商/将军），
+// 换装覆盖色键与旧版兼容：hair/hairHi/hairDark/skin/skinDark/eye/bandRed/bandRedDark/robe/robeDark/robeHi/
+// beltBlue/beltBlueHi/boot/bootHi/hiltGold/sheath/sheathDark/tassel
 // 纯函数输出 rects，dir: down|up|side（left；right 由镜像生成），phase 0-5（0/1 idle 呼吸，2-5 walk 相位）。
-// 换装覆盖 key 与 v1 兼容：hair/hairHi/skin/skinDark/eye/bandRed/bandRedDark/robe/robeDark/beltBlue/beltBlueHi/boot/bootHi/hiltGold/sheath/sheathDark/tassel
 
-import { R, merge, offset } from './pixel.js';
+import { R, tintHex, addOutline } from './pixel.js';
 import { PAL } from './constants.js';
 
-export const HERO_W = 22;
-export const HERO_H = 48;
+export const HERO_W = 24;
+export const HERO_H = 52;
 
-// 通用轮廓/细节色
-const OUT = '#221a14';          // selective outline（发缘/衣缘/靴底）
-const lip = '#b8685a';          // 唇
-const trouser = '#43434d';
-const trouserDark = '#303039';
-const trouserHi = '#565660';
-const wrapDark = '#2a2a32';     // 绑腿
+const OUT = '#17131c';
+const BROW = '#4a3526';
+const LIP = '#bb6355';
+const SOLE = '#0d0d13';
+const LEATHER = '#5e3d24';
+const LEATHER_D = '#3a2514';
 
-// —— 头部：宽 12（x5-16），高 14（y0-13）——
-function head(dir, lift, C) {
+// 不佩剑的职业（布衣/文职/僧道/女眷/商贩等）；默认无名氏（主角）佩剑
+const SWORD_ROLES = new Set(['guard', 'escort', 'general', 'bandit', 'swordsman']);
+function carrySword(ov) {
+  if (ov.sword === false) return false;
+  if (ov.sword === true) return true;
+  return !ov.role || SWORD_ROLES.has(ov.role);
+}
+// 布衣职业：素髻 + 无飘带
+const COMMON_ROLES = new Set(['vendor', 'smith', 'doctor', 'pawnbroker', 'matchmaker', 'dancer', 'shrinekeeper']);
+
+const P = (o, x, y, w, h, c) => { const r = R(x, y, w, h, c); if (r) o.push(r); };
+
+// 派生色：只给基色即可得到亮/暗阶（ov 中显式给出的优先）
+function pal(ov) {
+  const C = Object.assign({}, PAL, ov);
+  const o = ov || {};
+  C.hairDark = o.hairDark || tintHex(C.hair, 0.55);
+  C.hairMid = o.hairMid || tintHex(C.hair, 1.5);
+  C.hairHi = o.hairHi || tintHex(C.hair, 2.6);
+  C.skinHi = o.skinHi || tintHex(C.skin, 1.12);
+  C.skinDark = o.skinDark || tintHex(C.skin, 0.86);
+  C.skinDeep = o.skinDeep || tintHex(C.skin, 0.7);
+  C.robeHi = o.robeHi || tintHex(C.robe, 1.06);
+  C.robeDark = o.robeDark || tintHex(C.robe, 0.83);
+  C.robeDeep = o.robeDeep || tintHex(C.robe, 0.62);
+  C.beltBlueHi = o.beltBlueHi || tintHex(C.beltBlue, 1.35);
+  C.beltBlueDark = o.beltBlueDark || tintHex(C.beltBlue, 0.62);
+  C.bandRedHi = o.bandRedHi || tintHex(C.bandRed, 1.22);
+  C.bandRedDark = o.bandRedDark || tintHex(C.bandRed, 0.68);
+  C.gold = C.hiltGold;
+  C.goldHi = o.goldHi || tintHex(C.hiltGold, 1.35);
+  C.goldDark = o.goldDark || tintHex(C.hiltGold, 0.62);
+  C.bootHi = o.bootHi || tintHex(C.boot, 1.6);
+  C.bootDark = o.bootDark || tintHex(C.boot, 0.6);
+  C.trouser = o.trouser || '#40465a';
+  C.trouserDark = o.trouserDark || '#2b3042';
+  C.trouserHi = o.trouserHi || '#5b637c';
+  C.sheathHi = o.sheathHi || tintHex(C.sheath, 1.4);
+  C.tasselHi = o.tasselHi || tintHex(C.tassel, 1.25);
+  C.tasselDark = o.tasselDark || tintHex(C.tassel, 0.65);
+  C.white = o.white || '#eef0f2';
+  C.whiteMid = o.whiteMid || '#d8dee6';
+  C.whiteDim = o.whiteDim || '#b9c3cf';
+  return C;
+}
+
+// ============================== 头部 ==============================
+function hairBun(o, L, C) {
+  // 素髻（布衣职业）：无金冠，仅束发小髻
+  P(o, 10, 1 + L, 4, 1, C.hairMid);
+  P(o, 10, 1 + L, 2, 1, C.hairHi);
+  P(o, 9, 2 + L, 6, 1, C.hair);
+  P(o, 9, 3 + L, 6, 1, C.hairDark);
+}
+
+function head(dir, lift, C, ov) {
   const o = [];
+  const common = COMMON_ROLES.has(ov.role);
+  const L = lift;
   if (dir === 'down') {
-    // 发冠（金冠）
-    o.push(R(9, 0, 4, 1, C.hiltGold));
-    o.push(R(9, 0, 1, 1, '#f4e0a0'));
-    // 发：三层收放 + 外轮廓
-    o.push(R(6, 1, 10, 1, C.hair), R(5, 2, 12, 2, C.hair), R(5, 4, 12, 1, C.hair));
-    o.push(R(7, 1, 4, 1, C.hairHi));            // 顶光束
-    o.push(R(9, 2, 2, 2, C.hairHi), R(7, 3, 1, 1, C.hairHi));
-    o.push(R(5, 1, 1, 3, OUT), R(16, 1, 1, 3, OUT));   // 发缘轮廓
-    o.push(R(6, 0, 3, 1, OUT), R(13, 0, 3, 1, OUT));
-    // 额带 + 金扣 + 右侧垂带
-    o.push(R(5, 5, 12, 1, C.bandRed));
-    o.push(R(5, 6, 12, 1, C.bandRedDark));
-    o.push(R(11, 5, 1, 2, C.hiltGold));
-    o.push(R(16, 6, 1, 2, C.bandRed), R(16, 8, 1, 1, C.bandRedDark)); // 垂带
-    // 鬓角
-    o.push(R(5, 6, 1, 3, C.hair), R(16, 6, 1, 1, C.hair), R(5, 9, 1, 1, C.hairDark || OUT));
+    if (!ov.bald) {
+      // 束发金冠（含红宝石）；布衣职业改素髻
+      if (common) hairBun(o, L, C);
+      else {
+        P(o, 10, 1 + L, 4, 1, C.goldHi);
+        P(o, 9, 2 + L, 6, 1, C.gold);
+        P(o, 10, 2 + L, 4, 1, C.goldHi);
+        P(o, 11, 2 + L, 2, 1, C.bandRed);
+        P(o, 10, 3 + L, 4, 1, C.goldDark);
+      }
+      // 发顶（三层收放 + 发丝高光）
+      P(o, 8, 3 + L, 8, 1, C.hair);
+      P(o, 8, 3 + L, 2, 1, C.hairHi);
+      P(o, 7, 4 + L, 10, 1, C.hair);
+      P(o, 8, 4 + L, 3, 1, C.hairHi);
+      P(o, 14, 4 + L, 2, 1, C.hairMid);
+      P(o, 6, 5 + L, 12, 1, C.hair);
+      P(o, 7, 5 + L, 3, 1, C.hairHi);
+      P(o, 13, 5 + L, 2, 1, C.hairMid);
+      P(o, 6, 6 + L, 12, 1, C.hair);
+      P(o, 8, 6 + L, 2, 1, C.hairHi);
+      // 额带 + 金扣
+      P(o, 6, 7 + L, 12, 1, C.bandRed);
+      P(o, 6, 8 + L, 12, 1, C.bandRedDark);
+      P(o, 7, 7 + L, 2, 1, C.bandRedHi);
+      P(o, 11, 7 + L, 2, 2, C.gold);
+      P(o, 11, 7 + L, 1, 1, C.goldHi);
+      // 鬓发
+      P(o, 6, 9 + L, 2, 3, C.hair);
+      P(o, 16, 9 + L, 2, 3, C.hair);
+      P(o, 6, 9 + L, 1, 1, C.hairMid);
+      P(o, 17, 10 + L, 1, 2, C.hairDark);
+    } else {
+      // 光头（僧）：圆顶 + 三枚戒疤
+      P(o, 9, 2 + L, 6, 1, C.skin);
+      P(o, 7, 3 + L, 10, 2, C.skin);
+      P(o, 6, 5 + L, 12, 2, C.skin);
+      P(o, 6, 7 + L, 12, 2, C.skin);
+      P(o, 8, 2 + L, 4, 1, C.skinHi);
+      P(o, 16, 4 + L, 2, 4, C.skinDark);
+      P(o, 14, 3 + L, 3, 1, C.skinDark);
+      P(o, 10, 3 + L, 1, 1, C.skinDeep);
+      P(o, 12, 3 + L, 1, 1, C.skinDeep);
+      P(o, 11, 4 + L, 1, 1, C.skinDeep);
+      P(o, 6, 9 + L, 1, 3, C.skinDark);
+      P(o, 17, 9 + L, 1, 3, C.skinDark);
+    }
+    // 刘海
+    if (!ov.bald) {
+      P(o, 8, 9 + L, 4, 1, C.hair);
+      P(o, 13, 9 + L, 3, 1, C.hair);
+      P(o, 8, 9 + L, 1, 1, C.hairMid);
+    }
     // 脸（受光额 → 基色 → 下颌影）
-    o.push(R(6, 7, 11, 2, C.skin));
-    o.push(R(6, 9, 11, 3, C.skin));
-    o.push(R(7, 12, 9, 2, C.skin));
-    o.push(R(7, 13, 9, 1, C.skinDark));          // 下巴影
-    o.push(R(6, 9, 1, 2, C.skinDark), R(16, 9, 1, 2, C.skinDark)); // 脸侧影（轻）
-    // 眉（弧形）
-    o.push(R(8, 9, 2, 1, '#4a3222'), R(12, 9, 2, 1, '#4a3222'));
-    // 眼（黑瞳 + 卧蚕影）
-    o.push(R(8, 10, 2, 1, C.eye), R(12, 10, 2, 1, C.eye));
-    o.push(R(8, 11, 2, 1, C.skinDark), R(12, 11, 2, 1, C.skinDark));
-    o.push(R(8, 10, 1, 1, '#ffffff'));           // 瞳孔高光
-    // 鼻与唇
-    o.push(R(11, 11, 1, 1, C.skinDark));
-    o.push(R(10, 12, 3, 1, lip));
-    // 耳
-    o.push(R(5, 10, 1, 2, C.skin), R(16, 10, 1, 2, C.skin));
-    o.push(R(16, 10, 1, 1, C.skinDark));
+    P(o, 8, 9 + L, 8, 1, C.skin);
+    P(o, 8, 10 + L, 8, 4, C.skin);
+    P(o, 8, 14 + L, 8, 1, C.skin);
+    P(o, 9, 15 + L, 6, 1, C.skin);
+    // 脸侧与下颌明暗
+    P(o, 8, 11 + L, 1, 4, C.skinDark);
+    P(o, 15, 11 + L, 1, 4, C.skinDark);
+    P(o, 9, 10 + L, 2, 1, C.skinDark);
+    P(o, 13, 10 + L, 2, 1, C.skinDark);
+    P(o, 9, 15 + L, 1, 1, C.skinDark);
+    P(o, 14, 15 + L, 1, 1, C.skinDark);
+    P(o, 10, 15 + L, 4, 1, C.skinDark);
+    // 眉
+    P(o, 9, 11 + L, 2, 1, BROW);
+    P(o, 13, 11 + L, 2, 1, BROW);
+    // 眼（2×2 深瞳 + 高光 + 虹膜反光 + 卧蚕影）
+    P(o, 9, 12 + L, 2, 2, C.eye);
+    P(o, 13, 12 + L, 2, 2, C.eye);
+    P(o, 9, 12 + L, 1, 1, '#ffffff');
+    P(o, 13, 12 + L, 1, 1, '#ffffff');
+    P(o, 10, 13 + L, 1, 1, '#3d4c6e');
+    P(o, 14, 13 + L, 1, 1, '#3d4c6e');
+    P(o, 9, 14 + L, 2, 1, C.skinDark);
+    P(o, 13, 14 + L, 2, 1, C.skinDark);
+    // 鼻影与唇
+    P(o, 11, 14 + L, 2, 1, C.skinDark);
+    P(o, 10, 15 + L, 3, 1, LIP);
   } else if (dir === 'up') {
-    o.push(R(9, 0, 4, 1, C.hiltGold));
-    o.push(R(6, 1, 10, 1, C.hair), R(5, 2, 12, 3, C.hair), R(5, 5, 12, 2, C.hair));
-    o.push(R(7, 1, 4, 1, C.hairHi), R(9, 2, 2, 2, C.hairHi), R(6, 4, 2, 2, C.hairHi));
-    o.push(R(5, 1, 1, 5, OUT), R(16, 1, 1, 5, OUT), R(6, 0, 3, 1, OUT), R(13, 0, 3, 1, OUT));
-    // 后脑发尾
-    o.push(R(6, 7, 3, 3, C.hair), R(13, 7, 3, 3, C.hair), R(9, 7, 4, 2, C.hair));
-    o.push(R(7, 9, 2, 1, C.hairHi));
-    // 带结垂带
-    o.push(R(5, 5, 12, 1, C.bandRedDark));
-    o.push(R(9, 7, 2, 6, C.bandRed), R(9, 13, 2, 1, C.bandRedDark));
-    o.push(R(9, 7, 1, 6, C.bandRedDark));
-    o.push(R(8, 7, 1, 1, C.bandRedDark), R(11, 7, 1, 1, C.bandRedDark)); // 结
+    if (!ov.bald) {
+      if (common) hairBun(o, L, C);
+      else {
+        P(o, 10, 1 + L, 4, 1, C.goldHi);
+        P(o, 9, 2 + L, 6, 1, C.gold);
+        P(o, 10, 2 + L, 4, 1, C.goldHi);
+        P(o, 10, 3 + L, 4, 1, C.goldDark);
+      }
+      P(o, 8, 3 + L, 8, 1, C.hair);
+      P(o, 8, 3 + L, 2, 1, C.hairHi);
+      P(o, 7, 4 + L, 10, 1, C.hair);
+      P(o, 8, 4 + L, 3, 1, C.hairHi);
+      P(o, 14, 4 + L, 2, 1, C.hairMid);
+      P(o, 6, 5 + L, 12, 1, C.hair);
+      P(o, 7, 5 + L, 3, 1, C.hairHi);
+      P(o, 13, 5 + L, 2, 1, C.hairMid);
+      P(o, 6, 6 + L, 12, 1, C.hair);
+      P(o, 8, 6 + L, 2, 1, C.hairHi);
+      P(o, 6, 7 + L, 12, 1, C.bandRed);
+      P(o, 6, 8 + L, 12, 1, C.bandRedDark);
+      P(o, 7, 7 + L, 2, 1, C.bandRedHi);
+      // 后脑长发（垂至肩胛）
+      P(o, 6, 9 + L, 12, 2, C.hair);
+      P(o, 8, 9 + L, 2, 1, C.hairHi);
+      P(o, 13, 9 + L, 2, 1, C.hairMid);
+      P(o, 7, 11 + L, 10, 3, C.hair);
+      P(o, 9, 11 + L, 2, 1, C.hairHi);
+      P(o, 12, 12 + L, 2, 1, C.hairMid);
+      P(o, 8, 14 + L, 8, 2, C.hair);
+      P(o, 9, 14 + L, 1, 1, C.hairMid);
+      P(o, 9, 16 + L, 6, 1, C.hair);
+      P(o, 10, 17 + L, 4, 1, C.hair);
+      P(o, 10, 18 + L, 1, 1, C.hair);
+      P(o, 12, 18 + L, 2, 1, C.hair);
+      P(o, 15, 17 + L, 1, 1, C.hairDark);
+    } else {
+      P(o, 9, 2 + L, 6, 1, C.skin);
+      P(o, 7, 3 + L, 10, 2, C.skin);
+      P(o, 6, 5 + L, 12, 4, C.skin);
+      P(o, 8, 2 + L, 4, 1, C.skinHi);
+      P(o, 15, 4 + L, 3, 4, C.skinDark);
+      P(o, 10, 3 + L, 1, 1, C.skinDeep);
+      P(o, 12, 3 + L, 1, 1, C.skinDeep);
+      P(o, 11, 4 + L, 1, 1, C.skinDeep);
+      P(o, 6, 9 + L, 12, 2, C.skinDark);
+      P(o, 7, 9 + L, 10, 1, C.skin);
+    }
   } else {
     // side（朝左）
-    o.push(R(8, 0, 4, 1, C.hiltGold));
-    o.push(R(5, 1, 10, 1, C.hair), R(4, 2, 11, 3, C.hair), R(4, 5, 11, 1, C.hair));
-    o.push(R(6, 1, 4, 1, C.hairHi), R(6, 2, 2, 2, C.hairHi));
-    o.push(R(4, 1, 1, 4, OUT), R(14, 1, 1, 4, OUT), R(6, 0, 4, 1, OUT));
-    // 后脑发包
-    o.push(R(4, 5, 3, 6, C.hair), R(4, 5, 1, 5, C.hairHi));
-    o.push(R(3, 6, 1, 4, C.hair));
-    o.push(R(3, 6, 2, 1, OUT));
-    // 额带 + 脑后垂带
-    o.push(R(4, 6, 11, 1, C.bandRed), R(4, 7, 11, 1, C.bandRedDark));
-    o.push(R(3, 7, 1, 3, C.bandRed), R(3, 10, 1, 1, C.bandRedDark));
-    // 侧脸
-    o.push(R(7, 8, 8, 5, C.skin));
-    o.push(R(8, 13, 6, 1, C.skinDark));
-    o.push(R(7, 9, 1, 4, C.skinDark));
-    o.push(R(14, 8, 1, 4, C.skin));
-    o.push(R(15, 9, 1, 2, C.skin), R(15, 11, 1, 1, C.skinDark)); // 鼻梁+鼻尖影
-    o.push(R(11, 9, 2, 1, '#4a3222'));           // 眉
-    o.push(R(11, 10, 2, 1, C.eye), R(11, 11, 2, 1, C.skinDark));
-    o.push(R(11, 10, 1, 1, '#ffffff'));
-    o.push(R(13, 12, 1, 1, lip));
-    o.push(R(14, 13, 3, 1, OUT));                // 颌缘轮廓
+    if (!ov.bald) {
+      if (common) hairBun(o, L, C);
+      else {
+        P(o, 10, 1 + L, 4, 1, C.goldHi);
+        P(o, 9, 2 + L, 6, 1, C.gold);
+        P(o, 10, 2 + L, 4, 1, C.goldHi);
+        P(o, 10, 3 + L, 4, 1, C.goldDark);
+      }
+      P(o, 8, 3 + L, 7, 1, C.hair);
+      P(o, 9, 3 + L, 2, 1, C.hairHi);
+      P(o, 7, 4 + L, 9, 1, C.hair);
+      P(o, 8, 4 + L, 3, 1, C.hairHi);
+      P(o, 14, 4 + L, 2, 1, C.hairMid);
+      P(o, 6, 5 + L, 10, 1, C.hair);
+      P(o, 7, 5 + L, 3, 1, C.hairHi);
+      P(o, 6, 6 + L, 10, 1, C.hair);
+      P(o, 8, 6 + L, 2, 1, C.hairHi);
+      // 额带 + 脑后垂带
+      P(o, 5, 7 + L, 12, 1, C.bandRed);
+      P(o, 5, 8 + L, 12, 1, C.bandRedDark);
+      P(o, 6, 7 + L, 2, 1, C.bandRedHi);
+      P(o, 16, 7 + L, 2, 2, C.bandRedDark);
+      // 后脑发束
+      P(o, 12, 9 + L, 4, 1, C.hair);
+      P(o, 12, 10 + L, 5, 3, C.hair);
+      P(o, 13, 10 + L, 1, 3, C.hairMid);
+      P(o, 12, 13 + L, 4, 2, C.hair);
+      P(o, 16, 11 + L, 1, 4, C.hairDark);
+      P(o, 13, 15 + L, 2, 1, C.hairDark);
+      // 刘海
+      P(o, 5, 9 + L, 4, 1, C.hair);
+      P(o, 5, 9 + L, 2, 1, C.hairMid);
+      P(o, 5, 10 + L, 2, 1, C.hair);
+    } else {
+      P(o, 9, 2 + L, 6, 1, C.skin);
+      P(o, 7, 3 + L, 9, 2, C.skin);
+      P(o, 6, 5 + L, 10, 4, C.skin);
+      P(o, 8, 2 + L, 4, 1, C.skinHi);
+      P(o, 14, 4 + L, 2, 4, C.skinDark);
+      P(o, 10, 3 + L, 1, 1, C.skinDeep);
+      P(o, 12, 3 + L, 1, 1, C.skinDeep);
+      P(o, 11, 4 + L, 1, 1, C.skinDeep);
+    }
+    // 侧脸（前额 → 鼻梁 → 唇 → 颌）
+    P(o, 9, 9 + L, 3, 1, C.skin);
+    P(o, 5, 10 + L, 7, 1, C.skin);
+    P(o, 7, 10 + L, 3, 1, BROW);
+    P(o, 5, 10 + L, 2, 1, C.skinDark);
+    P(o, 5, 11 + L, 7, 2, C.skin);
+    P(o, 6, 11 + L, 2, 2, C.eye);
+    P(o, 6, 11 + L, 1, 1, '#ffffff');
+    P(o, 7, 12 + L, 1, 1, '#3d4c6e');
+    P(o, 4, 12 + L, 1, 2, C.skinHi);
+    P(o, 8, 12 + L, 4, 1, C.skin);
+    P(o, 5, 13 + L, 6, 1, C.skin);
+    P(o, 5, 13 + L, 2, 1, C.skinDark);
+    P(o, 4, 13 + L, 1, 1, C.skin);
+    P(o, 5, 14 + L, 2, 1, LIP);
+    P(o, 7, 14 + L, 5, 1, C.skin);
+    P(o, 12, 14 + L, 1, 1, C.skinDark);
+    P(o, 8, 15 + L, 4, 1, C.skinDark);
+    P(o, 6, 15 + L, 2, 1, C.skin);
   }
-  return offset(o, 0, lift);
+  return o;
 }
 
-// —— 背负长剑 ——
-function sword(dir, C) {
-  const o = [];
+// ============================== 佩剑 ==============================
+function swordFront(o, C, ts) {
+  // 正面：左肩后露出的剑柄与红缨
+  P(o, 1, 10 + ts, 2, 3, C.tassel);
+  P(o, 1, 10 + ts, 1, 1, C.tasselHi);
+  P(o, 1, 13 + ts, 1, 2, C.tasselDark);
+  P(o, 3, 11, 2, 2, C.gold);
+  P(o, 3, 11, 1, 1, C.goldHi);
+  P(o, 4, 12, 1, 1, C.goldDark);
+  P(o, 3, 13, 2, 4, '#4a2f1c');
+  P(o, 3, 13, 2, 1, C.goldDark);
+  P(o, 3, 15, 2, 1, C.goldDark);
+  P(o, 2, 17, 5, 1, C.gold);
+  P(o, 2, 17, 1, 1, C.goldHi);
+  P(o, 6, 17, 1, 1, C.goldDark);
+}
+
+function swordSide(o, C, ts) {
+  // 侧面（朝左）：斜背长剑，柄在右肩后，鞘斜向左下
+  P(o, 21, 7 + ts, 2, 3, C.tassel);
+  P(o, 21, 7 + ts, 1, 1, C.tasselHi);
+  P(o, 22, 10 + ts, 1, 2, C.tasselDark);
+  P(o, 20, 8, 2, 2, C.gold);
+  P(o, 20, 8, 1, 1, C.goldHi);
+  P(o, 19, 10, 2, 4, '#4a2f1c');
+  P(o, 19, 11, 2, 1, C.goldDark);
+  P(o, 18, 14, 4, 1, C.gold);
+  P(o, 18, 14, 1, 1, C.goldHi);
+  const segs = [[17, 15], [16, 18], [15, 21], [14, 24], [13, 27], [12, 30], [11, 33]];
+  for (let i = 0; i < segs.length; i++) {
+    const [x, y] = segs[i];
+    P(o, x, y, 3, 3, C.sheath);
+    P(o, x, y, 1, 3, C.sheathHi);
+    P(o, x + 2, y, 1, 3, C.sheathDark);
+    if (i === 1 || i === 4) { P(o, x, y + 1, 3, 1, C.gold); P(o, x, y + 1, 1, 1, C.goldHi); }
+  }
+  P(o, 10, 36, 2, 3, C.sheath);
+  P(o, 10, 36, 1, 3, C.sheathDark);
+}
+
+function swordBack(o, C, ts) {
+  // 背面：整柄长剑斜跨后背（剑柄在右上，剑鞘指向左下）
+  // 红缨
+  P(o, 21, 7 + ts, 2, 3, C.tassel);
+  P(o, 21, 7 + ts, 1, 1, C.tasselHi);
+  P(o, 22, 10 + ts, 1, 2, C.tasselDark);
+  // 柄首 + 握把
+  P(o, 19, 8, 2, 2, C.gold);
+  P(o, 19, 8, 1, 1, C.goldHi);
+  P(o, 18, 10, 2, 4, '#4a2f1c');
+  P(o, 18, 11, 2, 1, C.goldDark);
+  P(o, 17, 14, 4, 2, C.gold);
+  P(o, 17, 14, 1, 1, C.goldHi);
+  P(o, 20, 15, 1, 1, C.goldDark);
+  // 鞘身斜线（每行向左移）
+  const x0 = 17, y0 = 16, x1 = 6, y1 = 36;
+  for (let y = y0; y <= y1; y++) {
+    const t = (y - y0) / (y1 - y0);
+    const x = Math.round(x0 + (x1 - x0) * t);
+    const wide = y > y1 - 3 ? 2 : 3;
+    P(o, x - 1, y, wide, 1, C.sheath);
+    P(o, x - 1, y, 1, 1, C.sheathHi);
+    if (wide === 3) P(o, x + 1, y, 1, 1, C.sheathDark);
+    if (y === 19 || y === 28) { P(o, x - 1, y, wide, 1, C.gold); P(o, x - 1, y, 1, 1, C.goldHi); }
+  }
+  P(o, 5, 37, 2, 2, C.goldDark);
+  P(o, 5, 37, 1, 1, C.gold);
+}
+
+// ============================== 躯干 ==============================
+function torsoDown(o, C, sw, ts, sword) {
+  // 脖
+  P(o, 10, 16, 4, 1, C.skinDark);
+  P(o, 11, 16, 2, 1, C.skin);
+  // 肩线（圆肩）+ 躯干（宽 12：x6..17，与双袖留 1px 轮廓缝）
+  P(o, 6, 17, 12, 1, C.robe);
+  P(o, 6, 17, 4, 1, C.robeHi);
+  P(o, 16, 17, 2, 1, C.robeDark);
+  P(o, 6, 18, 12, 1, C.robe);
+  P(o, 7, 18, 3, 1, C.robeHi);
+  P(o, 6, 19, 12, 7, C.robe);           // 躯干 y19..25
+  P(o, 6, 19, 1, 7, C.robeDark);
+  P(o, 17, 19, 1, 7, C.robeDark);
+  // 受光与衣褶
+  P(o, 7, 20, 1, 5, C.robeHi);
+  P(o, 8, 24, 1, 1, C.robeDark);
+  P(o, 15, 22, 1, 3, C.robeDark);
+  // 交领（白里衣 + 靛青领缘）
+  P(o, 9, 17, 6, 2, C.white);
+  P(o, 10, 19, 4, 2, C.whiteMid);
+  P(o, 11, 21, 2, 2, C.whiteDim);
+  P(o, 8, 17, 1, 2, C.beltBlue);
+  P(o, 9, 19, 1, 2, C.beltBlue);
+  P(o, 10, 21, 1, 2, C.beltBlue);
+  P(o, 11, 23, 2, 1, C.beltBlue);
+  P(o, 15, 17, 1, 2, C.beltBlue);
+  P(o, 14, 19, 1, 2, C.beltBlue);
+  P(o, 13, 21, 1, 2, C.beltBlue);
+  P(o, 14, 23, 1, 1, C.beltBlue);
+  P(o, 8, 17, 1, 1, C.beltBlueHi);
+  // 斜挎剑带（仅佩剑者）
+  if (sword) {
+    for (let i = 0; i < 9; i++) {
+      P(o, 7 + i, 19 + i, 1, 1, LEATHER);
+      P(o, 8 + i, 19 + i, 1, 1, LEATHER_D);
+    }
+    P(o, 11, 24, 2, 2, C.gold);
+    P(o, 11, 24, 1, 1, C.goldHi);
+    P(o, 12, 25, 1, 1, C.goldDark);
+  }
+  // 下摆（渐宽 x5..18 → x4..19 → x3..20，衣褶 + 冷色摆缘）
+  P(o, 5, 28, 14, 3, C.robe);
+  P(o, 4, 31, 16, 4, C.robe);
+  P(o, 3, 35, 18, 4, C.robe);
+  P(o, 5, 28, 1, 3, C.robeDark);
+  P(o, 18, 28, 1, 3, C.robeDark);
+  P(o, 4, 31, 1, 4, C.robeDark);
+  P(o, 19, 31, 1, 4, C.robeDark);
+  P(o, 3, 35, 1, 4, C.robeDeep);
+  P(o, 20, 35, 1, 4, C.robeDeep);
+  P(o, 7, 29, 1, 9, C.robeDark);
+  P(o, 11, 30, 1, 8, C.robeDark);
+  P(o, 15, 29, 1, 9, C.robeDark);
+  P(o, 9, 31, 1, 5, C.robeHi);
+  P(o, 13, 32, 1, 4, C.robeHi);
+  P(o, 17, 32, 1, 5, C.robeDark);
+  P(o, 3, 38, 18, 1, C.robeDeep);
+  // 腰带 + 金扣
+  P(o, 6, 26, 12, 2, C.beltBlue);
+  P(o, 6, 26, 12, 1, C.beltBlueHi);
+  P(o, 6, 27, 12, 1, C.beltBlueDark);
+  P(o, 11, 26, 2, 2, C.gold);
+  P(o, 11, 26, 1, 1, C.goldHi);
+  P(o, 12, 27, 1, 1, C.goldDark);
+  // 腰带垂尾
+  P(o, 8, 28, 2, 5, C.beltBlue);
+  P(o, 8, 28, 1, 5, C.beltBlueHi);
+  P(o, 8, 33, 2, 1, C.beltBlueDark);
+  P(o, 14, 28, 1, 4, C.beltBlue);
+  P(o, 14, 32, 1, 1, C.beltBlueDark);
+  // 玉佩 + 红穗
+  P(o, 11, 28, 2, 2, '#6fbf9f');
+  P(o, 11, 28, 1, 1, '#a6e6c8');
+  P(o, 12, 30, 1, 1, '#4f9a7c');
+  P(o, 11, 31, 2, 2, C.bandRed);
+  P(o, 11, 33, 1, 1, C.bandRedDark);
+  // 两袖（与躯干之间留 1px 缝，由外轮廓自动描出分界）
+  sleeveArm(o, 0, C, sw, C.robeHi, C.robeDark);
+  sleeveArm(o, 1, C, sw, null, C.robeDark);
+}
+
+function torsoUp(o, C, sw, ts) {
+  P(o, 10, 16, 4, 1, C.skinDark);
+  P(o, 11, 16, 2, 1, C.skin);
+  // 肩线 + 躯干 x6..17
+  P(o, 6, 17, 12, 1, C.robe);
+  P(o, 6, 17, 4, 1, C.robeHi);
+  P(o, 16, 17, 2, 1, C.robeDark);
+  P(o, 6, 18, 12, 1, C.robe);
+  P(o, 7, 18, 3, 1, C.robeHi);
+  P(o, 6, 19, 12, 7, C.robe);
+  P(o, 6, 19, 1, 7, C.robeDark);
+  P(o, 17, 19, 1, 7, C.robeDark);
+  // 后领（靛青立领）
+  P(o, 9, 17, 6, 1, C.beltBlue);
+  P(o, 10, 17, 4, 1, C.beltBlueHi);
+  P(o, 9, 18, 1, 1, C.beltBlueDark);
+  P(o, 14, 18, 1, 1, C.beltBlueDark);
+  // 背部中缝与衣褶
+  P(o, 12, 19, 1, 7, C.robeDark);
+  P(o, 8, 20, 1, 5, C.robeDark);
+  P(o, 15, 20, 1, 5, C.robeDark);
+  P(o, 10, 22, 1, 1, C.robeDark);
+  P(o, 14, 21, 1, 3, C.robeHi);
+  // 下摆
+  P(o, 5, 28, 14, 3, C.robe);
+  P(o, 4, 31, 16, 4, C.robe);
+  P(o, 3, 35, 18, 4, C.robe);
+  P(o, 5, 28, 1, 3, C.robeDark);
+  P(o, 18, 28, 1, 3, C.robeDark);
+  P(o, 4, 31, 1, 4, C.robeDark);
+  P(o, 19, 31, 1, 4, C.robeDark);
+  P(o, 3, 35, 1, 4, C.robeDeep);
+  P(o, 20, 35, 1, 4, C.robeDeep);
+  P(o, 7, 29, 1, 9, C.robeDark);
+  P(o, 12, 30, 1, 8, C.robeDark);
+  P(o, 16, 29, 1, 9, C.robeDark);
+  P(o, 9, 31, 1, 5, C.robeHi);
+  P(o, 14, 32, 1, 4, C.robeHi);
+  P(o, 3, 38, 18, 1, C.robeDeep);
+  // 腰带 + 背后蝴蝶结
+  P(o, 6, 26, 12, 2, C.beltBlue);
+  P(o, 6, 26, 12, 1, C.beltBlueHi);
+  P(o, 6, 27, 12, 1, C.beltBlueDark);
+  P(o, 10, 25, 4, 3, C.beltBlue);
+  P(o, 10, 25, 4, 1, C.beltBlueHi);
+  P(o, 7, 26, 3, 2, C.beltBlueDark);
+  P(o, 14, 26, 3, 2, C.beltBlueDark);
+  P(o, 11, 26, 2, 2, C.gold);
+  P(o, 11, 26, 1, 1, C.goldHi);
+  P(o, 9, 28, 2, 7, C.beltBlue);
+  P(o, 9, 28, 1, 7, C.beltBlueHi);
+  P(o, 9, 34, 2, 1, C.beltBlueDark);
+  P(o, 13, 28, 2, 5, C.beltBlue);
+  P(o, 13, 33, 2, 1, C.beltBlueDark);
+  // 两袖
+  sleeveArm(o, 0, C, sw, C.robeHi, C.robeDark);
+  sleeveArm(o, 1, C, sw, null, C.robeDark);
+}
+
+function torsoSide(o, C, sw, ts) {
+  // 脖
+  P(o, 9, 16, 4, 1, C.skinDark);
+  P(o, 10, 16, 2, 1, C.skin);
+  // 肩背
+  P(o, 7, 17, 8, 1, C.robe);
+  P(o, 6, 18, 11, 1, C.robe);
+  P(o, 6, 18, 10, 8, C.robe);
+  P(o, 6, 18, 1, 8, C.robeDark);
+  P(o, 15, 18, 2, 8, C.robeDark);
+  P(o, 8, 18, 4, 1, C.robeHi);
+  P(o, 9, 20, 1, 5, C.robeDark);
+  P(o, 13, 21, 1, 4, C.robeDark);
+  // 立领（靛青）
+  P(o, 13, 17, 3, 2, C.beltBlue);
+  P(o, 14, 17, 2, 1, C.beltBlueHi);
+  P(o, 12, 19, 1, 2, C.beltBlue);
+  P(o, 12, 21, 1, 1, C.beltBlueDark);
+  // 下摆（前摆微飘 + 后摆）
+  P(o, 5, 28, 12, 1, C.robe);
+  P(o, 5, 29, 12, 1, C.robe);
+  P(o, 4, 30, 13, 4, C.robe);
+  P(o, 4, 34, 14, 2, C.robe);
+  P(o, 4, 36, 15, 2, C.robe);
+  P(o, 4, 38, 16, 1, C.robeDeep);
+  P(o, 4, 30, 1, 6, C.robeDark);
+  P(o, 15, 30, 2, 6, C.robeDark);
+  P(o, 8, 30, 1, 8, C.robeDark);
+  P(o, 12, 31, 1, 7, C.robeDark);
+  P(o, 6, 31, 1, 5, C.robeHi);
+  P(o, 18, 36, 2, 3, C.robeDeep);
+  P(o, 19, 37, 2, 2, C.robe);
+  P(o, 20, 38, 1, 1, C.robeDark);
+  // 腰带
+  P(o, 6, 26, 12, 2, C.beltBlue);
+  P(o, 6, 26, 12, 1, C.beltBlueHi);
+  P(o, 6, 27, 12, 1, C.beltBlueDark);
+  P(o, 7, 26, 2, 2, C.gold);
+  P(o, 7, 26, 1, 1, C.goldHi);
+  // 垂带
+  P(o, 8, 28, 1, 6, C.beltBlue);
+  P(o, 8, 33, 1, 1, C.beltBlueDark);
+  P(o, 14, 28, 1, 4, C.beltBlue);
+  // 单臂（大袖 + 袖缘 + 手）
+  P(o, 8, 18 + sw, 3, 7 - sw, C.robe);
+  P(o, 8, 18 + sw, 1, 7 - sw, C.robeHi);
+  P(o, 11, 19 + sw, 1, 6 - sw, C.robeDark);
+  P(o, 6, 25 + sw, 6, 4, C.robe);
+  P(o, 6, 25 + sw, 1, 4, C.robeHi);
+  P(o, 10, 25 + sw, 2, 4, C.robeDark);
+  P(o, 6, 29 + sw, 6, 1, C.beltBlue);
+  P(o, 6, 30 + sw, 6, 1, C.robeDeep);
+  P(o, 7, 31 + sw, 3, 1, C.skinDark);
+  P(o, 7, 32 + sw, 3, 1, C.skin);
+  P(o, 7, 31 + sw, 1, 1, C.skinHi);
+}
+
+// 袖子：side=0 观察者左（受光），side=1 观察者右（背光）；手臂宽 3 + 大袖宽 4
+function sleeveArm(o, side, C, sw, hi, sep) {
+  if (side === 0) {
+    // 左臂：x2..4（与躯干 x6 之间留 x5 缝）；大袖 x1..4
+    P(o, 2, 18, 3, 7, C.robe);
+    if (hi) P(o, 2, 18, 1, 7, hi);
+    P(o, 4, 18, 1, 7, sep);
+    P(o, 1, 25, 4, 4, C.robe);
+    if (hi) P(o, 1, 25, 1, 4, hi);
+    P(o, 3, 25, 2, 4, C.robeDark);
+    P(o, 1, 29 + sw, 4, 1, C.beltBlue);
+    P(o, 1, 30 + sw, 4, 1, C.robeDeep);
+    P(o, 2, 31 + sw, 3, 2, C.skin);
+    P(o, 2, 32 + sw, 3, 1, C.skinDark);
+    P(o, 3, 31 + sw, 1, 1, C.skinHi);
+  } else {
+    // 右臂：x19..21（缝 x18）；大袖 x19..22
+    P(o, 19, 18, 3, 7, C.robe);
+    P(o, 19, 18, 1, 7, sep);
+    P(o, 21, 18, 1, 7, C.robeDark);
+    P(o, 19, 25, 4, 4, C.robe);
+    P(o, 19, 25, 1, 4, C.robeDark);
+    P(o, 22, 25, 1, 4, C.robeDark);
+    P(o, 19, 29 + sw, 4, 1, C.beltBlue);
+    P(o, 19, 30 + sw, 4, 1, C.robeDeep);
+    P(o, 19, 31 + sw, 3, 2, C.skin);
+    P(o, 19, 32 + sw, 3, 1, C.skinDark);
+    P(o, 19, 31 + sw, 1, 1, C.skinHi);
+  }
+}
+
+// ============================== 腿与靴 ==============================
+// stance: 'stand' | 'leftUp' | 'rightUp' | 'midA' | 'midB'
+function legsDown(o, C, stance) {
+  const T = C.trouser, TD = C.trouserDark, TH = C.trouserHi;
+  if (stance === 'leftUp') {
+    // 左腿抬起
+    P(o, 8, 39, 3, 4, T); P(o, 8, 39, 1, 4, TH);
+    P(o, 7, 42, 4, 2, C.boot); P(o, 7, 42, 4, 1, C.bootHi);
+    P(o, 7, 44, 4, 3, C.boot); P(o, 8, 44, 1, 3, C.bootHi);
+    P(o, 7, 47, 5, 1, C.bootDark);
+    // 右腿踏地
+    P(o, 13, 39, 3, 6, TD); P(o, 13, 39, 3, 1, T);
+    P(o, 12, 44, 4, 2, C.boot); P(o, 12, 44, 4, 1, C.bootHi);
+    P(o, 12, 46, 4, 4, C.boot); P(o, 13, 46, 1, 4, C.bootHi);
+    P(o, 12, 50, 5, 1, C.bootDark);
+    P(o, 11, 39, 2, 6, '#242838');
+    return;
+  }
+  if (stance === 'rightUp') {
+    P(o, 8, 39, 3, 6, T); P(o, 8, 39, 1, 6, TH);
+    P(o, 7, 44, 4, 2, C.boot); P(o, 7, 44, 4, 1, C.bootHi);
+    P(o, 7, 46, 4, 4, C.boot); P(o, 8, 46, 1, 4, C.bootHi);
+    P(o, 7, 50, 5, 1, C.bootDark);
+    P(o, 13, 39, 3, 4, TD); P(o, 13, 39, 3, 1, T);
+    P(o, 12, 42, 4, 2, C.boot); P(o, 12, 42, 4, 1, C.bootHi);
+    P(o, 12, 44, 4, 3, C.boot); P(o, 13, 44, 1, 3, C.bootHi);
+    P(o, 12, 47, 5, 1, C.bootDark);
+    P(o, 11, 39, 2, 6, '#242838');
+    return;
+  }
+  const dxL = stance === 'midA' ? -1 : 0;
+  const dxR = stance === 'midA' ? 1 : 0;
+  // 左腿
+  P(o, 8 + dxL, 39, 3, 6, T); P(o, 8 + dxL, 39, 1, 6, TH);
+  P(o, 8 + dxL, 43, 3, 1, TD);
+  P(o, 7 + dxL, 44, 4, 2, C.boot); P(o, 7 + dxL, 44, 4, 1, C.bootHi);
+  P(o, 7 + dxL, 46, 4, 4, C.boot); P(o, 8 + dxL, 46, 1, 4, C.bootHi);
+  P(o, 8 + dxL, 49, 4, 1, C.bootHi);
+  P(o, 7 + dxL, 50, 5, 1, C.bootDark);
+  // 右腿
+  P(o, 13 + dxR, 39, 3, 6, TD); P(o, 13 + dxR, 39, 3, 1, T);
+  P(o, 12 + dxR, 44, 4, 2, C.boot); P(o, 12 + dxR, 44, 4, 1, C.bootHi);
+  P(o, 12 + dxR, 46, 4, 4, C.boot); P(o, 13 + dxR, 46, 1, 4, C.bootHi);
+  P(o, 12 + dxR, 50, 4, 1, C.bootDark);
+  // 腿间暗影
+  P(o, 11, 39, 2, 6, '#242838');
+  P(o, 11, 47, 1, 4, '#15151c');
+}
+
+function legsSide(o, C, stance) {
+  const T = C.trouser, TD = C.trouserDark, TH = C.trouserHi;
+  // 前腿（左）/ 后腿（右）
+  if (stance === 'leftUp') {
+    P(o, 8, 39, 3, 4, T); P(o, 8, 39, 1, 4, TH);
+    P(o, 7, 42, 4, 2, C.boot); P(o, 7, 42, 4, 1, C.bootHi);
+    P(o, 6, 44, 5, 3, C.boot); P(o, 8, 44, 1, 3, C.bootHi);
+    P(o, 5, 47, 6, 1, C.bootDark);
+    P(o, 13, 39, 3, 6, TD); P(o, 13, 39, 3, 1, T);
+    P(o, 12, 44, 4, 2, C.boot); P(o, 12, 44, 4, 1, C.bootHi);
+    P(o, 12, 46, 4, 4, C.boot); P(o, 12, 50, 5, 1, C.bootDark);
+    return;
+  }
+  if (stance === 'rightUp') {
+    P(o, 8, 39, 3, 6, T); P(o, 8, 39, 1, 6, TH);
+    P(o, 7, 44, 4, 2, C.boot); P(o, 7, 44, 4, 1, C.bootHi);
+    P(o, 6, 46, 5, 4, C.boot); P(o, 8, 46, 1, 4, C.bootHi);
+    P(o, 5, 50, 6, 1, C.bootDark);
+    P(o, 13, 39, 3, 4, TD); P(o, 13, 39, 3, 1, T);
+    P(o, 12, 42, 4, 2, C.boot); P(o, 12, 42, 4, 1, C.bootHi);
+    P(o, 12, 44, 4, 3, C.boot); P(o, 12, 47, 4, 1, C.bootDark);
+    return;
+  }
+  let fx = 0, bx = 0;
+  if (stance === 'midA') { fx = -1; bx = 1; }
+  if (stance === 'midB') { fx = 1; bx = -1; }
+  // 前腿
+  P(o, 8 + fx, 39, 3, 6, T); P(o, 8 + fx, 39, 1, 6, TH);
+  P(o, 8 + fx, 43, 3, 1, TD);
+  P(o, 7 + fx, 44, 4, 2, C.boot); P(o, 7 + fx, 44, 4, 1, C.bootHi);
+  P(o, 6 + fx, 46, 5, 4, C.boot); P(o, 8 + fx, 46, 1, 4, C.bootHi);
+  P(o, 5 + fx, 50, 6, 1, C.bootDark);
+  // 后腿
+  P(o, 13 + bx, 39, 3, 6, TD); P(o, 13 + bx, 39, 3, 1, T);
+  P(o, 12 + bx, 44, 4, 2, C.boot); P(o, 12 + bx, 44, 4, 1, C.bootHi);
+  P(o, 12 + bx, 46, 4, 4, C.boot); P(o, 13 + bx, 46, 1, 4, C.bootHi);
+  P(o, 12 + bx, 50, 5, 1, C.bootDark);
+}
+
+// ============================== 职业造型叠加 ==============================
+const STEEL = { hi: '#c8d2dc', base: '#8e9aa8', dark: '#5e6c7c', deep: '#3a4654' };
+const BLACK = { hi: '#3e3e4e', base: '#22222c', dark: '#14141c' };
+const STRAW = { hi: '#ecd08e', base: '#c8a660', dark: '#8e7038', deep: '#5e4822' };
+const BEAD = '#6b4424';
+const BEAD_HI = '#a67840';
+
+function armor(o, dir, C, opt = {}) {
+  const trim = opt.trim || null; // 金边（将军）
+  const pl = (x, y, w, h, c) => P(o, x, y, w, h, c);
+  if (dir === 'down' || dir === 'up') {
+    // 肩甲
+    for (const sx of [1, 18]) {
+      pl(sx, 17, 5, 1, STEEL.hi);
+      pl(sx, 18, 5, 2, STEEL.base);
+      pl(sx, 20, 5, 1, STEEL.dark);
+      pl(sx + (sx === 1 ? 4 : 0), 18, 1, 3, STEEL.deep);
+      if (trim) pl(sx, 17, 5, 1, trim);
+    }
+    // 胸甲（背面简化为背甲）
+    pl(7, 19, 10, 1, STEEL.hi);
+    pl(7, 20, 10, 5, STEEL.base);
+    pl(7, 20, 1, 5, STEEL.dark);
+    pl(16, 20, 1, 5, STEEL.dark);
+    pl(8, 22, 8, 1, STEEL.dark);
+    pl(8, 24, 8, 1, STEEL.dark);
+    if (trim) {
+      pl(7, 19, 10, 1, trim);
+      pl(11, 21, 2, 2, trim);
+    } else {
+      pl(11, 21, 2, 2, C.gold);
+      pl(11, 21, 1, 1, C.goldHi);
+    }
+    // 护臂甲片
+    for (const sx of [2, 19]) {
+      pl(sx, 21, 3, 1, STEEL.dark);
+      pl(sx, 22, 3, 1, STEEL.base);
+    }
+  } else {
+    // 侧面肩甲 + 胸甲
+    pl(6, 17, 5, 1, STEEL.hi);
+    pl(6, 18, 5, 3, STEEL.base);
+    pl(10, 18, 1, 3, STEEL.dark);
+    pl(6, 21, 5, 1, STEEL.dark);
+    pl(7, 20, 7, 5, STEEL.base);
+    pl(7, 20, 1, 5, STEEL.dark);
+    pl(13, 20, 1, 5, STEEL.dark);
+    pl(8, 22, 5, 1, STEEL.dark);
+    if (trim) { pl(6, 17, 5, 1, trim); pl(8, 21, 2, 2, trim); }
+    else { pl(8, 21, 2, 2, C.gold); pl(8, 21, 1, 1, C.goldHi); }
+  }
+}
+
+function helmet(o, dir, C, opt = {}) {
+  const trim = opt.trim || null;
   if (dir === 'down') {
-    o.push(R(2, 11, 1, 4, C.tassel));            // 缨穗
-    o.push(R(1, 14, 2, 1, C.tassel));
-    o.push(R(2, 15, 2, 4, C.hiltGold));          // 柄
-    o.push(R(2, 15, 1, 4, '#f4e0a0'));
-    o.push(R(1, 18, 4, 1, C.hiltGold));          // 格
-    o.push(R(3, 19, 1, 6, C.sheathDark));
-    o.push(R(3, 19, 1, 3, C.sheath));
+    P(o, 10, 1, 4, 1, C.bandRed);
+    P(o, 11, 1, 2, 1, C.bandRedHi);
+    P(o, 11, 2, 2, 4, STEEL.hi);
+    P(o, 7, 2, 10, 1, STEEL.hi);
+    P(o, 6, 3, 12, 3, opt.gold ? STEEL.base : STEEL.base);
+    P(o, 15, 3, 3, 3, STEEL.dark);
+    P(o, 8, 3, 2, 2, STEEL.hi);
+    P(o, 5, 6, 14, 2, STEEL.dark);
+    P(o, 5, 6, 14, 1, trim || STEEL.hi);
+    P(o, 5, 7, 2, 4, STEEL.dark);
+    P(o, 17, 7, 2, 4, STEEL.dark);
+    P(o, 5, 7, 1, 3, STEEL.base);
+    if (trim) P(o, 11, 2, 2, 4, trim);
   } else if (dir === 'up') {
-    o.push(R(10, 0, 2, 5, C.hiltGold));
-    o.push(R(10, 0, 1, 5, '#f4e0a0'));
-    o.push(R(9, 4, 4, 1, C.hiltGold));
-    o.push(R(10, 5, 2, 23, C.sheath));
-    o.push(R(10, 5, 1, 23, C.sheathDark));
-    o.push(R(11, 8, 1, 6, '#e8d8a8'));           // 鞘身反光
-    o.push(R(10, 14, 2, 1, C.hiltGold));
-    o.push(R(10, 27, 2, 2, C.sheathDark));
+    P(o, 10, 1, 4, 1, C.bandRed);
+    P(o, 11, 1, 2, 1, C.bandRedHi);
+    P(o, 11, 2, 2, 4, STEEL.hi);
+    P(o, 7, 2, 10, 1, STEEL.hi);
+    P(o, 6, 3, 12, 4, STEEL.base);
+    P(o, 15, 3, 3, 4, STEEL.dark);
+    P(o, 8, 3, 2, 2, STEEL.hi);
+    P(o, 5, 7, 14, 1, trim || STEEL.hi);
+    P(o, 6, 8, 12, 2, STEEL.dark);
+    P(o, 7, 10, 10, 2, STEEL.base);
+    P(o, 8, 10, 8, 1, STEEL.dark);
+    P(o, 9, 12, 6, 1, STEEL.deep);
+    if (trim) P(o, 11, 2, 2, 4, trim);
   } else {
-    o.push(R(13, 5, 2, 4, C.hiltGold), R(12, 4, 3, 1, C.hiltGold));
-    o.push(R(1, 8, 1, 2, C.tassel), R(2, 7, 1, 2, C.tassel));
-    o.push(R(12, 9, 3, 6, C.sheath));
-    o.push(R(10, 14, 3, 6, C.sheath));
-    o.push(R(8, 19, 3, 6, C.sheath));
-    o.push(R(6, 24, 3, 4, C.sheath));
-    o.push(R(6, 27, 3, 1, C.sheathDark));
-    o.push(R(14, 9, 1, 6, C.sheathDark), R(12, 14, 1, 6, C.sheathDark), R(10, 19, 1, 6, C.sheathDark));
-    o.push(R(12, 10, 1, 4, '#e8d8a8'), R(10, 15, 1, 4, '#e8d8a8')); // 反光
+    P(o, 10, 1, 4, 1, C.bandRed);
+    P(o, 11, 1, 2, 1, C.bandRedHi);
+    P(o, 11, 2, 2, 4, STEEL.hi);
+    P(o, 7, 2, 8, 1, STEEL.hi);
+    P(o, 5, 3, 11, 3, STEEL.base);
+    P(o, 13, 3, 3, 3, STEEL.dark);
+    P(o, 8, 3, 2, 2, STEEL.hi);
+    P(o, 4, 6, 13, 2, STEEL.dark);
+    P(o, 4, 6, 13, 1, trim || STEEL.hi);
+    P(o, 14, 7, 3, 4, STEEL.dark);
+    P(o, 13, 9, 3, 3, STEEL.base);
+    P(o, 14, 11, 2, 1, STEEL.deep);
+    if (trim) P(o, 11, 2, 2, 4, trim);
   }
-  return o;
 }
 
-// —— 躯干：肩宽 16，交领 + 大袖 + 腰带垂穗 + 锯齿下摆 ——
-function torso(dir, swing, C) {
-  const o = [];
-  if (dir === 'down' || dir === 'up') {
-    // 脖与领口影
-    o.push(R(9, 14, 4, 1, C.skinDark));
-    o.push(R(8, 15, 6, 1, OUT));
-    // 肩线（两端降 1px 圆肩）
-    o.push(R(4, 16, 14, 2, C.robe));
-    o.push(R(3, 17, 1, 2, C.robe), R(18, 17, 1, 2, C.robe));
-    o.push(R(4, 16, 14, 1, OUT));                       // 肩轮廓
-    o.push(R(4, 17, 14, 1, C.robeHi));                  // 受光
-    // 身（基色 + 两侧暗 + 衣褶 2 条）
-    o.push(R(4, 18, 14, 7, C.robe));
-    o.push(R(4, 18, 1, 7, C.robeDark), R(17, 18, 1, 7, C.robeDark));
-    o.push(R(6, 19, 1, 5, C.robeDark), R(15, 19, 1, 5, C.robeDark)); // 褶
-    // 交领 V（里衣 + 金缘）
-    o.push(R(8, 16, 6, 2, '#d8d0bc'));
-    o.push(R(9, 18, 4, 3, '#d8d0bc'));
-    o.push(R(10, 19, 2, 2, '#3a3242'));                 // 里衣
-    o.push(R(8, 16, 1, 2, C.robeDark), R(13, 16, 1, 2, C.robeDark));
-    o.push(R(9, 18, 1, 2, '#f0e2b0'), R(12, 18, 1, 2, '#f0e2b0')); // 领缘
-    // 下摆展开（锯齿缘）
-    o.push(R(3, 25, 16, 3, C.robe));
-    o.push(R(2, 28, 18, 3, C.robe));
-    o.push(R(2, 28, 1, 3, C.robeDark), R(19, 28, 1, 3, C.robeDark));
-    o.push(R(17, 25, 2, 3, C.robeDark));
-    o.push(R(11, 28, 1, 3, C.robeDark));                // 中缝开衩
-    // 锯齿摆缘（三尖）
-    o.push(R(2, 31, 5, 1, C.robeDark));
-    o.push(R(8, 31, 6, 1, C.robeDark));
-    o.push(R(15, 31, 5, 1, C.robeDark));
-    o.push(R(4, 32, 2, 1, OUT), R(10, 32, 2, 1, OUT), R(16, 32, 2, 1, OUT));
-    // 腰带 + 垂穗
-    o.push(R(4, 23, 14, 2, C.beltBlue));
-    o.push(R(4, 23, 14, 1, C.beltBlueHi));
-    o.push(R(4, 24, 14, 1, 'rgba(0,0,0,0.25)'));
-    o.push(R(10, 23, 2, 2, C.hiltGold));
-    o.push(R(7, 25, 1, 3, C.beltBlue), R(7, 28, 1, 1, C.beltBlueHi)); // 垂穗
-    // 两袖（大袖 → 护腕 → 手）
-    o.push(R(1, 17 - swing, 3, 8 + swing, C.robe));
-    o.push(R(1, 17 - swing, 1, 8 + swing, OUT));
-    o.push(R(1, 24 - 0 + swing, 3, 2, C.robeDark));     // 袖口
-    o.push(R(1, 26 + swing, 3, 2, wrapDark));           // 护腕
-    o.push(R(1, 28 + swing, 3, 2, C.skin));             // 手
-    o.push(R(18, 17 + swing, 3, 8 - swing, C.robe));
-    o.push(R(20, 17 + swing, 1, 8 - swing, OUT));
-    o.push(R(18, 24 - 0 - swing, 3, 2, C.robeDark));
-    o.push(R(18, 26 - swing, 3, 2, wrapDark));
-    o.push(R(18, 28 - swing, 3, 2, C.skin));
+function cape(o, dir, C, col, colHi, colDark) {
+  if (dir === 'down') {
+    // 披风只在肩侧露出
+    P(o, 1, 17, 3, 2, colHi);
+    P(o, 1, 19, 2, 10, col);
+    P(o, 2, 29, 1, 4, colDark);
+    P(o, 20, 17, 3, 2, col);
+    P(o, 21, 19, 2, 10, colDark);
+    P(o, 21, 29, 1, 4, colDark);
+    P(o, 3, 17, 18, 1, col);
+    P(o, 3, 17, 6, 1, colHi);
+    P(o, 10, 17, 4, 1, C.gold);
+  } else if (dir === 'up') {
+    // 背面披风覆盖上身
+    P(o, 4, 17, 16, 1, colHi);
+    P(o, 3, 18, 18, 1, col);
+    P(o, 3, 19, 18, 9, col);
+    P(o, 2, 28, 20, 4, col);
+    P(o, 2, 32, 20, 1, colDark);
+    P(o, 3, 19, 1, 9, colDark);
+    P(o, 20, 19, 1, 9, colDark);
+    P(o, 7, 21, 1, 8, colDark);
+    P(o, 12, 20, 1, 10, colDark);
+    P(o, 16, 21, 1, 8, colDark);
+    P(o, 8, 20, 1, 5, colHi);
+    P(o, 14, 20, 1, 4, colHi);
+    P(o, 10, 17, 4, 1, C.gold);
+    P(o, 10, 17, 2, 1, C.goldHi);
   } else {
-    // side（朝左）
-    o.push(R(9, 14, 3, 1, C.skinDark));
-    o.push(R(8, 15, 5, 1, OUT));
-    o.push(R(6, 16, 11, 2, C.robe));
-    o.push(R(6, 16, 11, 1, OUT));
-    o.push(R(6, 17, 11, 1, C.robeHi));
-    o.push(R(6, 18, 11, 7, C.robe));
-    o.push(R(6, 18, 2, 7, C.robeDark));                 // 背暗
-    o.push(R(9, 19, 1, 5, C.robeDark));                 // 褶
-    o.push(R(15, 18, 2, 7, C.robe));                    // 胸受光
-    // 领口（侧面 V）
-    o.push(R(13, 16, 3, 2, '#d8d0bc'));
-    o.push(R(14, 18, 2, 2, '#3a3242'));
-    o.push(R(13, 16, 1, 2, '#f0e2b0'));
-    // 下摆（前摆微翘 + 锯齿）
-    o.push(R(5, 25, 12, 3, C.robe));
-    o.push(R(4, 28, 13, 3, C.robe));
-    o.push(R(15, 25, 2, 4, C.robe));
-    o.push(R(4, 28, 1, 3, C.robeDark));
-    o.push(R(10, 28, 1, 3, C.robeDark));
-    o.push(R(4, 31, 4, 1, C.robeDark), R(9, 31, 5, 1, C.robeDark), R(15, 31, 2, 1, C.robeDark));
-    o.push(R(5, 32, 2, 1, OUT), R(11, 32, 2, 1, OUT));
-    // 腰带
-    o.push(R(6, 23, 11, 2, C.beltBlue));
-    o.push(R(6, 23, 11, 1, C.beltBlueHi));
-    o.push(R(11, 23, 1, 2, C.hiltGold));
-    o.push(R(8, 25, 1, 2, C.beltBlue), R(8, 27, 1, 1, C.beltBlueHi));
-    // 单臂（大袖+护腕+手）
-    o.push(R(8, 17 + swing, 3, 8 - swing, C.robe));
-    o.push(R(8, 17 + swing, 1, 8 - swing, OUT));
-    o.push(R(8, 24 + swing - 0, 3, 2, C.robeDark));
-    o.push(R(8, 26 + swing, 3, 2, wrapDark));
-    o.push(R(8, 28 + swing, 3, 2, C.skin));
+    // 侧面：披风在背后飘起
+    P(o, 14, 17, 4, 2, colHi);
+    P(o, 13, 19, 6, 8, col);
+    P(o, 14, 27, 6, 4, col);
+    P(o, 16, 31, 5, 3, col);
+    P(o, 18, 34, 3, 2, colDark);
+    P(o, 17, 19, 1, 12, colDark);
+    P(o, 15, 20, 1, 6, colHi);
+    P(o, 10, 17, 4, 1, col);
+    P(o, 11, 17, 2, 1, C.gold);
   }
-  return o;
 }
 
-// —— 腿与靴（y33-47，绑腿 + 三阶靴）——
-function legs(dir, legPhase, C) {
-  const o = [];
-  if (dir === 'down' || dir === 'up') {
-    if (legPhase === 0) {
-      o.push(R(8, 33, 3, 11, trouser), R(8, 33, 1, 11, trouserHi), R(8, 38, 3, 1, wrapDark));
-      o.push(R(7, 44, 4, 3, C.boot), R(7, 44, 4, 1, C.bootHi), R(7, 47, 4, 1, OUT));
-      o.push(R(12, 33, 3, 7, trouserDark), R(12, 38, 3, 1, wrapDark));
-      o.push(R(12, 40, 4, 3, C.boot), R(12, 40, 4, 1, C.bootHi), R(12, 43, 4, 1, OUT));
-    } else if (legPhase === 2) {
-      o.push(R(8, 33, 3, 6, trouser), R(8, 33, 1, 6, trouserHi), R(8, 38, 3, 1, wrapDark));
-      o.push(R(7, 40, 4, 3, C.boot), R(7, 40, 4, 1, C.bootHi), R(7, 43, 4, 1, OUT));
-      o.push(R(12, 33, 3, 11, trouserDark), R(12, 38, 3, 1, wrapDark));
-      o.push(R(12, 44, 4, 3, C.boot), R(12, 44, 4, 1, C.bootHi), R(12, 47, 4, 1, OUT));
-    } else {
-      o.push(R(8, 33, 3, 10, trouser), R(8, 33, 1, 10, trouserHi), R(8, 38, 3, 1, wrapDark));
-      o.push(R(7, 43, 4, 3, C.boot), R(7, 43, 4, 1, C.bootHi), R(7, 46, 4, 1, OUT));
-      o.push(R(12, 33, 3, 10, trouserDark), R(12, 38, 3, 1, wrapDark));
-      o.push(R(12, 43, 4, 3, C.boot), R(12, 43, 4, 1, C.bootHi), R(12, 46, 4, 1, OUT));
+function beard(o, dir, C, col = '#2c2824', len = 4) {
+  if (dir === 'down') {
+    P(o, 9, 15, 2, 1, col); P(o, 13, 15, 2, 1, col);
+    P(o, 11, 16, 2, len, col);
+    P(o, 11, 16 + len, 2, 1, tintHex(col, 0.7));
+  } else if (dir === 'side') {
+    P(o, 5, 15, 2, 1, col);
+    P(o, 5, 16, 2, len - 1, col);
+    P(o, 6, 16 + len - 1, 1, 1, tintHex(col, 0.7));
+  }
+}
+
+function roleOverlay(dir, o, C, ov, sw) {
+  const role = ov.role;
+  if (!role) return;
+  switch (role) {
+    case 'guard': {
+      helmet(o, dir, C);
+      armor(o, dir, C);
+      break;
     }
-  } else {
-    if (legPhase === 0) {
-      o.push(R(10, 33, 3, 11, trouser), R(10, 33, 1, 11, trouserHi), R(10, 38, 3, 1, wrapDark));
-      o.push(R(11, 44, 4, 3, C.boot), R(11, 44, 4, 1, C.bootHi), R(11, 47, 4, 1, OUT));
-      o.push(R(6, 33, 3, 7, trouserDark), R(6, 38, 3, 1, wrapDark));
-      o.push(R(5, 40, 4, 3, C.boot), R(5, 40, 4, 1, C.bootHi), R(5, 43, 4, 1, OUT));
-    } else if (legPhase === 2) {
-      o.push(R(6, 33, 3, 11, trouserDark), R(6, 38, 3, 1, wrapDark));
-      o.push(R(4, 44, 4, 3, C.boot), R(4, 44, 4, 1, C.bootHi), R(4, 47, 4, 1, OUT));
-      o.push(R(10, 33, 3, 6, trouser), R(10, 33, 1, 6, trouserHi), R(10, 38, 3, 1, wrapDark));
-      o.push(R(12, 40, 4, 3, C.boot), R(12, 40, 4, 1, C.bootHi), R(12, 43, 4, 1, OUT));
-    } else {
-      o.push(R(9, 33, 3, 10, trouser), R(9, 33, 1, 10, trouserHi), R(9, 38, 3, 1, wrapDark));
-      o.push(R(9, 43, 4, 3, C.boot), R(9, 43, 4, 1, C.bootHi), R(9, 46, 4, 1, OUT));
-      o.push(R(6, 33, 3, 10, trouserDark), R(6, 38, 3, 1, wrapDark));
-      o.push(R(5, 43, 4, 3, C.boot), R(5, 43, 4, 1, C.bootHi), R(5, 46, 4, 1, OUT));
+    case 'general': {
+      cape(o, dir, C, '#8e2a24', '#b8423a', '#5e1a16');
+      // 披风在背面时画在剑之前（见 paintHero 顺序），此处只画盔甲
+      helmet(o, dir, C, { trim: C.gold });
+      armor(o, dir, C, { trim: C.gold });
+      break;
     }
+    case 'official': {
+      // 乌纱帽 + 展角
+      if (dir === 'down') {
+        P(o, 8, 2, 8, 2, BLACK.base); P(o, 8, 2, 3, 1, BLACK.hi);
+        P(o, 7, 4, 10, 3, BLACK.base); P(o, 7, 4, 10, 1, BLACK.hi);
+        P(o, 8, 6, 8, 1, C.gold);
+        P(o, 8, 6, 2, 1, C.goldHi);
+        P(o, 1, 5, 6, 1, BLACK.base); P(o, 1, 5, 2, 1, BLACK.hi);
+        P(o, 17, 5, 6, 1, BLACK.base); P(o, 19, 5, 2, 1, BLACK.hi);
+        P(o, 1, 4, 1, 2, BLACK.dark); P(o, 22, 4, 1, 2, BLACK.dark);
+      } else if (dir === 'up') {
+        P(o, 8, 2, 8, 2, BLACK.base); P(o, 8, 2, 3, 1, BLACK.hi);
+        P(o, 7, 4, 10, 3, BLACK.base); P(o, 7, 4, 10, 1, BLACK.hi);
+        P(o, 8, 6, 8, 1, C.gold);
+        P(o, 1, 5, 6, 1, BLACK.base); P(o, 1, 5, 2, 1, BLACK.hi);
+        P(o, 17, 5, 6, 1, BLACK.base); P(o, 19, 5, 2, 1, BLACK.hi);
+        P(o, 1, 4, 1, 2, BLACK.dark); P(o, 22, 4, 1, 2, BLACK.dark);
+      } else {
+        P(o, 8, 2, 8, 2, BLACK.base); P(o, 8, 2, 3, 1, BLACK.hi);
+        P(o, 7, 4, 9, 3, BLACK.base); P(o, 7, 4, 9, 1, BLACK.hi);
+        P(o, 8, 6, 7, 1, C.gold);
+        P(o, 15, 4, 7, 1, BLACK.base); P(o, 18, 4, 3, 1, BLACK.hi);
+        P(o, 20, 3, 2, 2, BLACK.dark);
+      }
+      if (!ov.noBeard) beard(o, dir, C, '#2c2824', 4);
+      // 补子（胸前方补）
+      if (dir === 'down') {
+        P(o, 9, 20, 6, 6, '#8a2c22');
+        P(o, 10, 21, 4, 4, C.gold);
+        P(o, 11, 22, 2, 2, '#8a2c22');
+        P(o, 10, 21, 1, 1, C.goldHi);
+      } else if (dir === 'side') {
+        P(o, 7, 20, 5, 5, '#8a2c22');
+        P(o, 8, 21, 3, 3, C.gold);
+        P(o, 9, 22, 1, 1, '#8a2c22');
+      }
+      break;
+    }
+    case 'monk': {
+      // 袈裟：朱红金栏斜披
+      const K = '#9c3026', KH = '#c0503c', KD = '#6e1f18', KG = '#d9b24a';
+      if (dir === 'down') {
+        P(o, 4, 18, 6, 4, K); P(o, 4, 18, 6, 1, KH);
+        P(o, 7, 21, 7, 4, K); P(o, 7, 21, 2, 1, KH);
+        P(o, 10, 24, 8, 4, K); P(o, 10, 24, 2, 1, KH);
+        P(o, 5, 20, 1, 2, KD); P(o, 9, 23, 1, 2, KD); P(o, 13, 26, 1, 2, KD);
+        P(o, 4, 21, 6, 1, KG); P(o, 8, 24, 5, 1, KG); P(o, 5, 19, 1, 5, KG);
+        // 佛珠
+        for (const [bx, by] of [[8, 19], [9, 21], [10, 22], [11, 23], [12, 23], [13, 22], [14, 21], [15, 19]]) {
+          P(o, bx, by, 1, 1, BEAD); P(o, bx, by, 1, 1, BEAD);
+        }
+        P(o, 10, 22, 1, 1, BEAD_HI); P(o, 13, 22, 1, 1, BEAD_HI);
+        P(o, 11, 23, 2, 1, C.gold);
+      } else if (dir === 'up') {
+        P(o, 5, 18, 12, 9, K); P(o, 5, 18, 12, 1, KH);
+        P(o, 8, 19, 1, 7, KG); P(o, 11, 19, 1, 7, KG); P(o, 14, 19, 1, 7, KG);
+        P(o, 5, 22, 12, 1, KG);
+      } else {
+        P(o, 5, 18, 10, 9, K); P(o, 5, 18, 8, 1, KH);
+        P(o, 6, 19, 1, 7, KG); P(o, 10, 19, 1, 7, KG); P(o, 14, 19, 1, 7, KD);
+        P(o, 5, 22, 10, 1, KG);
+        for (const [bx, by] of [[7, 20], [9, 22], [11, 23]]) P(o, bx, by, 1, 1, BEAD);
+      }
+      break;
+    }
+    case 'lady': {
+      const SH = ov.shawl || '#f6e9ee';
+      const SHD = tintHex(SH, 0.8);
+      const SHOE = ov.shoe || '#a83a4a';
+      // 发髻与簪花
+      if (dir === 'down' || dir === 'up') {
+        P(o, 9, 1, 6, 3, C.hair);
+        P(o, 10, 1, 3, 1, C.hairHi);
+        P(o, 8, 2, 8, 2, C.hair);
+        P(o, 7, 2, 2, 1, C.gold); P(o, 15, 2, 2, 1, C.gold);
+        P(o, 7, 1, 1, 1, C.bandRed); P(o, 16, 1, 1, 1, C.bandRed);
+        P(o, 13, 1, 1, 1, C.goldHi);
+      } else {
+        P(o, 11, 1, 5, 3, C.hair);
+        P(o, 12, 1, 3, 1, C.hairHi);
+        P(o, 9, 2, 8, 2, C.hair);
+        P(o, 14, 2, 3, 1, C.gold);
+        P(o, 15, 1, 1, 1, C.bandRed);
+        P(o, 8, 2, 1, 1, C.gold);
+      }
+      // 垂发
+      if (dir === 'down') { P(o, 6, 12, 1, 5, C.hair); P(o, 17, 12, 1, 5, C.hair); }
+      if (dir === 'up') { P(o, 6, 9, 1, 8, C.hair); P(o, 17, 9, 1, 8, C.hair); }
+      if (dir === 'side') { P(o, 12, 15, 2, 5, C.hair); }
+      // 披帛
+      if (dir === 'down') {
+        P(o, 1, 21, 2, 10, SH); P(o, 1, 31, 2, 4, SHD); P(o, 2, 21, 1, 10, SHD);
+        P(o, 21, 21, 2, 10, SH); P(o, 21, 31, 2, 4, SHD); P(o, 21, 21, 1, 10, SHD);
+      } else if (dir === 'up') {
+        P(o, 1, 21, 2, 10, SH); P(o, 1, 31, 2, 5, SHD); P(o, 21, 21, 2, 10, SH); P(o, 21, 31, 2, 5, SHD);
+      } else {
+        P(o, 16, 19, 3, 8, SH); P(o, 17, 27, 3, 6, SH); P(o, 16, 33, 2, 4, SHD);
+        P(o, 18, 19, 1, 8, SHD); P(o, 19, 27, 1, 7, SHD);
+      }
+      // 长裙（盖住裤靴）
+      if (dir === 'down' || dir === 'up') {
+        P(o, 4, 28, 16, 7, C.robe); P(o, 3, 35, 18, 9, C.robe); P(o, 2, 44, 20, 3, C.robe);
+        P(o, 3, 35, 1, 9, C.robeDark); P(o, 20, 35, 1, 9, C.robeDark);
+        P(o, 7, 30, 1, 14, C.robeDark); P(o, 12, 29, 1, 15, C.robeDark); P(o, 16, 30, 1, 14, C.robeDark);
+        P(o, 5, 32, 1, 10, C.robeHi); P(o, 14, 33, 1, 8, C.robeHi);
+        P(o, 2, 46, 20, 1, C.robeDeep);
+        P(o, 2, 44, 20, 1, C.gold); P(o, 2, 44, 4, 1, C.goldHi);
+        // 绣鞋
+        P(o, 8, 47, 3, 3, SHOE); P(o, 13, 47, 3, 3, SHOE);
+        P(o, 8, 47, 1, 1, C.goldHi); P(o, 13, 47, 1, 1, C.goldHi);
+        P(o, 8, 49, 4, 1, C.robeDeep); P(o, 13, 49, 4, 1, C.robeDeep);
+      } else {
+        P(o, 5, 28, 12, 7, C.robe); P(o, 4, 35, 13, 9, C.robe); P(o, 4, 44, 14, 3, C.robe);
+        P(o, 4, 35, 1, 9, C.robeDark); P(o, 16, 35, 1, 9, C.robeDark);
+        P(o, 8, 30, 1, 14, C.robeDark); P(o, 12, 29, 1, 15, C.robeDark);
+        P(o, 6, 32, 1, 10, C.robeHi);
+        P(o, 4, 46, 14, 1, C.robeDeep);
+        P(o, 4, 44, 14, 1, C.gold);
+        P(o, 6, 47, 4, 3, SHOE); P(o, 6, 47, 1, 1, C.goldHi);
+        P(o, 5, 49, 5, 1, C.robeDeep);
+        P(o, 12, 48, 3, 2, SHOE);
+      }
+      break;
+    }
+    case 'vendor': {
+      // 布巾幞头 + 围裙 + 挽袖
+      const CAP = ov.cap || '#3a4a5e';
+      const CAPD = tintHex(CAP, 0.72);
+      const CAPH = tintHex(CAP, 1.3);
+      if (dir === 'down') {
+        P(o, 6, 3, 12, 4, CAP); P(o, 6, 3, 4, 1, CAPH); P(o, 15, 4, 3, 2, CAPD);
+        P(o, 7, 7, 10, 1, CAPD);
+        P(o, 10, 1, 4, 2, CAP); P(o, 10, 1, 2, 1, CAPH);
+      } else if (dir === 'up') {
+        P(o, 6, 3, 12, 4, CAP); P(o, 6, 3, 4, 1, CAPH); P(o, 15, 4, 3, 2, CAPD);
+        P(o, 7, 7, 10, 1, CAPD);
+        P(o, 10, 1, 4, 2, CAP); P(o, 10, 1, 2, 1, CAPH);
+        P(o, 9, 8, 2, 5, CAPD); P(o, 13, 8, 2, 4, CAPD);
+      } else {
+        P(o, 6, 3, 10, 4, CAP); P(o, 6, 3, 3, 1, CAPH); P(o, 13, 4, 2, 2, CAPD);
+        P(o, 6, 7, 10, 1, CAPD);
+        P(o, 10, 1, 4, 2, CAP); P(o, 10, 1, 2, 1, CAPH);
+        P(o, 15, 7, 2, 4, CAPD);
+      }
+      // 围裙
+      const AP = ov.apron || '#7a5a3a';
+      const APD = tintHex(AP, 0.78), APH = tintHex(AP, 1.18);
+      if (dir === 'down') {
+        P(o, 8, 26, 8, 2, AP); P(o, 7, 28, 10, 9, AP);
+        P(o, 7, 28, 10, 1, APH); P(o, 7, 36, 10, 1, APD);
+        P(o, 8, 26, 1, 2, AP); P(o, 15, 26, 1, 2, AP);
+        P(o, 11, 31, 2, 2, APD);
+      } else if (dir === 'side') {
+        P(o, 7, 26, 6, 2, AP); P(o, 6, 28, 7, 9, AP);
+        P(o, 6, 28, 7, 1, APH); P(o, 6, 36, 7, 1, APD);
+      } else {
+        P(o, 9, 26, 6, 1, AP); P(o, 10, 27, 4, 2, APD);
+      }
+      break;
+    }
+    case 'merchant': {
+      // 员外巾 + 胡须 + 对襟褂 + 铜钱纹
+      const VEST = ov.vest || '#3a4a66';
+      const VD = tintHex(VEST, 0.75), VH = tintHex(VEST, 1.25);
+      if (dir === 'down' || dir === 'up') {
+        P(o, 8, 1, 8, 2, BLACK.base); P(o, 8, 1, 3, 1, BLACK.hi);
+        P(o, 7, 3, 10, 4, BLACK.base); P(o, 7, 3, 10, 1, BLACK.hi);
+        P(o, 9, 7, 6, 1, BLACK.dark);
+        P(o, 9, 8, 2, 3, BLACK.dark); P(o, 13, 8, 2, 3, BLACK.dark);
+        if (dir === 'down') {
+          P(o, 5, 18, 4, 10, VEST); P(o, 15, 18, 4, 10, VEST);
+          P(o, 5, 18, 1, 10, VH); P(o, 15, 18, 1, 10, VH);
+          P(o, 8, 18, 1, 10, VD); P(o, 15, 18, 1, 10, VD);
+          P(o, 5, 28, 4, 3, VEST); P(o, 15, 28, 4, 3, VEST);
+          P(o, 5, 30, 4, 1, VD); P(o, 15, 30, 4, 1, VD);
+          for (const by of [20, 23, 26]) { P(o, 10, by, 1, 1, C.gold); P(o, 13, by, 1, 1, C.gold); }
+        } else {
+          P(o, 5, 18, 14, 3, VEST); P(o, 5, 18, 14, 1, VH);
+          P(o, 5, 21, 3, 7, VEST); P(o, 16, 21, 3, 7, VEST);
+          P(o, 5, 21, 1, 7, VH); P(o, 18, 21, 1, 7, VD);
+          // 背面圆形团纹
+          P(o, 10, 21, 4, 1, C.gold); P(o, 9, 22, 1, 3, C.gold); P(o, 14, 22, 1, 3, C.gold);
+          P(o, 10, 25, 4, 1, C.gold); P(o, 11, 23, 2, 1, C.goldHi);
+        }
+      } else {
+        P(o, 8, 1, 8, 2, BLACK.base); P(o, 8, 1, 3, 1, BLACK.hi);
+        P(o, 7, 3, 9, 4, BLACK.base); P(o, 7, 3, 9, 1, BLACK.hi);
+        P(o, 9, 7, 6, 1, BLACK.dark);
+        P(o, 15, 8, 2, 2, BLACK.dark);
+        P(o, 6, 18, 10, 3, VEST); P(o, 6, 18, 6, 1, VH);
+        P(o, 6, 21, 4, 7, VEST); P(o, 11, 21, 3, 7, VEST);
+        P(o, 13, 21, 2, 7, VD);
+        P(o, 7, 21, 1, 5, VH);
+      }
+      if (dir === 'down') {
+        P(o, 9, 15, 2, 1, '#2c2824'); P(o, 13, 15, 2, 1, '#2c2824');
+        P(o, 11, 16, 2, 3, '#2c2824'); P(o, 11, 19, 1, 1, '#1c1816');
+      } else if (dir === 'side') {
+        P(o, 5, 15, 2, 1, '#2c2824'); P(o, 5, 16, 2, 3, '#2c2824'); P(o, 6, 19, 1, 1, '#1c1816');
+      }
+      break;
+    }
+    case 'scholar': {
+      // 方巾 + 垂带 + 长衫宽缘
+      const CAP = ov.cap || '#243244';
+      const CAPH = tintHex(CAP, 1.35), CAPD = tintHex(CAP, 0.72);
+      if (dir === 'down' || dir === 'up') {
+        P(o, 9, 1, 6, 3, CAP); P(o, 9, 1, 2, 3, CAPH);
+        P(o, 7, 4, 10, 2, CAP); P(o, 7, 4, 10, 1, CAPH);
+        P(o, 7, 6, 10, 1, CAPD);
+        if (dir === 'up') { P(o, 9, 7, 2, 11, CAPD); P(o, 13, 7, 2, 9, CAPD); }
+        else { P(o, 8, 7, 1, 5, CAPD); P(o, 15, 7, 1, 5, CAPD); }
+      } else {
+        P(o, 9, 1, 7, 3, CAP); P(o, 9, 1, 2, 3, CAPH);
+        P(o, 7, 4, 10, 2, CAP); P(o, 7, 4, 10, 1, CAPH);
+        P(o, 7, 6, 10, 1, CAPD);
+        P(o, 15, 7, 2, 9, CAPD);
+      }
+      // 长衫下摆加宽 + 蓝色缘边
+      if (dir === 'down' || dir === 'up') {
+        P(o, 2, 35, 20, 1, C.beltBlue); P(o, 2, 36, 20, 1, C.beltBlueDark);
+        P(o, 2, 38, 20, 1, C.beltBlue); P(o, 10, 35, 4, 4, C.beltBlueDark);
+        P(o, 11, 28, 2, 8, C.beltBlue); P(o, 11, 28, 1, 8, C.beltBlueHi);
+      } else {
+        P(o, 4, 35, 14, 1, C.beltBlue); P(o, 4, 36, 15, 1, C.beltBlueDark);
+        P(o, 4, 38, 16, 1, C.beltBlue);
+      }
+      break;
+    }
+    case 'smith': {
+      // 头巾 + 皮革围裙 + 络腮胡
+      const AP = ov.apron || '#6a4426';
+      const APD = tintHex(AP, 0.72), APH = tintHex(AP, 1.25);
+      if (dir === 'down') {
+        P(o, 6, 4, 12, 3, '#3a2e24'); P(o, 6, 4, 4, 1, '#5a4636'); P(o, 7, 7, 10, 1, '#261c14');
+        P(o, 16, 3, 2, 3, '#3a2e24');
+        P(o, 9, 15, 6, 2, '#2c221a'); P(o, 9, 15, 2, 1, '#4a382a'); P(o, 13, 15, 2, 1, '#4a382a');
+        P(o, 10, 17, 4, 2, '#2c221a');
+        P(o, 8, 18, 2, 2, AP); P(o, 14, 18, 2, 2, AP);
+        P(o, 8, 20, 8, 5, AP); P(o, 8, 25, 12, 11, AP);
+        P(o, 8, 20, 8, 1, APH); P(o, 8, 25, 12, 1, APH);
+        P(o, 8, 30, 12, 1, APD); P(o, 8, 35, 12, 1, APD);
+        P(o, 13, 27, 3, 3, APD); P(o, 14, 28, 1, 1, C.gold);
+        P(o, 2, 25, 3, 3, C.skin); P(o, 19, 25, 3, 3, C.skin);
+        P(o, 2, 27, 3, 1, C.skinDark); P(o, 19, 27, 3, 1, C.skinDark);
+      } else if (dir === 'up') {
+        P(o, 6, 4, 12, 3, '#3a2e24'); P(o, 6, 4, 4, 1, '#5a4636'); P(o, 7, 7, 10, 1, '#261c14');
+        P(o, 9, 19, 1, 8, AP); P(o, 14, 19, 1, 8, AP);
+        P(o, 10, 21, 4, 1, AP); P(o, 6, 27, 12, 8, AP); P(o, 6, 27, 12, 1, APH);
+        P(o, 6, 34, 12, 1, APD);
+      } else {
+        P(o, 6, 4, 10, 3, '#3a2e24'); P(o, 6, 4, 3, 1, '#5a4636'); P(o, 6, 7, 10, 1, '#261c14');
+        P(o, 14, 7, 2, 3, '#261c14');
+        P(o, 5, 15, 3, 2, '#2c221a'); P(o, 6, 17, 2, 2, '#2c221a');
+        P(o, 8, 18, 1, 4, AP); P(o, 6, 20, 5, 5, AP); P(o, 6, 25, 8, 11, AP);
+        P(o, 6, 20, 5, 1, APH); P(o, 6, 25, 8, 1, APH);
+        P(o, 6, 35, 8, 1, APD);
+        P(o, 8, 25, 3, 3, C.skin); P(o, 8, 27, 3, 1, C.skinDark);
+      }
+      break;
+    }
+    case 'escort': {
+      const CAPE = ov.cape || '#7a2a24';
+      cape(o, dir, C, CAPE, tintHex(CAPE, 1.25), tintHex(CAPE, 0.66));
+      // 武巾（红带加宽）
+      if (dir === 'down' || dir === 'up') {
+        P(o, 6, 7, 12, 2, C.bandRed); P(o, 6, 7, 12, 1, C.bandRedHi);
+        P(o, 16, 8, 2, 4, C.bandRedDark);
+      } else {
+        P(o, 5, 7, 12, 2, C.bandRed); P(o, 5, 7, 6, 1, C.bandRedHi);
+        P(o, 15, 8, 4, 2, C.bandRedDark);
+      }
+      // 皮护腕
+      if (dir === 'down' || dir === 'up') {
+        P(o, 2, 23, 3, 2, LEATHER); P(o, 19, 23, 3, 2, LEATHER);
+        P(o, 3, 23, 1, 2, C.gold); P(o, 19, 23, 1, 2, C.gold);
+      } else {
+        P(o, 9, 23, 3, 2, LEATHER); P(o, 10, 23, 1, 2, C.gold);
+      }
+      break;
+    }
+    case 'taoist': {
+      // 道冠 + 金簪 + 太极图
+      const CROWN = ov.crown || '#2a3a56';
+      if (dir === 'down' || dir === 'up') {
+        P(o, 9, 1, 6, 2, CROWN); P(o, 9, 1, 6, 1, tintHex(CROWN, 1.5));
+        P(o, 10, 3, 4, 1, tintHex(CROWN, 0.72));
+        P(o, 6, 2, 2, 1, C.gold); P(o, 16, 2, 2, 1, C.gold); P(o, 7, 2, 1, 1, C.goldHi);
+        P(o, 10, 1, 1, 1, C.goldHi);
+      } else {
+        P(o, 9, 1, 6, 2, CROWN); P(o, 9, 1, 6, 1, tintHex(CROWN, 1.5));
+        P(o, 10, 3, 4, 1, tintHex(CROWN, 0.72));
+        P(o, 6, 2, 2, 1, C.gold); P(o, 14, 2, 2, 1, C.gold);
+      }
+      // 太极八卦（胸/背）
+      const W2 = '#e8e2d2', D2 = '#24242e', GD = C.gold;
+      if (dir === 'down' || dir === 'up') {
+        const cx = 12, cy = 22;
+        for (const [dx, dy] of [[-2, -1], [-2, 0], [-1, -2], [0, -3], [1, -3], [2, -2], [3, -1], [3, 0], [3, 1], [2, 2], [1, 3], [0, 3], [-1, 3], [-2, 2], [-3, 1], [-3, 0], [-3, -1], [-2, -2], [1, -2], [2, -1], [2, 0], [1, 1], [0, 2], [-1, 1], [-1, 0]]) {
+          P(o, cx + dx, cy + dy, 1, 1, GD);
+        }
+        P(o, 10, 20, 4, 4, W2); P(o, 11, 20, 2, 2, D2); P(o, 12, 22, 2, 2, D2); P(o, 11, 20, 1, 1, W2);
+        P(o, 10, 24, 4, 1, D2); P(o, 14, 21, 1, 3, W2);
+        P(o, 10, 20, 4, 1, GD); P(o, 10, 24, 4, 1, GD); P(o, 10, 20, 1, 5, GD); P(o, 14, 20, 1, 5, GD);
+      } else {
+        P(o, 7, 20, 5, 1, GD); P(o, 7, 24, 5, 1, GD); P(o, 7, 20, 1, 5, GD); P(o, 12, 20, 1, 5, GD);
+        P(o, 8, 21, 3, 3, W2); P(o, 9, 21, 2, 2, D2); P(o, 9, 23, 1, 1, D2);
+      }
+      // 大袖金边
+      if (dir === 'down' || dir === 'up') {
+        P(o, 1, 29, 4, 1, C.gold); P(o, 19, 29, 4, 1, C.gold);
+      } else {
+        P(o, 6, 29, 6, 1, C.gold);
+      }
+      break;
+    }
+    case 'boatman': {
+      // 斗笠 + 颈巾
+      if (dir === 'down' || dir === 'up') {
+        P(o, 10, 1, 4, 1, STRAW.hi);
+        P(o, 9, 2, 6, 1, STRAW.hi); P(o, 10, 2, 4, 1, STRAW.base);
+        P(o, 7, 3, 10, 1, STRAW.base); P(o, 11, 3, 4, 1, STRAW.hi);
+        P(o, 5, 4, 14, 1, STRAW.base); P(o, 9, 4, 6, 1, STRAW.hi);
+        P(o, 2, 5, 20, 1, STRAW.base); P(o, 6, 5, 12, 1, STRAW.hi);
+        P(o, 1, 6, 22, 1, STRAW.dark);
+        P(o, 10, 3, 1, 3, STRAW.dark); P(o, 13, 3, 1, 3, STRAW.dark);
+        P(o, 7, 4, 1, 2, STRAW.dark); P(o, 16, 4, 1, 2, STRAW.dark);
+        if (dir === 'down') {
+          P(o, 8, 16, 8, 2, '#d8d0c0'); P(o, 8, 16, 8, 1, '#f0e8d8');
+          P(o, 8, 18, 2, 5, '#c8c0b0'); P(o, 8, 22, 2, 1, '#a8a090');
+        } else {
+          P(o, 9, 16, 6, 2, '#d8d0c0');
+        }
+      } else {
+        P(o, 10, 1, 4, 1, STRAW.hi);
+        P(o, 9, 2, 5, 1, STRAW.hi); P(o, 10, 2, 3, 1, STRAW.base);
+        P(o, 7, 3, 8, 1, STRAW.base); P(o, 11, 3, 3, 1, STRAW.hi);
+        P(o, 5, 4, 11, 1, STRAW.base);
+        P(o, 2, 5, 18, 1, STRAW.base); P(o, 6, 5, 10, 1, STRAW.hi);
+        P(o, 1, 6, 21, 1, STRAW.dark);
+        P(o, 10, 3, 1, 3, STRAW.dark); P(o, 13, 3, 1, 3, STRAW.dark);
+        P(o, 8, 16, 6, 2, '#d8d0c0'); P(o, 8, 16, 5, 1, '#f0e8d8');
+        P(o, 6, 18, 2, 4, '#c8c0b0');
+      }
+      break;
+    }
+    case 'foreign': {
+      // 缠头巾 + 金簪宝石 + 胡须
+      const TB = ov.turban || '#ece4d0';
+      const TBD = tintHex(TB, 0.78), TBH = '#ffffff';
+      const JEW = ov.jewel || '#2a8a72';
+      if (dir === 'down' || dir === 'up') {
+        P(o, 8, 1, 8, 2, TB); P(o, 8, 1, 3, 1, TBH);
+        P(o, 6, 3, 12, 2, TB); P(o, 7, 3, 4, 1, TBH);
+        P(o, 6, 5, 12, 2, TB); P(o, 7, 5, 12, 1, TBD); P(o, 7, 6, 10, 1, TB);
+        P(o, 11, 1, 2, 2, JEW); P(o, 11, 1, 1, 1, '#6ad0b0');
+        P(o, 9, 4, 2, 1, TBD); P(o, 14, 5, 2, 1, TBD); P(o, 12, 3, 3, 1, TBD);
+        if (dir === 'down') {
+          P(o, 9, 15, 6, 2, '#3a2a1e'); P(o, 9, 15, 2, 1, '#5a4430'); P(o, 13, 15, 2, 1, '#5a4430');
+          P(o, 10, 17, 4, 2, '#3a2a1e'); P(o, 11, 19, 2, 1, '#2a1c12');
+        } else {
+          P(o, 7, 7, 2, 4, TBD); P(o, 15, 7, 2, 4, TBD);
+        }
+      } else {
+        P(o, 9, 1, 6, 2, TB); P(o, 9, 1, 3, 1, TBH);
+        P(o, 6, 3, 10, 2, TB); P(o, 7, 3, 4, 1, TBH);
+        P(o, 5, 5, 12, 2, TB); P(o, 6, 5, 10, 1, TBD); P(o, 6, 6, 10, 1, TB);
+        P(o, 11, 1, 2, 2, JEW); P(o, 11, 1, 1, 1, '#6ad0b0');
+        P(o, 9, 4, 2, 1, TBD); P(o, 13, 5, 2, 1, TBD);
+        P(o, 15, 6, 2, 5, TBD);
+        P(o, 5, 15, 3, 2, '#3a2a1e'); P(o, 5, 17, 2, 2, '#3a2a1e');
+      }
+      // 腰刀改色为弯刀鞘
+      break;
+    }
+    case 'doctor': {
+      // 郎巾（青布小帽）+ 药葫芦
+      const CAP = ov.cap || '#3f6a4a';
+      const CH = tintHex(CAP, 1.3), CD = tintHex(CAP, 0.72);
+      if (dir === 'side') {
+        P(o, 7, 2, 9, 2, CAP); P(o, 7, 2, 3, 1, CH);
+        P(o, 6, 4, 11, 3, CAP); P(o, 6, 7, 11, 1, CD);
+      } else {
+        P(o, 8, 2, 8, 2, CAP); P(o, 8, 2, 3, 1, CH);
+        P(o, 6, 4, 12, 3, CAP); P(o, 6, 7, 12, 1, CD);
+        if (dir === 'up') { P(o, 12, 7, 2, 4, CD); }
+      }
+      if (dir === 'down') {
+        P(o, 17, 27, 3, 3, '#c98a2e'); P(o, 17, 27, 1, 1, '#e8b45a');
+        P(o, 18, 26, 1, 1, '#8e6a2a'); P(o, 17, 30, 3, 1, '#8e6a2a');
+      }
+      break;
+    }
+    case 'pawnbroker': {
+      // 瓜皮小帽 + 金边 + 圆袋
+      const CAP = ov.cap || '#2e2a34';
+      const CH = tintHex(CAP, 1.5), CD = tintHex(CAP, 0.7);
+      if (dir === 'side') {
+        P(o, 8, 1, 6, 1, CAP); P(o, 7, 2, 8, 2, CAP); P(o, 7, 2, 3, 1, CH);
+        P(o, 6, 4, 10, 3, CAP); P(o, 6, 7, 10, 1, C.gold);
+      } else {
+        P(o, 9, 1, 6, 1, CAP); P(o, 8, 2, 8, 2, CAP); P(o, 8, 2, 3, 1, CH);
+        P(o, 6, 4, 12, 3, CAP); P(o, 6, 7, 12, 1, C.gold);
+        P(o, 11, 1, 2, 1, C.bandRed);
+        if (dir === 'up') { P(o, 11, 1, 2, 2, C.bandRed); }
+      }
+      if (dir === 'down') {
+        P(o, 14, 26, 4, 4, '#8a6a3a'); P(o, 14, 26, 4, 1, '#b08a52');
+        P(o, 15, 27, 2, 2, C.gold); P(o, 15, 27, 1, 1, C.goldHi);
+        P(o, 14, 30, 4, 1, '#5e4826');
+      }
+      break;
+    }
+    case 'matchmaker': {
+      // 红头巾 + 鬓边大红花
+      const SC = ov.cap || '#c0392f';
+      const SH = tintHex(SC, 1.25), SD = tintHex(SC, 0.7);
+      if (dir === 'side') {
+        P(o, 8, 1, 6, 2, SC); P(o, 8, 1, 2, 1, SH);
+        P(o, 7, 3, 8, 2, SC); P(o, 14, 3, 2, 2, SD);
+        P(o, 6, 5, 9, 1, SD);
+        P(o, 6, 4, 2, 2, SH);
+      } else {
+        P(o, 9, 1, 6, 2, SC); P(o, 9, 1, 2, 1, SH);
+        P(o, 7, 3, 10, 2, SC); P(o, 7, 3, 3, 1, SH);
+        P(o, 6, 5, 12, 1, SD);
+        P(o, 15, 3, 2, 2, SD);
+      }
+      // 红花（金蕊）
+      if (dir === 'down') {
+        P(o, 16, 4, 3, 3, '#e8556a'); P(o, 17, 5, 1, 1, C.goldHi); P(o, 16, 4, 1, 1, '#ff8a9a');
+      } else if (dir === 'up') {
+        P(o, 5, 4, 3, 3, '#e8556a'); P(o, 6, 5, 1, 1, C.goldHi); P(o, 5, 4, 1, 1, '#ff8a9a');
+      } else {
+        P(o, 5, 4, 3, 3, '#e8556a'); P(o, 6, 5, 1, 1, C.goldHi); P(o, 5, 4, 1, 1, '#ff8a9a');
+      }
+      break;
+    }
+    case 'dancer': {
+      // 胡姬：金铃额饰 + 薄纱披肩 + 金腰链
+      const V = ov.shawl || '#e8b84a';
+      const VH = tintHex(V, 1.3), VD = tintHex(V, 0.7);
+      if (dir === 'side') {
+        P(o, 7, 2, 9, 1, V); P(o, 8, 2, 3, 1, VH);
+        P(o, 7, 6, 2, 2, V); P(o, 9, 8, 1, 2, VD);
+        P(o, 8, 4, 1, 1, C.bandRed); P(o, 13, 3, 1, 1, '#6ad0b0');
+      } else {
+        P(o, 7, 2, 10, 1, V); P(o, 8, 2, 3, 1, VH);
+        P(o, 7, 3, 1, 3, VH); P(o, 16, 3, 1, 3, VD);
+        P(o, 8, 4, 1, 1, C.bandRed); P(o, 15, 4, 1, 1, C.bandRed);
+        P(o, 11, 2, 2, 1, '#6ad0b0');
+      }
+      if (dir === 'down') {
+        // 金腰链 + 铃铛
+        P(o, 6, 26, 12, 1, V);
+        for (const x of [7, 9, 11, 13, 15]) P(o, x, 27, 1, 2, '#f2d878');
+        P(o, 10, 29, 1, 2, VH); P(o, 13, 29, 1, 2, VH);
+      } else if (dir === 'up') {
+        P(o, 6, 26, 12, 1, V);
+        P(o, 11, 26, 2, 2, VH);
+      } else {
+        P(o, 6, 26, 12, 1, V);
+        P(o, 9, 27, 1, 2, '#f2d878'); P(o, 12, 27, 1, 2, '#f2d878');
+      }
+      break;
+    }
+    case 'shrinekeeper': {
+      // 庙祝：灰布道巾 + 念珠 + 香囊
+      const CAP = ov.cap || '#4a4650';
+      const CH = tintHex(CAP, 1.35), CD = tintHex(CAP, 0.7);
+      if (dir === 'side') {
+        P(o, 9, 1, 5, 2, CAP); P(o, 9, 1, 2, 1, CH);
+        P(o, 7, 3, 8, 3, CAP); P(o, 7, 6, 9, 1, CD);
+        P(o, 14, 6, 2, 4, CD);
+      } else {
+        P(o, 10, 1, 4, 2, CAP); P(o, 10, 1, 2, 1, CH);
+        P(o, 7, 3, 10, 3, CAP); P(o, 7, 3, 3, 1, CH);
+        P(o, 7, 6, 10, 1, CD);
+        if (dir === 'up') { P(o, 9, 6, 2, 6, CD); P(o, 13, 6, 2, 5, CD); }
+      }
+      if (dir === 'down') {
+        for (const [bx, by] of [[9, 18], [10, 20], [11, 21], [12, 21], [13, 20], [14, 18]]) {
+          P(o, bx, by, 1, 1, BEAD);
+        }
+        P(o, 11, 22, 2, 1, C.gold);
+        P(o, 15, 27, 2, 3, '#c8a24a'); P(o, 15, 27, 1, 1, '#ecd07a'); P(o, 16, 30, 1, 1, '#8e6a2a');
+      } else if (dir === 'side') {
+        P(o, 8, 18, 1, 4, BEAD); P(o, 11, 22, 1, 1, C.gold);
+      }
+      break;
+    }
+    case 'bandit': {
+      // 山贼：黑布抹额 + 蒙面巾
+      const BK = '#241f22', BKH = '#3c343a';
+      if (dir === 'down') {
+        P(o, 5, 6, 14, 3, BK); P(o, 5, 6, 6, 1, BKH);
+        P(o, 7, 15, 10, 4, BK); P(o, 7, 15, 4, 1, BKH);
+        P(o, 9, 12, 2, 2, '#e8e0d0'); P(o, 13, 12, 2, 2, '#e8e0d0');
+        P(o, 10, 13, 1, 1, '#17131c'); P(o, 14, 13, 1, 1, '#17131c');
+      } else if (dir === 'up') {
+        P(o, 5, 6, 14, 3, BK); P(o, 5, 6, 6, 1, BKH);
+        P(o, 19, 7, 2, 5, BK); P(o, 20, 12, 1, 3, '#17131c');
+      } else {
+        P(o, 5, 6, 12, 3, BK); P(o, 5, 6, 5, 1, BKH);
+        P(o, 5, 12, 4, 4, BK); P(o, 5, 12, 2, 1, BKH);
+        P(o, 9, 6, 2, 5, BK); P(o, 11, 8, 2, 6, BK);
+      }
+      break;
+    }
+    default: break;
+  }
+}
+
+// ============================== 组装 ==============================
+function assemble(dir, phase, ov) {
+  const C = pal(ov);
+  const lift = phase === 1 ? -1 : 0;
+  const sway = [0, 0, 0, 0, 1, -1][phase] ?? 0;          // 袖摆/垂带摆动
+  const rib = [0, 0, 1, 0, 1, -1][phase] ?? 0;           // 发带/红缨飘动
+  const legMap = { 0: 'stand', 1: 'stand', 2: 'leftUp', 3: 'midA', 4: 'rightUp', 5: 'midB' };
+  const stance = legMap[phase] || 'stand';
+  const o = [];
+  const isGen = ov.role === 'general';
+  const sword = carrySword(ov);
+  const band = !ov.role || ov.role === 'escort' || ov.role === 'bandit';
+  const roleArg = isGen ? Object.assign({}, ov, { role: '__gen' }) : ov;
+
+  if (dir === 'down') {
+    if (sword) swordFront(o, C, rib);
+    if (isGen) cape(o, 'down', C, '#8e2a24', '#b8423a', '#5e1a16');
+    legsDown(o, C, stance);
+    torsoDown(o, C, sway, rib, sword);
+    o.push(...head(dir, lift, C, ov));
+    if (ov.role) roleOverlay(dir, o, C, roleArg, sway);
+    if (isGen) { helmet(o, 'down', C, { trim: C.gold }); armor(o, 'down', C, { trim: C.gold }); }
+    if (band) {
+      P(o, 18, 7, 2, 1, C.bandRed);
+      P(o, 19, 8 + rib, 1, 3, C.bandRed);
+      P(o, 20, 10 + rib, 2, 3, C.bandRed);
+      P(o, 20, 13 + rib, 1, 2, C.bandRedDark);
+      if (rib === 0) P(o, 20, 10, 1, 1, C.bandRedHi);
+    }
+  } else if (dir === 'up') {
+    legsDown(o, C, stance);
+    torsoUp(o, C, sway, rib);
+    if (isGen) cape(o, 'up', C, '#8e2a24', '#b8423a', '#5e1a16');
+    // 剑在身后：先画剑鞘再画头，避免长剑横穿后脑
+    if (sword && !isGen) swordBack(o, C, rib);
+    if (sword && isGen) {
+      P(o, 21, 7 + rib, 2, 3, C.tassel);
+      P(o, 19, 8, 2, 2, C.gold); P(o, 19, 8, 1, 1, C.goldHi);
+      P(o, 18, 10, 2, 5, '#4a2f1c');
+    }
+    o.push(...head(dir, lift, C, ov));
+    if (band) {
+      P(o, 10, 7, 4, 2, C.bandRed);
+      P(o, 10, 7, 2, 1, C.bandRedHi);
+      P(o, 8, 8, 2, 2, C.bandRedDark);
+      P(o, 14, 8, 2, 2, C.bandRedDark);
+      P(o, 9, 9 + rib, 2, 8, C.bandRed);
+      P(o, 9, 9 + rib, 1, 8, C.bandRedHi);
+      P(o, 9, 16 + rib, 2, 1, C.bandRedDark);
+      P(o, 13, 9 + rib, 2, 6, C.bandRed);
+      P(o, 13, 14 + rib, 2, 1, C.bandRedDark);
+    }
+    if (ov.role) roleOverlay(dir, o, C, roleArg, sway);
+    if (isGen) { helmet(o, 'up', C, { trim: C.gold }); armor(o, 'up', C, { trim: C.gold }); }
+  } else {
+    if (sword) swordSide(o, C, rib);
+    if (isGen) cape(o, 'side', C, '#8e2a24', '#b8423a', '#5e1a16');
+    legsSide(o, C, stance);
+    torsoSide(o, C, sway, rib);
+    o.push(...head(dir, lift, C, ov));
+    if (band) {
+      P(o, 17, 8 + rib, 1, 3, C.bandRed);
+      P(o, 18, 10 + rib, 2, 3, C.bandRed);
+      P(o, 19, 13 + rib, 1, 2, C.bandRedDark);
+      if (rib === 0) P(o, 18, 10, 1, 1, C.bandRedHi);
+    }
+    if (ov.role) roleOverlay(dir, o, C, roleArg, sway);
+    if (isGen) { helmet(o, 'side', C, { trim: C.gold }); armor(o, 'side', C, { trim: C.gold }); }
   }
   return o;
 }
-
-const PHASE_LEG = { 0: null, 1: null, 2: 0, 3: 1, 4: 2, 5: 3 };
 
 /**
- * 绘制一帧剑侠客
+ * 绘制一帧剑侠客（或换装 NPC）
  * @param {string} dir down|up|side
  * @param {number} phase 0-5
- * @param {object} ov 换装覆盖色（守门兵/货郎等 NPC 复用骨架）
- * @returns rects[]
+ * @param {object} ov 换装覆盖色 / role 职业造型
+ * @returns rects[]（含自动外轮廓）
  */
 export function paintHero(dir, phase, ov = {}) {
-  const C = Object.assign({}, PAL, ov);
-  const lift = phase === 1 ? -1 : 0;
-  const swing = [0, 0, 0, 0, 1, -1][phase] ?? 0;
-  const legPhase = PHASE_LEG[phase] ?? 1;
-  return merge(
-    sword(dir, C),
-    legs(dir, legPhase, C),
-    torso(dir, swing, C),
-    head(dir, lift, C)
-  );
+  const body = assemble(dir, phase, ov);
+  return addOutline(body, HERO_W, HERO_H, OUT);
 }
 
 export const HERO_DIRS = ['down', 'up', 'side'];
