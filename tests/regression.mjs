@@ -39,6 +39,10 @@ import { BATTLE_MENU, hitEnemy, unitPos } from '../src/render/battle.js';
 import { SHOPS, WEAPONS, buyItem, goodsLabel } from '../src/core/shop.js';
 import { makeGuardian, captureRate } from '../src/core/battle.js';
 import { QUESTS, makeQuestBook, questState, acceptQuest, onKills, deliverQuest, npcQuestAction, questRows } from '../src/core/quest.js';
+import { AOLAI_W, AOLAI_H, TRAVEL_ROUTES, routeForNpc, resolveTravel, AOLAI_POOL } from '../src/core/world.js';
+import { paintSeaWorm, paintToad } from '../src/core/art_monster.js';
+import { paintSandTile, paintPalmTree } from '../src/core/pixel.js';
+import { TRAVEL_BOX, TRAVEL_BTN } from '../src/render/ui.js';
 import { SHOP_PANEL, GUARD_PANEL, shopRowRect, guardRowRect } from '../src/render/ui.js';
 
 let pass = 0, fail = 0;
@@ -191,9 +195,9 @@ ok(!isBlocked(world, Math.floor(world.petSpawn.x / TILE), Math.floor(world.petSp
   }
   ok(npcStandOk, '全部 NPC 站位可通行');
 }
-ok(world.npcs.length === 24, `长安 NPC 共 24 位（实际 ${world.npcs.length}）`);
+ok(world.npcs.length === 25, `长安 NPC 共 25 位（实际 ${world.npcs.length}）`);
 ok(world.npcs.every(n => n.dialog && n.dialog.length >= 2), '长安 NPC 台词齐备');
-ok(CHANGAN_NPCS.length === 24 && world.npcs.length === CHANGAN_NPCS.length, '长安 NPC 数据表与生成一致');
+ok(CHANGAN_NPCS.length === 25 && world.npcs.length === CHANGAN_NPCS.length, '长安 NPC 数据表与生成一致（含车夫 25 位）');
 for (const [name, shop] of [['货郎·张', 'grocery'], ['回春堂·华重生', 'medicine'], ['张铁匠·老邱', 'smith']]) {
   const n = world.npcs.find(x => x.name === name);
   ok(n && n.shop === shop, `商店 NPC「${name}」关联 ${shop}`);
@@ -628,7 +632,7 @@ section('长安东郊与多地图');
   const backCa = east.exits.find(e => e.to === 'changan');
   ok(!isBlocked(ca, Math.floor(backCa.sx / TILE), Math.floor(backCa.sy / TILE)), '东郊回城落点（春明门内）可站立');
   ok(ca.tiles[Math.floor(backCa.sy / TILE) * MAP_W + Math.floor(backCa.sx / TILE)] === T_STONE, '东郊回城落点在春明门内石街上');
-  ok(ca.npcs.length === 24 && ca.npcs.every(n => n.dialog && n.dialog.length >= 2), '长安 NPC 24 位、台词齐备');
+  ok(ca.npcs.length === 25 && ca.npcs.every(n => n.dialog && n.dialog.length >= 2), '长安 NPC 25 位、台词齐备');
   ok(ca.npcs.filter(n => n.shop).length === 3 && ['grocery', 'medicine', 'smith'].every(id => ca.npcs.some(n => n.shop === id)), '商店 NPC 开店关联（杂货/回春堂/铁匠）');
   ok(!inBattleZone(ca, 56, 30), '城内安全区不遇敌');
   ok(Object.keys(MAPS).length === 2 && MAPS.changan.w === MAP_W, '地图注册表尺寸与常量一致');
@@ -673,8 +677,8 @@ section('战斗界面与面板布局');
 
 section('任务系统');
 {
-  ok(QUESTS.length === 3 && QUESTS.every(q => q.giver && q.title && q.give && q.done && q.reward), '任务注册表三条齐备');
-  ok(new Set(QUESTS.map(q => q.giver)).size === 3, '三位发布人各一任务');
+  ok(QUESTS.length === 5 && QUESTS.every(q => q.giver && q.title && q.give && q.done && q.reward), '任务注册表五条齐备');
+  ok(new Set(QUESTS.map(q => q.giver)).size === 5, '五位发布人各一任务');
   ok(QUESTS[2].prereq === QUESTS[0].id, '缉拿山贼前置链挂在东郊除患');
 
   const book = makeQuestBook();
@@ -697,7 +701,7 @@ section('任务系统');
   onKills(book, ['bandit']);
   ok(book.active.cur === 1, '山贼计数正常');
   ok(npcQuestAction(book, '镖师·赛天威') === null, '已领赏 NPC 无动作');
-  ok(questRows(book).length === 3 && questRows(book)[2].state === 'active', '面板行数据状态正确');
+  ok(questRows(book).length === 5 && questRows(book)[2].state === 'active', '面板行数据状态正确（5 条任务）');
 }
 
 /* ================= v0.3.0 集市与驯守：商店 / 捕捉 / 守护栏 ================= */
@@ -772,6 +776,96 @@ section('守护捕捉与守护栏');
 }
 
 /* ============ 汇总 ============ */
+
+/* ================= v0.12.0 东渡傲来 ================= */
+
+section('傲来国地图');
+{
+  const ao = buildWorld('aolai');
+  ok(ao.w === AOLAI_W && ao.h === AOLAI_H && ao.name === '傲来国', '傲来国规格注册');
+  ok(ao.npcs.length === 3 && ao.npcs.every(n => n.dialog && n.dialog.length >= 1), '傲来 NPC 三位齐备');
+  let waterN = 0;
+  for (let i = 0; i < ao.tiles.length; i++) if (ao.tiles[i] === 8) waterN++;
+  ok(waterN > 300, `海域面积充足（${waterN} 格）`);
+  ok(!isBlocked(ao, 2, 24) && !isBlocked(ao, 6, 25), '栈桥-渡口平台通行');
+  const sp = ao.spawn;
+  ok(!isBlocked(ao, Math.floor(sp.x / 16), Math.floor(sp.y / 16)), '出生点在渡口平台');
+  ok(ao.npcs.every(n => !isBlocked(ao, Math.floor(n.x / 16), Math.floor(n.y / 16))), 'NPC 站位无一阻挡');
+  ok(inBattleZone(ao, 45, 20) && !inBattleZone(ao, 12, 24), '傲来怪物区划定');
+  ok(AOLAI_POOL.every(m => MONSTERS[m.id]), '傲来怪物池已注册');
+  for (const r of TRAVEL_ROUTES) {
+    const w = buildWorld(r.from);
+    ok(w.npcs.some(n => n.name === r.npc && n.travel), `${r.npc} 在 ${r.from} 开设航线`);
+    const dest = buildWorld(r.to);
+    ok(!isBlocked(dest, Math.floor(r.spawn.x / 16), Math.floor(r.spawn.y / 16)), `${r.npc} 航线落点可通行`);
+  }
+  ok(routeForNpc('车夫·赵长运') && routeForNpc('船夫·海叔'), '双向航线注册');
+}
+
+section('传送结算');
+{
+  const hero = makeHeroState('测试侠');
+  const route = TRAVEL_ROUTES[0];
+  hero.gold = 10;
+  const bad = resolveTravel(hero, route);
+  ok(!bad.ok && hero.gold === 10, '盘缠不足拒绝传送');
+  hero.gold = 50;
+  const good = resolveTravel(hero, route);
+  ok(good.ok && hero.gold === 30, '扣款 20 文并放行');
+}
+
+section('傲来新守护');
+{
+  ok(MONSTERS.seaWorm && MONSTERS.toad, '海毛虫/蛤蟆精数值注册');
+  for (const [k, f, W, H] of [['seaWorm', paintSeaWorm, 24, 16], ['toad', paintToad, 26, 20]]) {
+    const r = f();
+    const maxX = Math.max(...r.map(q => q.x + q.w - 1)), maxY = Math.max(...r.map(q => q.y + q.h - 1));
+    ok(r.length > 20 && maxX < W + 2 && maxY < H + 2, `${MONSTERS[k].name} 画师 ${W}×${H} 内`);
+  }
+  const hb = startBattle(makeHeroState('捕手'), null, [monsterAt('seaWorm', 1)], 7);
+  hb.units[1].hp = Math.floor(hb.units[1].maxHp * 0.2);
+  hb.rng = () => 0.01;
+  command(hb, { type: 'capture', target: hb.units[1] });
+  ok(hb.captured && hb.captured.id === 'seaWorm', '海毛虫残血可捕捉');
+  const hb2 = startBattle(makeHeroState('捕手2'), null, [monsterAt('toad', 1)], 7);
+  hb2.units[1].hp = 1;
+  hb2.rng = () => 0.01;
+  command(hb2, { type: 'capture', target: hb2.units[1] });
+  ok(hb2.captured && hb2.captured.id === 'toad', '蛤蟆精残血可捕捉');
+}
+
+section('傲来任务链');
+{
+  const hero = makeHeroState('傲来侠');
+  hero.quests = makeQuestBook();
+  const worm = QUESTS.find(q => q.id === 'seaWormHunt'), toad = QUESTS.find(q => q.id === 'toadPatrol');
+  ok(worm && toad && toad.prereq === 'seaWormHunt', '傲来任务前置链');
+  const a1 = npcQuestAction(hero.quests, worm.giver);
+  ok(a1 && a1.kind === 'accept', '阿螺可接沙滩清虫');
+  acceptQuest(hero.quests, a1.q);
+  onKills(hero.quests, ['seaWorm', 'seaWorm', 'seaWorm', 'seaWorm']);
+  const a2 = npcQuestAction(hero.quests, worm.giver);
+  ok(a2 && a2.kind === 'deliver', '杀满 4 只可交付');
+  const g0 = hero.gold;
+  const res = deliverQuest(hero.quests, a2.q, hero);
+  ok(res.ok && hero.gold === g0 + 140, '沙滩清虫赏银 140 文');
+  const a3 = npcQuestAction(hero.quests, toad.giver);
+  ok(a3 && a3.kind === 'accept', '交付后渡口护航解锁');
+  acceptQuest(hero.quests, a3.q);
+  onKills(hero.quests, ['toad']);
+  const a4 = npcQuestAction(hero.quests, toad.giver);
+  ok(a4 && a4.kind === 'deliver', '击杀蛤蟆精可交付');
+  const res2 = deliverQuest(hero.quests, a4.q, hero);
+  ok(res2.ok && hero.items['回魔丹'] === 1 + 2, '渡口护航赏回魔丹×2（初始 1 + 奖励 2）');
+}
+
+section('传送确认框');
+{
+  ok(TRAVEL_BOX.w > 200 && TRAVEL_BTN.confirm.y === TRAVEL_BTN.cancel.y, '传送框布局（双钮同排）');
+  ok(TRAVEL_BTN.cancel.x > TRAVEL_BTN.confirm.x + TRAVEL_BTN.confirm.w - 6, '出发/取消按钮并排');
+  ok(paintSandTile(11).length > 5 && paintPalmTree(7).length > 25, '沙洲/椰树画师构件齐备');
+}
+
 console.log('');
 if (fail === 0) {
   console.log(`✅ 回归 ${pass} 全绿（共 ${pass} 条断言）`);

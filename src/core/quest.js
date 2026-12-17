@@ -36,6 +36,28 @@ export const QUESTS = [
     reward: { gold: 200, xp: 80 },
     prereq: 'escortWolves',
   },
+  {
+    id: 'seaWormHunt',
+    giver: '鱼贩·阿螺',
+    title: '沙滩清虫',
+    give: '沙滩上的海毛虫都爬到鱼摊边上来了！少侠帮俺清掉四只，鲜鱼管够！',
+    running: '海毛虫还在滩上蹦跶呢，再去会会它们。',
+    done: '哇，四只全清了！这筐鲜鱼你拿着，回头见！',
+    type: 'kill', target: 'seaWorm', need: 4,
+    reward: { gold: 140, xp: 50, items: { '金创药': 2 } },
+    prereq: null,
+  },
+  {
+    id: 'toadPatrol',
+    giver: '船夫·海叔',
+    title: '渡口护航',
+    give: '花果山脚那只蛤蟆精占了渡道，俺的船都过不去。少侠把它收拾了，俺请你坐头排！',
+    running: '蛤蟆精还在渡道上蹲着呢，少侠小心它的毒疣。',
+    done: '好样的！渡道太平了，今晚俺就开船！这是俺的谢仪！',
+    type: 'kill', target: 'toad', need: 1,
+    reward: { gold: 160, xp: 60, items: { '回魔丹': 2 } },
+    prereq: 'seaWormHunt',
+  },
 ];
 
 // —— 存档友好的任务簿（挂 hero.quests）——

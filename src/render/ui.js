@@ -534,3 +534,43 @@ export function drawQuestPanel(ctx, book) {
   ctx.fillStyle = '#77705c';
   ctx.fillText('与发布人交谈可接取或交付任务', x + 12, y + h - 8);
 }
+
+/* ================= v0.12.0 追加：传送确认框 ================= */
+
+export const TRAVEL_BOX = { x: VIEW_W / 2 - 118, y: 96, w: 236, h: 116 };
+export const TRAVEL_BTN = {
+  confirm: { x: TRAVEL_BOX.x + 30, y: TRAVEL_BOX.y + 76, w: 80, h: 24 },
+  cancel: { x: TRAVEL_BOX.x + 126, y: TRAVEL_BOX.y + 76, w: 80, h: 24 },
+};
+
+export function drawTravelConfirm(ctx, G) {
+  const t = G.travelConfirm;
+  if (!t) return;
+  const { x, y, w, h } = TRAVEL_BOX;
+  panel(ctx, x, y, w, h, 0.94);
+  ctx.font = '12px "KaiTi", "SimSun", serif';
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText(t.title, x + 14, y + 22);
+  ctx.font = '10px "KaiTi", "SimSun", serif';
+  ctx.fillStyle = '#e8dcc0';
+  const text = t.intro || '';
+  for (let i = 0; i * 26 < text.length; i++) {
+    ctx.fillText(text.slice(i * 26, i * 26 + 26), x + 14, y + 40 + i * 13);
+  }
+  ctx.fillStyle = '#9ad06a';
+  ctx.fillText(`船资 ${t.cost} 文（现有 ${t.gold} 文）`, x + 14, y + 70);
+  // 按钮
+  for (const [b, label, col] of [[TRAVEL_BTN.confirm, '出 发', '#4a7e34'], [TRAVEL_BTN.cancel, '再想想', '#6a5a3a']]) {
+    ctx.fillStyle = col;
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.fillRect(b.x, b.y, b.w, 2);
+    ctx.strokeStyle = 'rgba(201,162,39,0.7)';
+    ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+    ctx.font = '11px "KaiTi", "SimSun", serif';
+    ctx.fillStyle = '#f4e8c8';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, b.x + b.w / 2, b.y + 16);
+    ctx.textAlign = 'left';
+  }
+}

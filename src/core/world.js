@@ -85,6 +85,9 @@ export const ARCHWAYS = [
 
 // NPC 数据（skin 复用剑侠客骨架换装；dialog 为逐句台词；shop 关联商店）
 export const CHANGAN_NPCS = [
+  { name: '车夫·赵长运', skin: 'vendor', x: 10.5, y: 50.5, dir: 'down', travel: true,
+    dialog: ['这位少侠，去傲来国可要坐俺的牛车？二十文一位，童叟无欺！',
+             '出了金光门一路向东，海边换海船，风平浪静半日就到。'] },
   { name: '守门兵·甲', skin: 'guard', x: 53.4, y: 82.2, dir: 'up', quest: 'guardBandit',
     dialog: ['长安重地，不得喧哗。守好这明德门，才有太平日子。',
              '进了南门便是朱雀大街，一路向北可直抵皇城朱雀门。'] },
@@ -525,6 +528,7 @@ function buildEastSuburb() {
 
 export function buildWorld(mapId = 'changan') {
   if (mapId === 'east') return buildEastSuburb();
+  if (mapId === 'aolai') return buildAolai();
   return buildChangAn();
 }
 
@@ -584,6 +588,8 @@ export function worldMinimapColors(world) {
         case T_BRIDGE: c = PAL.mapBridge; break;
         case T_WATER: c = PAL.mapWater; break;
         case T_REDWALL: c = PAL.mapRedWall; break;
+        case T_SAND: c = PAL.mapSand; break;
+        case T_SANDROAD: c = PAL.mapRoad; break;
         case T_WALL: case T_CROWN: case T_BASE: c = PAL.mapWall; break;
         case T_GRASS: default: c = PAL.mapBg;
       }
@@ -595,4 +601,147 @@ export function worldMinimapColors(world) {
     else if (d.kind === 'rock') out[d.y * world.w + d.x] = '#7a7a72';
   }
   return out;
+}
+
+/* ================= v0.12.0 傲来国（海滨渔村） ================= */
+
+export const AOLAI_W = 64, AOLAI_H = 52;
+export const T_SAND = 12, T_SANDROAD = 13;
+
+export const AOLAI_POOL = [
+  { id: 'seaWorm', w: 5, lv: 2 },
+  { id: 'toad',    w: 4, lv: 3 },
+];
+
+// 传送航线（车夫/船夫付费传送；spawn 为到达点）
+export const TRAVEL_ROUTES = [
+  { id: 'toAolai',   from: 'changan', npc: '车夫·赵长运', to: 'aolai',   cost: 20,
+    intro: '牛车吱呀碾过官道，海风扑面——换乘海船，直达傲来国渡口。',
+    spawn: { x: 12.5 * TILE, y: 24.5 * TILE, dir: 'right' } },
+  { id: 'toChangan', from: 'aolai',   npc: '船夫·海叔',   to: 'changan', cost: 20,
+    intro: '海船破浪西行，靠岸后换牛车，回到长安西门车马行。',
+    spawn: { x: 10.5 * TILE, y: 52.5 * TILE, dir: 'down' } },
+];
+
+export function routeForNpc(name) {
+  return TRAVEL_ROUTES.find(r => r.npc === name) || null;
+}
+
+// 传送结算（纯逻辑可测）：银两不足拒绝，足够则扣款
+export function resolveTravel(hero, route) {
+  if (!route) return { ok: false, msg: '没有这条航线。' };
+  if (hero.gold < route.cost) return { ok: false, msg: `盘缠不够，坐船去${route.to === 'aolai' ? '傲来国' : '长安'}要 ${route.cost} 文。` };
+  hero.gold -= route.cost;
+  return { ok: true, msg: `付了 ${route.cost} 文船资。` };
+}
+
+const AO_LAI_NPCS = [
+  { name: '船夫·海叔', skin: 'escort', x: 6.2, y: 24.8, dir: 'right', quest: 'toadPatrol', travel: true,
+    dialog: ['俺在这渡口撑了三十年船，海里的门道都懂。',
+             '花果山脚的蛤蟆精越来越凶，船客都不敢走了。少侠若能收拾它，俺请你坐头排！'] },
+  { name: '鱼贩·阿螺', skin: 'vendor', x: 20.5, y: 27.5, dir: 'down', quest: 'seaWormHunt',
+    dialog: '鲜鱼嘞——傲来刚上岸的海货！',
+    dialog2: null },
+  { name: '渔翁·老欧', skin: 'smith', x: 25.5, y: 18.5, dir: 'down',
+    dialog: ['日出撒网，日落收帆，渔家的日子就这么过。',
+             '沙滩上那些海毛虫看着肉乎乎，咬人可疼了，少侠走路留神。'] },
+];
+
+function buildAolai() {
+  const W = AOLAI_W, H = AOLAI_H;
+  const { tiles, blocked, setTile } = makeGrid(W, H);
+  const decors = [];
+
+  // 1) 沙洲底
+  tiles.fill(T_SAND);
+
+  // 2) 四周海域（2 圈，阻挡）
+  for (let x = 0; x < W; x++) {
+    for (const y of [0, 1, H - 2, H - 1]) setTile(x, y, T_WATER, true);
+  }
+  for (let y = 2; y < H - 2; y++) {
+    for (const x of [0, 1, W - 2, W - 1]) setTile(x, y, T_WATER, true);
+  }
+  // 海浪装饰（沙滩近水侧留白，水内浪花由 tile 渲染处理）
+
+  // 3) 西侧渡口：水圈开口 + 栈桥 + 平台
+  for (let y = 23; y <= 26; y++) {
+    for (let x = 0; x <= 3; x++) setTile(x, y, T_BRIDGE);   // 栈桥（入海段）
+  }
+  for (let y = 22; y <= 27; y++) {
+    for (let x = 4; x <= 8; x++) setTile(x, y, T_SANDROAD);    // 渡口平台（石板）
+  }
+  // 栈桥接渔村小径
+  for (let y = 24; y <= 25; y++) {
+    for (let x = 9; x <= 17; x++) setTile(x, y, T_SANDROAD);
+  }
+
+  // 4) 渔村路网：主竖路 + 横路（石板）
+  for (let y = 10; y <= 42; y++) { setTile(18, y, T_SANDROAD); setTile(19, y, T_SANDROAD); }
+  for (let x = 9; x <= 34; x++) { setTile(x, 21, T_SANDROAD); setTile(x, 22, T_SANDROAD); }
+  for (let x = 9; x <= 33; x++) { setTile(x, 33, T_SANDROAD); }
+  for (let y = 12; y <= 20; y++) { setTile(26, y, T_SANDROAD); setTile(27, y, T_SANDROAD); }
+
+  // 5) 渔村建筑
+  const BUILDINGS_AO = [
+    { id: 'ao_inn',   name: '归航客栈', sign: '归航客栈', bx: 10, by: 13, bw: 7, bh: 5, roofH: 12 },
+    { id: 'ao_fish',  name: '顺记鱼行', sign: '顺记鱼行', bx: 10, by: 26, bw: 6, bh: 4, roofH: 10 },
+    { id: 'ao_dock',  name: '船坞工坊', sign: '船坞工坊', bx: 10, by: 35, bw: 7, bh: 4, roofH: 10 },
+    { id: 'ao_house', name: '渔家小屋', sign: '',         bx: 28, by: 13, bw: 5, bh: 4, roofH: 10 },
+  ];
+  for (const b of BUILDINGS_AO) {
+    for (let y = b.by; y < b.by + b.bh; y++) {
+      for (let x = b.bx; x < b.bx + b.bw; x++) setTile(x, y, T_SAND, true);
+    }
+  }
+
+  // 6) 渔村装饰：井/鱼摊/货摊/椰树点缀
+  decors.push({ kind: 'well', x: 15, y: 20 });
+  decors.push({ kind: 'stall', x: 21, y: 27 });
+  decors.push({ kind: 'stall', x: 16, y: 35 });
+  decors.push({ kind: 'lantern', x: 8, y: 20 });
+  decors.push({ kind: 'lantern', x: 8, y: 29 });
+  // 渡口椰树
+  for (const [px, py] of [[10, 12], [12, 40], [24, 43], [33, 12]]) {
+    decors.push({ kind: 'palm', x: px, y: py });
+    setTile(px, py, T_SAND, true);
+  }
+
+  // 7) 东部椰林（怪物区）：密植椰树 + 行走空隙
+  for (let y = 6; y <= 44; y++) {
+    for (let x = 36; x <= 58; x++) {
+      if ((x * 7 + y * 13) % 5 === 0 || (x + y * 3) % 7 === 0) {
+        decors.push({ kind: 'palm', x, y });
+        setTile(x, y, T_SAND, true);
+      }
+    }
+  }
+  // 椰林边圈加密（区块感）
+  for (let x = 60; x <= 61; x++) {
+    for (let y = 4; y <= 47; y++) { decors.push({ kind: 'palm', x, y }); setTile(x, y, T_SAND, true); }
+  }
+  for (let y = 4; y <= 5; y++) {
+    for (let x = 34; x <= 61; x++) { decors.push({ kind: 'palm', x, y }); setTile(x, y, T_SAND, true); }
+  }
+
+  // 8) 出生点（渡口平台）
+  const spawn = { x: 12.5 * TILE, y: 24.5 * TILE, dir: 'right' };
+  const petSpawn = { x: 14.5 * TILE, y: 25.5 * TILE };
+
+  // 装饰位覆盖防踩（椰树/井/摊所在 tile 已在铺时设阻挡；再统一兜底）
+  for (const d of decors) {
+    if (d.kind === 'flower' || d.kind === 'rock') continue;
+    if (tiles[d.y * W + d.x] === T_SAND) setTile(d.x, d.y, T_SAND, true);
+  }
+
+  return {
+    id: 'aolai', name: '傲来国',
+    w: W, h: H, tiles, blocked,
+    buildings: BUILDINGS_AO, arena: null, decors,
+    groundDecors: [], gates: [], exits: [],
+    npcs: AO_LAI_NPCS.map(n => ({ ...n, x: n.x * TILE, y: n.y * TILE })),
+    spawn, petSpawn,
+    battleZones: [{ x0: 34, x1: 59, y0: 6, y1: 45 }],
+    monsterPool: AOLAI_POOL,
+  };
 }

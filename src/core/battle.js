@@ -11,7 +11,7 @@ export const FLEE_RATE = 0.7;
 export const CRIT_RATE = 0.08, CRIT_MULT = 1.5;
 // 捕捉：基础概率 + 残血加成；山贼（人形）不可捕捉
 export const CAPTURE_FLOOR = 0.22, CAPTURE_BLEED = 0.55;
-const CAPTURABLE = { treant: true, wildDog: true, bandit: false };
+const CAPTURABLE = { treant: true, wildDog: true, bandit: false, seaWorm: true, toad: true };
 export function captureRate(target) {
   if (!CAPTURABLE[target.sprite]) return 0;
   return CAPTURE_FLOOR + (1 - target.hp / target.maxHp) * CAPTURE_BLEED;
@@ -22,6 +22,8 @@ export const MONSTERS = {
   treant:  { name: '树妖', baseHp: 55, atk: 13, def: 5, spd: 7,  xp: 20, gold: 8 },
   wildDog: { name: '野狗', baseHp: 40, atk: 15, def: 3, spd: 11, xp: 16, gold: 5 },
   bandit:  { name: '山贼', baseHp: 85, atk: 18, def: 7, spd: 9,  xp: 40, gold: 22 },
+  seaWorm: { name: '海毛虫', baseHp: 48, atk: 16, def: 4, spd: 10, xp: 22, gold: 10 },
+  toad:    { name: '蛤蟆精', baseHp: 75, atk: 19, def: 7, spd: 8,  xp: 36, gold: 18 },
 };
 
 // 物品表

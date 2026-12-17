@@ -2,14 +2,13 @@
 
 import { VIEW_W, VIEW_H, TILE, PAL, WORLD_ZOOM, CHAR_SCALE } from '../core/constants.js';
 import {
-  T_GRASS, T_STONE, T_WALL, T_CROWN, T_BASE, T_GATE, T_PLAZA,
+  T_GRASS, T_STONE, T_WALL, T_CROWN, T_BASE, T_GATE, T_PLAZA, T_SAND, T_SANDROAD,
   T_BRIDGE, T_WATER, T_IMPERIAL, T_REDWALL, T_MARKET,
 } from '../core/world.js';
 import {
   paintGrassTile, paintStoneTile, paintPlazaTile, paintWallTile, paintBuilding, buildingSignRect,
   paintTree, paintLantern, paintWell, paintStall, paintGateTower, paintCompass, paintBarrel, paintCrate,
-  paintBanner, paintFlower, paintRock,
-} from '../core/pixel.js';
+  paintBanner, paintFlower, paintRock, paintSandTile, paintSandRoadTile, paintPalmTree } from '../core/pixel.js';
 import {
   paintMarketTile, paintWaterTile, paintBridgeTile, paintImperialTile, paintRedWallTile,
   paintPalaceHall, PALACE_PLAQUE, paintPalaceGate, PALACE_GATE_PLAQUE,
@@ -211,6 +210,8 @@ export function buildSprites(world) {
   S.tiles.crownB = makeTileSprite(paintWallTile(6, 'crownB'));
   S.tiles.base = makeTileSprite(paintWallTile(7, 'base'));
   S.tiles.gate = makeTileSprite(paintStoneTile(123));
+  S.tiles.sand = [0, 1, 2, 3].map(i => makeTileSprite(paintSandTile(71 + i * 41)));
+  S.tiles.sandRoad = [0, 1].map(i => makeTileSprite(paintSandRoadTile(91 + i * 7)));
   S.tiles.imperial = [0, 1].map(i => makeTileSprite(paintImperialTile(7 + i * 31)));
   S.tiles.redwallA = makeTileSprite(paintRedWallTile(3, 'a'));
   S.tiles.redwallB = makeTileSprite(paintRedWallTile(9, 'b'));
@@ -309,6 +310,7 @@ export function buildSprites(world) {
   S.decor.lantern = makeSprite(normalize(paintLantern(), 4, 46));
   S.decor.well = makeSprite(normalize(paintWell(), 11, 20));
   S.decor.stall = makeSprite(normalize(paintStall(13), 15, 26));
+  S.decor.palm = makeSprite(normalize(paintPalmTree(5), 9, 46));
   S.decor.banner = makeSprite(normalize(paintBanner(), 3, 40));
   S.decor.barrel = makeSprite(normalize(paintBarrel(), 5, 11));
   S.decor.crate = makeSprite(normalize(paintCrate(), 6, 9));
@@ -360,6 +362,8 @@ function pickTile(S, world, tx, ty) {
       if (!S.tiles.stoneE[key]) S.tiles.stoneE[key] = makeTileSprite(paintStoneTile(31 + vi * 53, edgesFromMask(m)));
       return S.tiles.stoneE[key];
     }
+    case T_SAND: return S.tiles.sand[(tx * 5 + ty * 11) % 4];
+    case T_SANDROAD: return S.tiles.sandRoad[(tx + ty) % 2];
     case T_PLAZA: {
       const m = grassMask(world, tx, ty);
       if (!m) return S.tiles.plaza;
@@ -462,6 +466,9 @@ export function drawWorld(ctx, G) {
     switch (d.kind) {
       case 'tree':
         ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 13, 0.26); drawAnchored(ctx, S.decor.tree[d.tree] || S.decor.tree.locust, px, py, cam); } });
+        break;
+      case 'palm':
+        ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 12, 0.26); drawAnchored(ctx, S.decor.palm, px, py, cam); } });
         break;
       case 'lantern':
         ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 6, 0.3); drawAnchored(ctx, S.decor.lantern, px, py, cam); } });

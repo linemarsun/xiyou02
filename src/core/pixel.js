@@ -1254,3 +1254,86 @@ export function paintBuilding(cfg) {
   }
   return out.filter(Boolean);
 }
+
+/* ================= v0.12.0 傲来海滨 ================= */
+
+// 沙洲 tile（16×16）：暖沙底 + 风蚀波纹 + 贝壳小石
+export function paintSandTile(seed) {
+  const out = [R(0, 0, 16, 16, PAL.sand)];
+  const rnd = seeded(seed);
+  // 深浅色斑（jagged）
+  for (let i = 0; i < 3; i++) {
+    const bx = Math.floor(rnd() * 12), by = Math.floor(rnd() * 12);
+    const bw = 3 + Math.floor(rnd() * 4), bh = 2 + Math.floor(rnd() * 3);
+    out.push(R(bx, by, bw, bh, rnd() > 0.5 ? PAL.sandDark : PAL.sandHi));
+    out.push(R(bx + 1, by + 1, Math.max(1, bw - 2), Math.max(1, bh - 2), PAL.sand));
+  }
+  // 风蚀波纹（两道横向浅弧线）
+  const wy = 4 + Math.floor(rnd() * 3);
+  out.push(R(2, wy, 12, 1, PAL.sandHi), R(3, wy + 4, 10, 1, PAL.sandDark));
+  // 贝壳/小石（稀疏）
+  if (rnd() > 0.4) {
+    const sx = 2 + Math.floor(rnd() * 11), sy = 2 + Math.floor(rnd() * 11);
+    out.push(R(sx, sy, 2, 2, '#e8e0d0'));
+    out.push(R(sx + 1, sy + 1, 1, 1, '#c8bca8'));
+  }
+  if (rnd() > 0.6) {
+    const gx = 1 + Math.floor(rnd() * 13), gy = 1 + Math.floor(rnd() * 13);
+    out.push(R(gx, gy, 2, 1, '#9a8c74'));
+  }
+  return out;
+}
+
+// 椰树（18×46，锚点底部中点）：弯干两折 + 放射椰叶 + 椰果
+export function paintPalmTree(seed) {
+  const out = [];
+  const rnd = seeded(seed);
+  const T = PAL.palmTrunk, Td = PAL.palmTrunkDark, Th = '#a08058';
+  const L = PAL.palm, Ld = PAL.palmDark, Lh = PAL.palmHi;
+  // 弯干（底粗顶细，三段折）
+  const bend = rnd() > 0.5 ? 1 : -1;
+  out.push(R(7, 24, 4, 22, T));
+  out.push(R(7, 24, 1, 22, Td), R(9, 24, 1, 22, Th));
+  out.push(R(6 + (bend > 0 ? 2 : 0), 14, 4, 10, T));
+  out.push(R(7 + (bend > 0 ? 2 : 0), 14, 1, 10, Td));
+  out.push(R(6 + (bend > 0 ? 3 : -1), 8, 4, 7, T));
+  // 干身节疤
+  out.push(R(8, 30, 2, 1, Td), R(8, 36, 2, 1, Td));
+  // 树冠中心
+  const cx = 8 + (bend > 0 ? 3 : -1);
+  out.push(R(cx, 6, 4, 3, Ld));
+  // 放射椰叶（左右各三片 + 上两片，锯齿缘）
+  const frond = (fx, fy, fw, fh, col, hi) => {
+    out.push(R(fx, fy, fw, fh, col));
+    out.push(R(fx, fy, fw, 1, hi));
+    for (let i = 1; i < fw; i += 3) out.push(R(fx + i, fy + fh, 1, 2, col));
+  };
+  frond(cx - 8, 5, 8, 3, L, Lh);          // 左上
+  frond(cx + 4, 5, 8, 3, L, Lh);          // 右上
+  frond(cx - 9, 9, 8, 3, Ld, L);          // 左
+  frond(cx + 5, 9, 8, 3, Ld, L);          // 右
+  frond(cx - 6, 13, 5, 2, Ld, L);         // 左下垂
+  frond(cx + 3, 13, 5, 2, Ld, L);         // 右下垂
+  // 椰果两三颗
+  out.push(R(cx - 1, 10, 2, 2, PAL.coconut), R(cx + 2, 10, 2, 2, PAL.coconut), R(cx + 1, 12, 2, 2, PAL.coconut));
+  return out;
+}
+
+// 傲来沙径 tile（16×16）：沙底 + 浅缝石板，与沙洲融合
+export function paintSandRoadTile(seed) {
+  const out = [R(0, 0, 16, 16, PAL.sand)];
+  const rnd = seeded(seed);
+  // 两行浅石板（错缝，色差小）
+  const rows = [[0, 8, 0], [8, 8, 5]];
+  for (const [ry, rh, off] of rows) {
+    for (let sx = -off; sx < 16; sx += 6) {
+      const x0 = Math.max(0, sx), w2 = Math.min(5, 16 - x0);
+      if (w2 <= 0) continue;
+      out.push(R(x0, ry, w2, rh, rnd() > 0.6 ? PAL.sandHi : PAL.sand));
+      out.push(R(x0, ry + rh - 1, w2, 1, PAL.sandDark));
+    }
+  }
+  // 顶行受光
+  out.push(R(0, 0, 16, 1, PAL.sandHi));
+  return out;
+}

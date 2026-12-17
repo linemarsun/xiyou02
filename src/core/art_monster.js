@@ -104,3 +104,80 @@ export function paintBandit() {
 }
 
 export const MONSTER_ART = { treant: paintTreant, wildDog: paintWildDog, bandit: paintBandit };
+
+// 海毛虫：傲来海滨守护，青紫三节虫身 + 毛刺 + 触角大眼（24×16）
+export function paintSeaWorm() {
+  const W = 24, H = 16;
+  const out = [];
+  const OUT = '#1a1424';
+  const B1 = '#7a6ab0', B2 = '#64589c', B3 = '#8e7ec2', B4 = '#a492d4';
+  // 尾节 → 中节 → 头节（三节，逐节抬高）
+  out.push(R(2, 11, 6, 4, B2));            // 尾节
+  out.push(R(2, 11, 6, 1, B1));
+  out.push(R(7, 8, 7, 6, B2));             // 中节（略高）
+  out.push(R(7, 8, 7, 1, B1));
+  out.push(R(13, 5, 9, 8, B2));            // 头节
+  out.push(R(13, 5, 9, 1, B1));
+  out.push(R(14, 6, 5, 2, B3));            // 头顶受光
+  // 节间分节线
+  out.push(R(7, 9, 1, 4, OUT.slice(0, 7) + ''), R(13, 6, 1, 6, '#2c2440'));
+  // 毛刺（每节上缘 + 侧缘）
+  for (const [sx, sy, sw, sh] of [[3, 9, 1, 2], [5, 9, 1, 2], [8, 6, 1, 2], [10, 6, 1, 2], [12, 6, 1, 2], [15, 3, 1, 2], [17, 3, 1, 2], [19, 3, 1, 2]]) {
+    out.push(R(sx, sy, sw, sh, B4));
+  }
+  // 触角两根（顶部分叉）
+  out.push(R(16, 1, 1, 4, B1), R(19, 1, 1, 4, B1));
+  out.push(R(15, 0, 2, 1, B3), R(18, 0, 2, 1, B3));
+  // 大眼（白底黑瞳高光）
+  out.push(R(16, 7, 4, 3, '#f2f0ea'));
+  out.push(R(18, 8, 2, 2, '#181428'));
+  out.push(R(18, 8, 1, 1, '#ffffff'));
+  // 嘴（小弧线）
+  out.push(R(15, 11, 4, 1, '#3a3050'));
+  // 腹足（下缘小突起）
+  for (const fx of [3, 5, 9, 11, 15, 19]) out.push(R(fx, H - 1, 2, 1, '#4a4068'));
+  return out;
+}
+
+// 蛤蟆精：傲来花果山脚守护，绿褐大蛙 + 鼓眼獠牙 + 背部疣粒（26×20）
+export function paintToad() {
+  const W = 26, H = 20;
+  const out = [];
+  const OUT = '#101a10';
+  const G1 = '#5a7a3c', G2 = '#46622e', G3 = '#6e8e4a', G4 = '#82a258';
+  const BELLY = '#c8bc8e';
+  // 身体（宽椭圆两层）
+  out.push(R(3, 6, 20, 11, G2));
+  out.push(R(4, 6, 18, 3, G1));
+  out.push(R(5, 7, 14, 2, G3));            // 背部受光
+  // 头部（前部隆起）
+  out.push(R(6, 3, 14, 6, G1));
+  out.push(R(7, 3, 10, 2, G3));
+  // 鼓眼（两个凸起眼泡 + 黑眶黄瞳）
+  out.push(R(6, 1, 5, 4, G2), R(15, 1, 5, 4, G2));
+  out.push(R(7, 2, 3, 2, '#e8c33a'), R(16, 2, 3, 2, '#e8c33a'));
+  out.push(R(8, 2, 1, 2, '#141210'), R(17, 2, 1, 2, '#141210'));
+  out.push(R(8, 2, 1, 1, '#ffffff'), R(17, 2, 1, 1, '#ffffff'));
+  // 宽嘴（横贯裂缝 + 两颗獠牙）
+  out.push(R(6, 10, 14, 1, OUT));
+  out.push(R(7, 11, 1, 2, '#e8e4d0'), R(18, 11, 1, 2, '#e8e4d0'));
+  // 鼻孔
+  out.push(R(11, 6, 1, 1, OUT), R(14, 6, 1, 1, OUT));
+  // 背部疣粒（毒腺）
+  for (const [wx, wy] of [[8, 8], [12, 7], [16, 8], [10, 9], [14, 9]]) {
+    out.push(R(wx, wy, 2, 2, G4));
+    out.push(R(wx, wy + 1, 2, 1, G2));
+  }
+  // 腹部（浅色）
+  out.push(R(6, 12, 14, 4, BELLY));
+  out.push(R(6, 12, 14, 1, '#a89c72'));
+  // 前肢（撑地）
+  out.push(R(4, 13, 4, 4, G2), R(18, 13, 4, 4, G2));
+  out.push(R(3, 16, 5, 2, G1), R(18, 16, 5, 2, G1)); // 脚掌
+  // 后腿（折叠大腿块）
+  out.push(R(1, 8, 4, 6, G2), R(21, 8, 4, 6, G2));
+  out.push(R(1, 8, 4, 1, G3), R(21, 8, 4, 1, G3));
+  // 蹼足
+  out.push(R(0, 15, 4, 2, G1), R(22, 15, 4, 2, G1));
+  return out;
+}

@@ -9,7 +9,8 @@ import {
 } from './core/battle.js';
 import { SHOPS, goodsLabel, buyItem } from './core/shop.js';
 import { makeQuestBook, onKills, npcQuestAction, deliverQuest, acceptQuest } from './core/quest.js';
-import { drawQuestPanel } from './render/ui.js';
+import { routeForNpc, resolveTravel } from './core/world.js';
+import { drawQuestPanel, drawTravelConfirm, TRAVEL_BTN } from './render/ui.js';
 import { buildSprites, drawWorld } from './render/game.js';
 import { drawHUD, buildMinimap, ACTION_BAR, drawDialog, drawPersonPanel, drawBagPanel, bagItemRect, drawShopPanel, drawGuardiansPanel, shopRowRect, guardRowRect } from './render/ui.js';
 import { drawBattle, BATTLE_MENU, hitEnemy } from './render/battle.js';
@@ -93,6 +94,7 @@ const G = {
   shopRows: null,       // 商店行渲染数据
   battle: null,         // 战斗状态
   targeting: null,      // 'attack' | 'skill' | 'capture'
+  travelConfirm: null,  // {npc, route, title, intro, cost, gold}
   fade: 0,              // 转场黑幕 alpha
 };
 
@@ -316,10 +318,40 @@ function advanceDialog() {
       }
     }
     if (npc.shop) openShop(npc); // 带商店的 NPC 翻完台词直接进店
+    else if (npc.travel) openTravelConfirm(npc); // 车夫/船夫 → 传送确认
   }
 }
 
 // 打开商店面板
+// 打开传送确认框
+function openTravelConfirm(npc) {
+  const route = routeForNpc(npc.name);
+  if (!route) return;
+  const dest = route.to === 'aolai' ? '傲来国' : '长安城';
+  G.travelConfirm = { npc, route, title: `前往${dest}`, intro: route.intro, cost: route.cost, gold: hero.gold };
+  G.dialog = null;
+}
+
+function confirmTravel() {
+  const t = G.travelConfirm;
+  if (!t) return;
+  const res = resolveTravel(hero, t.route);
+  if (!res.ok) {
+    pushMsg('【车船】' + res.msg, '#9a8a60');
+    G.travelConfirm = null;
+    return;
+  }
+  pushMsg('【车船】' + res.msg, '#d8ccb0');
+  const r = t.route;
+  G.travelConfirm = null;
+  fadeTo(() => {
+    switchMap(r.to, r.spawn.x, r.spawn.y, r.spawn.dir);
+    centerCam(true);
+    saveGame();
+    pushMsg('【系统】抵达' + (r.to === 'aolai' ? '傲来国渡口' : '长安城西市') + '，' + hero.name + '（Lv.' + hero.lv + '）。', '#f4df9a');
+  });
+}
+
 function openShop(npc) {
   const shop = SHOPS[npc.shop];
   if (!shop) return;
@@ -376,6 +408,7 @@ const MOVE_KEYS = {
 window.addEventListener('keydown', e => {
   if (e.code === 'Escape') {
     if (state === 'battle') { G.targeting = null; return; }
+    if (G.travelConfirm) { G.travelConfirm = null; return; }
     if (G.dialog) { G.dialog = null; return; }
     if (G.panel) { G.panel = null; return; }
   }
@@ -435,6 +468,13 @@ canvas.addEventListener('mousedown', e => {
   if (state === 'battle') { handleBattleClick(p); return; }
   if (state !== 'game') return;
 
+  // 传送确认框（模态）
+  if (G.travelConfirm) {
+    const hit = (b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+    if (hit(TRAVEL_BTN.confirm)) { confirmTravel(); return; }
+    if (hit(TRAVEL_BTN.cancel)) { G.travelConfirm = null; return; }
+    return; // 点其它区域不透传
+  }
   // 对话优先
   if (G.dialog) { advanceDialog(); return; }
   // 面板内点击
@@ -583,6 +623,7 @@ function frame(now) {
       const last = G.dialog.idx >= npc.dialog.length - 1;
       drawDialog(ctx, npc.name, npc.dialog[G.dialog.idx], G.dialog.idx, npc.dialog.length, !!(last && npc.shop));
     }
+    if (G.travelConfirm) drawTravelConfirm(ctx, G);
     // 定时存档
     saveTimer += dt;
     if (saveTimer > 8) { saveTimer = 0; saveGame(); }
@@ -680,6 +721,7 @@ if (qs.get('debug') === '1') {
     chat.length = 0;
     pushMsg('【系统】调试注入模式（不落盘）。', '#9a8a60');
     if (qs.get('map') === 'east') switchMap('east');
+    if (qs.get('map') === 'aolai') switchMap('aolai');
     hero.x = parseFloat(qs.get('x') || String(hero.x));
     hero.y = parseFloat(qs.get('y') || String(hero.y));
     hero.dir = qs.get('dir') || hero.dir;
@@ -692,6 +734,7 @@ if (qs.get('debug') === '1') {
     if (qs.get('panel') === 'person') G.panel = 'person';
     if (qs.get('panel') === 'bag') G.panel = 'bag';
     if (qs.get('panel') === 'quest') G.panel = 'quest';
+    if (qs.get('travel') === '1') openTravelConfirm(npcs.find(n => n.travel) || npcs[0]);
     if (qs.get('panel') === 'guardians') G.panel = 'guardians';
     if (qs.get('panel') === 'guardians') G.panel = 'guardians';
     if (qs.get('panel') === 'shop' && npcs.length) openShop(shopNpc());
