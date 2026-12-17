@@ -49,17 +49,18 @@ export function paintMarketTile(seed, edges) {
 }
 
 // 池水（16×16），edges 表示该边为岸（相邻非水）
-export function paintWaterTile(seed, edges) {
+export function paintWaterTile(seed, edges, frame = 0) {
   const out = [R(0, 0, 16, 16, '#2f6b7a')];
   const rnd = seeded(seed + 5);
   out.push(R(0, 4, 16, 4, 'rgba(18,66,82,0.35)'));
   out.push(R(0, 12, 16, 3, 'rgba(14,54,70,0.3)'));
-  // 波光短横
+  // 波光短横（三帧循环漂移：frame 0/1/2 波光位置错开）
   for (let i = 0; i < 5; i++) {
-    const wx = Math.floor(rnd() * 11), wy = 1 + Math.floor(rnd() * 13);
+    const wx = (Math.floor(rnd() * 11) + frame * 4 + i * 3) % 11;
+    const wy = 1 + Math.floor(rnd() * 13);
     out.push(R(wx, wy, 2 + Math.floor(rnd() * 4), 1, rnd() > 0.5 ? '#5fa2b0' : '#7cc0c8'));
   }
-  out.push(R(2 + (seed % 6), 2, 4, 1, '#9ad4d8'), R(9 - (seed % 4), 9, 3, 1, '#8ac8d0'));
+  out.push(R((2 + (seed % 6) + frame * 2) % 11, 2, 4, 1, '#9ad4d8'), R((9 - (seed % 4) + 13 - frame * 3) % 13, 9, 3, 1, '#8ac8d0'));
   if (edges) {
     if (edges.n) { out.push(R(0, 0, 16, 3, 'rgba(18,60,74,0.55)'), R(0, 0, 16, 1, '#bfe2e0')); }
     if (edges.s) { out.push(R(0, 13, 16, 3, 'rgba(18,60,74,0.55)'), R(0, 15, 16, 1, '#bfe2e0')); }

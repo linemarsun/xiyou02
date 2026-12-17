@@ -18,6 +18,7 @@ import {
   paintLion, paintCenser, paintStoneLamp, paintPeonyBed, paintRockery, paintBamboo,
   paintNotice, paintCart, paintLotus, paintReed, paintBoat, paintPeachTree, paintPineTree,
 } from '../core/art_changan.js';
+import { dayTint } from '../core/daycycle.js';
 import { normalize, makeSprite, makeTileSprite, mirrorSprite } from './sprites.js';
 import { paintHero, HERO_W, HERO_H } from '../core/art_hero.js';
 import { paintPet, PET_W, PET_H } from '../core/art_pet.js';
@@ -350,7 +351,7 @@ function grassMask(world, tx, ty) {
 function edgesFromMask(m) {
   return { n: !!(m & 1), e: !!(m & 2), s: !!(m & 4), w: !!(m & 8) };
 }
-function pickTile(S, world, tx, ty) {
+function pickTile(S, world, tx, ty, time = 0) {
   const t = world.tiles[ty * world.w + tx];
   switch (t) {
     case T_GRASS: return S.tiles.grass[(tx * 7 + ty * 13) & 3];
@@ -385,8 +386,9 @@ function pickTile(S, world, tx, ty) {
       const m = (isWater(tx, ty - 1) ? 0 : 1) | (isWater(tx + 1, ty) ? 0 : 2) | (isWater(tx, ty + 1) ? 0 : 4) | (isWater(tx - 1, ty) ? 0 : 8);
       const seed = 13 + ((tx * 3 + ty * 5) & 1) * 29;
       const key = m + '_' + seed;
-      if (!S.tiles.waterE[key]) S.tiles.waterE[key] = makeTileSprite(paintWaterTile(seed, edgesFromMask(m)));
-      return S.tiles.waterE[key];
+      if (!S.tiles.waterE[key]) S.tiles.waterE[key] = [0, 1, 2].map(f => makeTileSprite(paintWaterTile(seed, edgesFromMask(m), f)));
+      const fr = Math.floor(time * 2.4 + tx * 0.9 + ty * 1.7) % 3; // 波光错相位漂移
+      return S.tiles.waterE[key][fr];
     }
     case T_BRIDGE: {
       const railN = neighborTile(world, tx, ty - 1) !== T_BRIDGE;
@@ -418,7 +420,7 @@ export function drawWorld(ctx, G) {
   const x1 = Math.min(world.w - 1, Math.ceil((cam.x + viewW) / TILE)), y1 = Math.min(world.h - 1, Math.ceil((cam.y + viewH) / TILE));
   for (let ty = y0; ty <= y1; ty++) {
     for (let tx = x0; tx <= x1; tx++) {
-      ctx.drawImage(pickTile(S, world, tx, ty), tx * TILE - cam.x, ty * TILE - cam.y);
+      ctx.drawImage(pickTile(S, world, tx, ty, G.time || 0), tx * TILE - cam.x, ty * TILE - cam.y);
     }
   }
 
@@ -592,7 +594,7 @@ export function drawWorld(ctx, G) {
     const isLamp = d.kind === 'lantern';
     const lx = d.x * TILE + 8 - cam.x, ly = (d.y + 1) * TILE - (isLamp ? 40 : 24) - cam.y;
     if (lx < -36 || lx > viewW + 36 || ly < -36 || ly > viewH + 36) continue;
-    const pulse = 0.72 + 0.28 * Math.sin((G.time || 0) * 2.6 + d.x * 1.7);
+    const pulse = (0.72 + 0.28 * Math.sin((G.time || 0) * 2.6 + d.x * 1.7)) * (G.dayGlow || 1);
     const rad = isLamp ? 26 : 18;
     const g = ctx.createRadialGradient(lx, ly, 2, lx, ly, rad);
     g.addColorStop(0, 'rgba(255,190,90,' + ((isLamp ? 0.32 : 0.24) * pulse).toFixed(3) + ')');
@@ -617,6 +619,15 @@ export function drawWorld(ctx, G) {
   }
   ctx.restore();
 
+  // 2.5) 昼夜色调层（restore 后为全屏逻辑空间；世界之上、HUD 之下）
+  {
+    const tint = dayTint(G.time || 0);
+    G.dayGlow = tint.glow;
+    if (tint.a > 0 && tint.rgb) {
+      ctx.fillStyle = `rgba(${tint.rgb.join(',')},${tint.a.toFixed(3)})`;
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    }
+  }
   // 2.55) 地图氛围粒子（世界层内，随镜头缩放）
   drawAmbient(ctx, G, VIEW_W, VIEW_H); // restore 后为全屏逻辑空间（与暗角同层）
   // 2.6) 全屏暗角（按设备分辨率实时绘制渐变，避免低分辨率贴图放大发糊）

@@ -866,6 +866,37 @@ section('传送确认框');
   ok(paintSandTile(11).length > 5 && paintPalmTree(7).length > 25, '沙洲/椰树画师构件齐备');
 }
 
+/* ================= v0.14.0 海月夜潮：昼夜循环 / 水波动画 ================= */
+
+import { DAY_CYCLE, dayPhase, dayTint } from '../src/core/daycycle.js';
+
+section('昼夜时辰循环');
+{
+  const day = dayTint(0.37 * DAY_CYCLE);
+  ok(day.id === 'day' && day.a < 0.001 && day.glow === 1, '午时正昼无色调（浮点容差）');
+  const night = dayTint(0.84 * DAY_CYCLE);
+  ok(night.id === 'night' && night.a >= 0.28 && night.glow > 2, '子时入夜色调深且灯火强');
+  const dawn = dayTint(0.11 * DAY_CYCLE);
+  const dusk = dayTint(0.60 * DAY_CYCLE);
+  ok(dawn.id === 'dawn' && dusk.id === 'dusk', '卯晨酉暮时段正确');
+  // 连续性：相邻采样差异小（平滑无跳变）
+  const t1 = dayTint(0.484 * DAY_CYCLE), t2 = dayTint(0.486 * DAY_CYCLE);
+  ok(Math.abs(t1.a - t2.a) < 0.02 && t1.rgb && t2.rgb, '昼→暮过渡平滑');
+  // 循环闭合：t=0 与 t=CYCLE 一致
+  const w0 = dayTint(0), w1 = dayTint(DAY_CYCLE);
+  ok(Math.abs(w0.a - w1.a) < 1e-6 && w0.id === w1.id, '昼夜循环闭合');
+  ok(dayPhase(0.84 * DAY_CYCLE).name.includes('子'), '时辰名可读');
+}
+
+section('水波动画帧');
+{
+  const f = [0, 1, 2].map(i => paintWaterTile(13, null, i));
+  ok(f.every(x => x.length > 0), '水 tile 三帧全部生成');
+  ok(new Set(f.map(x => JSON.stringify(x))).size === 3, '三帧波光互不相同（动画成立）');
+  const fe = paintWaterTile(13, { n: true, s: true }, 1);
+  ok(fe.length > f[1].length, '带岸线的水帧正常（岸边描边）');
+}
+
 /* ================= v0.13.0 旌旗武韵：战斗动作特效 / 比武台门楼 v2 ================= */
 
 section('战斗动作特效');

@@ -10,6 +10,7 @@ import {
 import { SHOPS, goodsLabel, buyItem } from './core/shop.js';
 import { makeQuestBook, onKills, npcQuestAction, deliverQuest, acceptQuest } from './core/quest.js';
 import { routeForNpc, resolveTravel } from './core/world.js';
+import { DAY_CYCLE } from './core/daycycle.js';
 import { drawQuestPanel, drawTravelConfirm, TRAVEL_BTN } from './render/ui.js';
 import { buildSprites, drawWorld } from './render/game.js';
 import { drawHUD, buildMinimap, ACTION_BAR, drawDialog, drawPersonPanel, drawBagPanel, bagItemRect, drawShopPanel, drawGuardiansPanel, shopRowRect, guardRowRect } from './render/ui.js';
@@ -729,6 +730,7 @@ if (qs.get('debug') === '1') {
     const npcIdx = parseInt(qs.get('npc') || '2', 10);
     const shopNpc = () => npcs.find(n => n.shop === (qs.get('shopid') || 'grocery')) || npcs[2];
     if (qs.get('talk') === '1' && npcs.length) openDialog(npcs[npcIdx] || npcs[2]);
+    if (qs.get('tphase')) G.time = parseFloat(qs.get('tphase')) * DAY_CYCLE; // 截图用：0.37 昼 / 0.84 夜
     if (qs.get('guard') === '1') roster.push(attachActorFields(makeGuardian('treant', '树妖', 2), hero.x + 30, hero.y + 12));
     if (qs.get('shop') === '1' && npcs.length) openShop(shopNpc());
     if (qs.get('panel') === 'person') G.panel = 'person';

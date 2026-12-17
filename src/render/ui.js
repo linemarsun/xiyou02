@@ -4,6 +4,7 @@
 
 import { VIEW_W, VIEW_H, TILE, PAL } from '../core/constants.js';
 import { worldMinimapColors } from '../core/world.js';
+import { dayTint } from '../core/daycycle.js';
 
 const FONT = '"KaiTi", "STKaiti", "FangSong", "SimSun", serif';
 
@@ -185,6 +186,17 @@ export function drawHUD(ctx, G) {
   ctx.fillText(sceneName, VIEW_W / 2 + 1, 17);
   ctx.fillStyle = '#f2e6c8';
   ctx.fillText(sceneName, VIEW_W / 2, 16);
+  // 时辰徽记（昼夜循环：卯/午/酉/子）
+  {
+    const tint = dayTint(G.time || 0);
+    ctx.font = '9px \"KaiTi\", \"SimSun\", serif';
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(VIEW_W / 2 - 26, 21, 52, 12);
+    ctx.strokeStyle = 'rgba(201,162,39,0.5)';
+    ctx.strokeRect(VIEW_W / 2 - 25.5, 21.5, 51, 11);
+    ctx.fillStyle = tint.id === 'night' ? '#9ab4e8' : tint.id === 'dusk' ? '#f0b070' : '#f4df9a';
+    ctx.fillText(tint.name, VIEW_W / 2, 30);
+  }
   ctx.textAlign = 'left';
 
   /* 底部操作栏（小图标 + 小字） */
@@ -241,7 +253,7 @@ export function drawHUD(ctx, G) {
   ctx.font = `9px ${FONT}`;
   ctx.textAlign = 'right';
   const htx = Math.floor(hero.x / TILE), hty = Math.floor(hero.y / TILE);
-  shadowText(ctx, `长安 (${htx}, ${hty})`, VIEW_W - 6, VIEW_H - 6, 'rgba(232,220,190,0.9)');
+  shadowText(ctx, `${world.name || ''} (${htx}, ${hty})`, VIEW_W - 6, VIEW_H - 6, 'rgba(232,220,190,0.9)');
   ctx.textAlign = 'left';
 }
 
