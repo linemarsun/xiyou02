@@ -11,8 +11,9 @@ import { SHOPS, goodsLabel, buyItem } from './core/shop.js';
 import { makeQuestBook, onKills, npcQuestAction, deliverQuest, acceptQuest } from './core/quest.js';
 import { routeForNpc, resolveTravel } from './core/world.js';
 import { DAY_CYCLE } from './core/daycycle.js';
-import { drawQuestPanel, drawTravelConfirm, TRAVEL_BTN } from './render/ui.js';
+import { drawQuestPanel, drawTravelConfirm, TRAVEL_BTN, SHOP_PAGE, forgeBtnRect, FORGE_SLOTS, shopPageCount } from './render/ui.js';
 import { gearTintFor, makeGear } from './core/gear.js';
+import { forgeItem } from './core/gear.js';
 import { buildSprites, drawWorld } from './render/game.js';
 import { drawHUD, buildMinimap, ACTION_BAR, drawDialog, drawPersonPanel, drawBagPanel, bagItemRect, drawShopPanel, drawGuardiansPanel, shopRowRect, guardRowRect } from './render/ui.js';
 import { drawBattle, BATTLE_MENU, hitEnemy } from './render/battle.js';
@@ -363,6 +364,7 @@ function confirmTravel() {
 }
 
 function openShop(npc) {
+  G.shopPage = 0;
   const shop = SHOPS[npc.shop];
   if (!shop) return;
   G.shopData = { id: npc.shop, ...shop };
@@ -507,10 +509,32 @@ canvas.addEventListener('mousedown', e => {
       return;
     }
     if (G.panel === 'shop') {
-      const goods = G.shopData ? G.shopData.goods : [];
+      const inR = (r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+      // 分页
+      const pages = shopPageCount(G.shopRows || []);
+      if (pages > 1) {
+        if (inR(SHOP_PAGE.prev)) { G.shopPage = Math.max(0, (G.shopPage || 0) - 1); return; }
+        if (inR(SHOP_PAGE.next)) { G.shopPage = Math.min(pages - 1, (G.shopPage || 0) + 1); return; }
+      }
+      // 锻造（铁匠铺）
+      if (G.shopData && G.shopData.id === 'smith') {
+        for (let i = 0; i < FORGE_SLOTS.length; i++) {
+          if (inR(forgeBtnRect(i))) {
+            const res = forgeItem(hero, FORGE_SLOTS[i]);
+            if (res.ok) pushMsg('【锻造】' + res.msg, '#ffb44a');
+            else pushMsg('【锻造】' + res.msg, '#9a8a60');
+            saveGame();
+            return;
+          }
+        }
+      }
+      // 商品行（当前页）
+      const rows = G.shopRows || [];
+      const page = Math.min(G.shopPage || 0, shopPageCount(rows) - 1);
+      const goods = G.shopData ? G.shopData.goods.slice(page * 6, page * 6 + 6) : [];
       for (let i = 0; i < goods.length; i++) {
         const r = shopRowRect(i);
-        if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) {
+        if (inR(r)) {
           const res = buyItem(hero, G.shopData.id, goods[i].id);
           if (res.ok) {
             pushMsg('【购买】' + res.msg, '#8ae08a');
@@ -750,7 +774,10 @@ if (qs.get('debug') === '1') {
       rebuildHeroSprites();
     }
     if (qs.get('guard') === '1') roster.push(attachActorFields(makeGuardian('treant', '树妖', 2), hero.x + 30, hero.y + 12));
-    if (qs.get('shop') === '1' && npcs.length) openShop(shopNpc());
+    if (qs.get('shop') !== null && npcs.length) {
+      const idx = qs.get('shop') === '1' ? 2 : (parseInt(qs.get('shop'), 10) || 2);
+      openShop(npcs[Math.max(0, Math.min(npcs.length - 1, idx))]);
+    }
     if (qs.get('panel') === 'person') G.panel = 'person';
     if (qs.get('panel') === 'bag') G.panel = 'bag';
     if (qs.get('panel') === 'quest') G.panel = 'quest';

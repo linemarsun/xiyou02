@@ -22,7 +22,7 @@ import { dayTint } from '../core/daycycle.js';
 import { normalize, makeSprite, makeTileSprite, mirrorSprite } from './sprites.js';
 import { paintHero, HERO_W, HERO_H } from '../core/art_hero.js';
 import { paintPet, PET_W, PET_H } from '../core/art_pet.js';
-import { paintTreant, paintWildDog, paintBandit } from '../core/art_monster.js';
+import { paintTreant, paintWildDog, paintBandit, paintShanXiao, paintSpider, paintTurtle } from '../core/art_monster.js';
 import { phaseFor, dirOf, mirrored } from '../core/actors.js';
 
 // NPC 换装表（复用剑侠客骨架；role 驱动职业造型：盔甲/官帽/袈裟/发髻披帛/布巾围裙/员外巾/方巾/道冠/斗笠/缠头……）
@@ -334,6 +334,9 @@ export function buildSprites(world, heroTint = null) {
   S.monsters.treant = makeSprite(normalize(paintTreant(), 13, 36));
   S.monsters.wildDog = makeSprite(normalize(paintWildDog(), 14, 18));
   S.monsters.bandit = makeSprite(normalize(paintBandit(), 11, 48));
+  S.monsters.shanxiao = makeSprite(normalize(paintShanXiao(), 10, 30));
+  S.monsters.spider = makeSprite(normalize(paintSpider(), 12, 18));
+  S.monsters.turtle = makeSprite(normalize(paintTurtle(), 13, 18));
   return S;
 }
 

@@ -11,10 +11,12 @@ export const FLEE_RATE = 0.7;
 export const CRIT_RATE = 0.08, CRIT_MULT = 1.5;
 // 捕捉：基础概率 + 残血加成；山贼（人形）不可捕捉
 export const CAPTURE_FLOOR = 0.22, CAPTURE_BLEED = 0.55;
-const CAPTURABLE = { treant: true, wildDog: true, bandit: false, seaWorm: true, toad: true };
+const CAPTURABLE = { treant: true, wildDog: true, bandit: false, seaWorm: true, toad: true, shanxiao: true, spider: true, turtle: true };
 export function captureRate(target) {
-  if (!CAPTURABLE[target.sprite]) return 0;
-  return CAPTURE_FLOOR + (1 - target.hp / target.maxHp) * CAPTURE_BLEED;
+  const sprite = target.sprite || target.id; // 战斗单位 / monsterAt 产物均可用
+  if (!CAPTURABLE[sprite]) return 0;
+  const hp = target.hp === undefined ? target.maxHp : target.hp;
+  return CAPTURE_FLOOR + (1 - hp / target.maxHp) * CAPTURE_BLEED;
 }
 
 // 怪物模板（lv 缩放：每级 hp+18% atk+15%）
@@ -24,6 +26,9 @@ export const MONSTERS = {
   bandit:  { name: '山贼', baseHp: 85, atk: 18, def: 7, spd: 9,  xp: 40, gold: 22 },
   seaWorm: { name: '海毛虫', baseHp: 48, atk: 16, def: 4, spd: 10, xp: 22, gold: 10 },
   toad:    { name: '蛤蟆精', baseHp: 75, atk: 19, def: 7, spd: 8,  xp: 36, gold: 18 },
+  shanxiao: { name: '山魈', baseHp: 95, atk: 21, def: 8, spd: 10, xp: 55, gold: 30 },
+  spider:  { name: '蜘蛛精', baseHp: 62, atk: 17, def: 6, spd: 12, xp: 42, gold: 20 },
+  turtle:  { name: '海龟', baseHp: 120, atk: 14, def: 13, spd: 5, xp: 48, gold: 26 },
 };
 
 // 物品表

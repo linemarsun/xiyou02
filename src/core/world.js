@@ -169,6 +169,8 @@ export const EAST_POOL = [
   { id: 'wildDog', w: 5, lv: 1 },
   { id: 'treant',  w: 4, lv: 1 },
   { id: 'bandit',  w: 2, lv: 2 },
+  { id: 'spider',  w: 3, lv: 2 },
+  { id: 'shanxiao', w: 2, lv: 3 },
 ];
 
 // 地图注册表
@@ -612,6 +614,7 @@ export const T_SAND = 12, T_SANDROAD = 13;
 export const AOLAI_POOL = [
   { id: 'seaWorm', w: 5, lv: 2 },
   { id: 'toad',    w: 4, lv: 3 },
+  { id: 'turtle',  w: 3, lv: 4 },
 ];
 
 // 传送航线（车夫/船夫付费传送；spawn 为到达点）

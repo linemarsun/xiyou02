@@ -351,8 +351,10 @@ export function drawPersonPanel(ctx, hero) {
     ctx.fillStyle = '#a8956a';
     ctx.fillText(label, x + 152, yy);
     const id = gear[slot];
-    ctx.fillStyle = id ? '#e8dcbc' : '#6e665a';
-    ctx.fillText(id ? (id.length > 5 ? id.slice(0, 5) : id) : '空', x + 182, yy);
+    const lv = id ? (gear[slot + 'Lv'] || 0) : 0;
+    const shown = id ? (id.length > 4 ? id.slice(0, 4) : id) + (lv ? '+' + lv : '') : '空';
+    ctx.fillStyle = lv ? '#ffb44a' : (id ? '#e8dcbc' : '#6e665a');
+    ctx.fillText(shown, x + 182, yy);
   });
   ctx.font = `10px ${FONT}`;
   ctx.textAlign = 'center';
@@ -406,7 +408,15 @@ export function drawBagPanel(ctx, hero) {
 /* ================= v0.3.0 追加：商店面板 / 守护栏面板 ================= */
 
 // —— 商店面板 ——
-export const SHOP_PANEL = { x: VIEW_W / 2 - 136, y: 30, w: 272, h: 214 };
+export const SHOP_PANEL = { x: VIEW_W / 2 - 136, y: 24, w: 272, h: 236 };
+export const SHOP_PAGE = { prev: { x: 0, y: 0, w: 22, h: 18 }, next: { x: 0, y: 0, w: 22, h: 18 } };
+SHOP_PAGE.prev.x = SHOP_PANEL.x + SHOP_PANEL.w - 56; SHOP_PAGE.prev.y = SHOP_PANEL.y + 8;
+SHOP_PAGE.next.x = SHOP_PANEL.x + SHOP_PANEL.w - 30; SHOP_PAGE.next.y = SHOP_PANEL.y + 8;
+export const FORGE_SLOTS = ['weapon', 'helmet', 'armor', 'boots', 'trinket'];
+export function forgeBtnRect(i) {
+  return { x: SHOP_PANEL.x + 12 + i * 50, y: SHOP_PANEL.y + 212, w: 46, h: 20 };
+}
+export function shopPageCount(rows) { return Math.max(1, Math.ceil(rows.length / 6)); }
 export function shopRowRect(i) {
   return { x: SHOP_PANEL.x + 8, y: SHOP_PANEL.y + 38 + i * 28, w: SHOP_PANEL.w - 16, h: 24 };
 }
@@ -417,30 +427,69 @@ export function drawShopPanel(ctx, G) {
   panel(ctx, x, y, w, h, 0.94);
   ctx.font = `bold 13px ${FONT}`;
   ctx.fillStyle = '#f4df9a';
-  ctx.fillText(shop.name + ' · 银两 ' + hero.gold + ' 文', x + 14, y + 23);
+  ctx.fillText(shop.name, x + 14, y + 23);
+  ctx.font = `11px ${FONT}`;
+  ctx.fillStyle = '#e8dcbc';
+  ctx.fillText('银两 ' + hero.gold + ' 文', x + 150, y + 23);
   ctx.strokeStyle = 'rgba(110,86,40,0.7)';
   ctx.beginPath(); ctx.moveTo(x + 14, y + 30); ctx.lineTo(x + w - 14, y + 30); ctx.stroke();
-  ctx.font = `11px ${FONT}`;
-  (G.shopRows || []).forEach((info, i) => {
+  // 商品行（每页 6 行）
+  const rows = G.shopRows || [];
+  const pages = shopPageCount(rows);
+  const page = Math.min(G.shopPage || 0, pages - 1);
+  rows.slice(page * 6, page * 6 + 6).forEach((info, i) => {
     const r = shopRowRect(i);
     ctx.fillStyle = 'rgba(201,162,39,0.12)';
     ctx.fillRect(r.x, r.y, r.w, r.h);
-    ctx.strokeStyle = 'rgba(201,162,39,0.42)';
+    ctx.strokeStyle = 'rgba(201,162,39,0.4)';
     ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
-    ctx.fillStyle = '#ece2c8';
-    ctx.fillText(info.name, r.x + 10, r.y + 17);
-    ctx.fillStyle = '#a8956a';
-    ctx.fillText(info.detail.slice(0, 12), r.x + 86, r.y + 17);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#f4df9a';
-    ctx.fillText(info.price + ' 文', r.x + r.w - 10, r.y + 17);
-    ctx.textAlign = 'left';
+    ctx.fillStyle = '#e8dcc0';
+    ctx.fillText(info.name, r.x + 8, r.y + 16);
+    ctx.fillStyle = '#9a8a60';
+    ctx.fillText(info.detail.slice(0, 13), r.x + 84, r.y + 16);
+    ctx.fillStyle = '#f0c060';
+    ctx.fillText(info.price + '文', r.x + r.w - 40, r.y + 16);
   });
-  ctx.font = `10px ${FONT}`;
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#a8956a';
-  ctx.fillText('点击货物购买 · 点击空白关闭', x + w / 2, y + h - 9);
-  ctx.textAlign = 'left';
+  // 分页按钮
+  if (pages > 1) {
+    for (const [btn, ch] of [[SHOP_PAGE.prev, '◀'], [SHOP_PAGE.next, '▶']]) {
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+      ctx.strokeStyle = 'rgba(201,162,39,0.6)';
+      ctx.strokeRect(btn.x + 0.5, btn.y + 0.5, btn.w - 1, btn.h - 1);
+      ctx.fillStyle = '#f4df9a';
+      ctx.fillText(ch, btn.x + 8, btn.y + 13);
+    }
+
+  }
+  // 铁匠铺锻造行（五槽位强化按钮）
+  const gear = hero.gear || {};
+  if (shop.id === 'smith') {
+    ctx.font = `10px ${FONT}`;
+    ctx.fillStyle = '#f4df9a';
+    ctx.fillText('— 锻 造 —', x + 14, y + 206);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#a8956a';
+    ctx.fillText((pages > 1 ? '第 ' + (page + 1) + '/' + pages + ' 页 · ' : '') + '点击强化 · ' + forgeCost('weapon', gear.weaponLv || 0) + ' 文起 · 上限 +3', x + w - 14, y + 206);
+    ctx.textAlign = 'left';
+    FORGE_SLOTS.forEach((slot, i) => {
+      const r = forgeBtnRect(i);
+      const id = gear[slot];
+      const lv = gear[slot + 'Lv'] || 0;
+      const label = { weapon: '武器', helmet: '头盔', armor: '铠甲', boots: '靴子', trinket: '佩饰' }[slot];
+      ctx.fillStyle = id ? 'rgba(120,60,26,0.75)' : 'rgba(30,26,18,0.6)';
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.strokeStyle = id ? 'rgba(232,201,106,0.8)' : 'rgba(110,100,80,0.4)';
+      ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+      ctx.font = `9px ${FONT}`;
+      ctx.fillStyle = id ? '#f4df9a' : '#6e665a';
+      ctx.fillText(id ? label + '+' + lv : label, r.x + 8, r.y + 13);
+      ctx.font = `10px ${FONT}`;
+    });
+  } else {
+    ctx.fillStyle = '#a8956a';
+    ctx.fillText('点击空白处关闭', x + w / 2, y + h - 7);
+  }
 }
 
 // —— 守护栏面板 ——
@@ -485,6 +534,7 @@ export function drawGuardiansPanel(ctx, roster, activePet) {
 /* ================= v0.11.0 追加：任务面板 ================= */
 
 import { questRows } from '../core/quest.js';
+import { forgeCost } from '../core/gear.js';
 
 export const QUEST_PANEL = { x: VIEW_W / 2 - 130, y: 26, w: 260, h: 232 };
 

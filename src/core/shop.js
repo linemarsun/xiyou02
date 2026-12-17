@@ -67,20 +67,6 @@ export function buyItem(hero, shopId, goodsId) {
     if (!res.ok) return res;
     return { ok: true, msg: `${res.msg}（花费 ${g.price} 文）` };
   }
-  if (g.kind === 'weapon') {
-    const w = WEAPONS[goodsId];
-    if (!w) return { ok: false, msg: '此剑尚未铸好' };
-    if (hero.weapon && WEAPONS[hero.weapon].atk >= w.atk) {
-      return { ok: false, msg: `你已有更趁手的兵刃（${hero.weapon}）` };
-    }
-    hero.gold -= g.price;
-    const oldAtk = hero.weapon ? WEAPONS[hero.weapon].atk : 0;
-    hero.atk = hero.atk - oldAtk + w.atk;
-    if (!hero.gear) hero.gear = makeGear();
-    hero.gear.weapon = goodsId;
-    hero.weapon = goodsId;
-    return { ok: true, msg: `装备${goodsId}（攻击 +${w.atk - oldAtk}），花费 ${g.price} 文` };
-  }
   return { ok: false, msg: '未知货物' };
 }
 
@@ -88,7 +74,7 @@ export function buyItem(hero, shopId, goodsId) {
 export function goodsLabel(g) {
   if (g.kind === 'item') {
     const def = ITEMS[g.id];
-    return { name: g.id, detail: def ? def.desc : '', price: g.price };
+    return { name: g.id, detail: def ? def.desc : (g.flavor || ''), price: g.price };
   }
   if (GEAR_KINDS[g.kind]) {
     const d = GEAR_KINDS[g.kind].table[g.id];

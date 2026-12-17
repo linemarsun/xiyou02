@@ -42,8 +42,16 @@ export const TRINKETS = {
     tint: { tassel: '#5aa88a', tasselDark: '#3a7860' } },
 };
 
+// —— 武器（主属性 atk；迁移自 shop.js 统一入 gear 体系）——
+export const WEAPONS = {
+  '铁剑':  { price: 80,  atk: 6,  desc: '百炼铁剑，攻击 +6' },
+  '青锋剑': { price: 260, atk: 14, desc: '寒光凛冽，攻击 +14' },
+  '七星宝剑': { price: 700, atk: 26, desc: '剑气如虹，攻击 +26' },
+};
+
 // 槽位注册表（kind → { table, slot }）
 export const GEAR_KINDS = {
+  weapon: { table: WEAPONS, slot: 'weapon', label: '武器' },
   helmet: { table: HELMETS, slot: 'helmet', label: '头盔' },
   armor:  { table: ARMORS,  slot: 'armor',  label: '铠甲' },
   boots:  { table: BOOTS,   slot: 'boots',  label: '靴子' },
@@ -51,11 +59,48 @@ export const GEAR_KINDS = {
 };
 
 // 主属性键（"更好"判定依据）
-const PRIMARY = { helmet: 'def', armor: 'def', boots: 'spd', trinket: 'hp' };
+const PRIMARY = { weapon: 'atk', helmet: 'def', armor: 'def', boots: 'spd', trinket: 'hp' };
 
 // 空装备栏
 export function makeGear() {
-  return { weapon: null, helmet: null, armor: null, boots: null, trinket: null };
+  return { weapon: null, helmet: null, armor: null, boots: null, trinket: null,
+           weaponLv: 0, helmetLv: 0, armorLv: 0, bootsLv: 0, trinketLv: 0 };
+}
+
+// —— 锻造强化 —— 每级主属性 +50%（向上取整），上限 +3；费用 50×(lv+1)²
+export const FORGE_CAP = 3;
+export function forgePerLevel(kind, id) {
+  const reg = GEAR_KINDS[kind];
+  const def = reg && reg.table[id];
+  if (!def) return 0;
+  return Math.max(1, Math.ceil((def[PRIMARY[kind]] || 0) * 0.5));
+}
+export function forgeCost(slot, lv) {
+  return 50 * (lv + 1) * (lv + 1);
+}
+
+// 锻造：hero 为长期状态（gear/gearLv 与属性都在其上）
+export function forgeItem(hero, slot) {
+  if (!hero.gear || !hero.gear[slot]) return { ok: false, msg: '这个部位还没有穿戴装备' };
+  const kind = Object.keys(GEAR_KINDS).find(k => GEAR_KINDS[k].slot === slot);
+  const id = hero.gear[slot];
+  const lv = hero.gear[slot + 'Lv'] || 0;
+  if (lv >= FORGE_CAP) return { ok: false, msg: `${id} 已锻造至 +${FORGE_CAP}，无法再强化` };
+  const cost = forgeCost(slot, lv);
+  if (hero.gold < cost) return { ok: false, msg: `锻造需 ${cost} 文，银两不足` };
+  hero.gold -= cost;
+  const add = forgePerLevel(kind, id);
+  hero.gear[slot + 'Lv'] = lv + 1;
+  applyBonus(hero, kind, add); // 主属性增量（trinket 主属性 hp → maxHp）
+  return { ok: true, msg: `锻造成功！${id} 强化至 +${lv + 1}（${PRIMARY[kind].toUpperCase()} +${add}），花费 ${cost} 文` };
+}
+
+// 主属性增量结算（复用穿戴的属性通道）
+function applyBonus(hero, kind, amount) {
+  const key = PRIMARY[kind];
+  if (key === 'hp') { hero.maxHp += amount; hero.hp += amount; }
+  else if (key === 'mp') { hero.maxMp += amount; hero.mp += amount; }
+  else if (hero[key] !== undefined) hero[key] += amount;
 }
 
 // 穿戴判定与结算（hero 传长期状态；kind 为 GEAR_KINDS 键）
@@ -66,11 +111,15 @@ export function equipGear(hero, kind, id) {
   if (!def) return { ok: false, msg: '没有这件装备' };
   if (!hero.gear) hero.gear = makeGear();
   const cur = hero.gear[reg.slot];
+  if (hero.gold < def.price) return { ok: false, msg: `银两不足（还差 ${def.price - hero.gold} 文）` };
   if (cur) {
     const curDef = reg.table[cur];
     const pv = def[PRIMARY[kind]] || 0, cv = curDef[PRIMARY[kind]] || 0;
     if (cv >= pv) return { ok: false, msg: `你已穿着更好的${reg.label}（${cur}）` };
-    // 换装：先卸旧属性
+    // 换装：先卸旧属性（含锻造加成），锻造等级清零
+    const oldLv = hero.gear[reg.slot + 'Lv'] || 0;
+    if (oldLv > 0) applyBonus(hero, kind, -forgePerLevel(kind, cur) * oldLv);
+    hero.gear[reg.slot + 'Lv'] = 0;
     for (const k of ['atk', 'def', 'spd']) {
       if (curDef[k]) hero[k] -= curDef[k];
     }
@@ -86,6 +135,7 @@ export function equipGear(hero, kind, id) {
   for (const k of ['hp', 'mp']) {
     if (def[k]) { hero['max' + (k === 'hp' ? 'Hp' : 'Mp')] += def[k]; hero[k === 'hp' ? 'hp' : 'mp'] += def[k]; }
   }
+  if (reg.slot === 'weapon') hero.weapon = id; // 旧字段兼容
   return { ok: true, msg: `穿上${id}！${def.desc}` };
 }
 

@@ -181,3 +181,86 @@ export function paintToad() {
   out.push(R(0, 15, 4, 2, G1), R(22, 15, 4, 2, G1));
   return out;
 }
+
+// 山魈：东郊新怪，蓝面红毛猿形鬼怪（20×30）——高大驼背、白眉獠牙
+export function paintShanXiao() {
+  const W = 20, H = 30;
+  const out = [];
+  const OUT = '#16100c';
+  const F1 = '#a8442c', F2 = '#7e3020', F3 = '#c45a3a';       // 红毛三阶
+  const M1 = '#3e6a8e', M2 = '#2c4e6c';                        // 蓝面
+  // 头（驼背前倾）+ 红毛轮廓锯齿
+  out.push(R(5, 0, 10, 4, F2), R(4, 3, 12, 3, F1));
+  out.push(R(6, 1, 8, 3, M2), R(7, 2, 6, 3, M1));              // 蓝脸
+  out.push(R(7, 3, 2, 1, '#e8e4d8'), R(11, 3, 2, 1, '#e8e4d8')); // 白眉
+  out.push(R(8, 4, 1, 1, OUT), R(11, 4, 1, 1, OUT));           // 眼
+  out.push(R(8, 5, 4, 1, '#d8cfc0'));                          // 鼻梁
+  out.push(R(7, 6, 6, 1, OUT), R(8, 7, 1, 2, '#e8e4d8'), R(11, 7, 1, 2, '#e8e4d8')); // 嘴+獠牙
+  // 长毛披身（躯干，锯齿缘）
+  out.push(R(3, 6, 14, 14, F1));
+  out.push(R(2, 8, 16, 10, F1));
+  for (let i = 0; i < 5; i++) out.push(R(2 + i * 3, 5 + (i % 2), 2, 2, F3)); // 受光毛簇
+  noise(out, 3, 8, 14, 12, [F2, F3, F2], 0.5, 41);
+  // 长臂（垂地）
+  out.push(R(1, 12, 3, 12, F2), R(0, 22, 3, 4, M1));           // 左臂+爪
+  out.push(R(16, 12, 3, 12, F2), R(17, 22, 3, 4, M1));         // 右臂+爪
+  // 短腿
+  out.push(R(6, 20, 3, 8, F2), R(11, 20, 3, 8, F2));
+  out.push(R(5, 28, 4, 2, M2), R(11, 28, 4, 2, M2));           // 脚
+  return out;
+}
+
+// 蜘蛛精：东郊新怪，圆腹八足毒蛛（24×18）
+export function paintSpider() {
+  const W = 24, H = 18;
+  const out = [];
+  const OUT = '#101418';
+  const B1 = '#3a2e52', B2 = '#2a2240', B3 = '#4e3e6e';        // 紫黑三阶
+  const MARK = '#c4b04a';                                       // 背斑
+  // 八足（左右各四，关节两段）
+  for (const [bx, k] of [[2, 0], [4, 1], [6, 2], [8, 3]]) {
+    out.push(R(bx, 8 + k, 3, 2, B1), R(bx - 1, 11 + k, 2, 3, B2));
+    out.push(R(W - bx - 3, 8 + k, 3, 2, B1), R(W - bx - 1, 11 + k, 2, 3, B2));
+  }
+  // 圆腹（大）
+  out.push(R(7, 3, 10, 10, B1), R(6, 5, 12, 6, B1));
+  out.push(R(8, 4, 8, 3, B3));                                  // 受光背
+  out.push(R(10, 6, 4, 4, MARK), R(11, 7, 2, 2, '#e8d86a'));    // 背斑（沙漏纹）
+  noise(out, 7, 4, 10, 8, [B2, B3], 0.35, 53);
+  // 头胸 + 六眼 + 螯
+  out.push(R(9, 1, 6, 4, B2), R(10, 1, 4, 2, B1));
+  out.push(R(10, 2, 1, 1, '#d84a3a'), R(12, 2, 1, 1, '#d84a3a'), R(14, 2, 1, 1, '#d84a3a'));
+  out.push(R(8, 5, 2, 2, B1), R(14, 5, 2, 2, B1));              // 螯肢
+  // 纺器
+  out.push(R(11, 13, 2, 2, B2));
+  return out;
+}
+
+// 海龟：傲来新怪，玄武雏种，高防壳甲（26×18）
+export function paintTurtle() {
+  const W = 26, H = 18;
+  const out = [];
+  const OUT = '#0e1a16';
+  const S1 = '#3e7e5a', S2 = '#2c5e42', S3 = '#569e70';        // 壳三阶
+  const S4 = '#6e8a58';                                         // 壳缘
+  const SK1 = '#7ea888', SK2 = '#5e8868';                       // 皮肤
+  // 壳（大椭圆 + 六角纹）
+  out.push(R(5, 2, 16, 10, S1), R(4, 4, 18, 6, S1));
+  out.push(R(6, 2, 14, 2, S3), R(7, 8, 12, 2, S2));
+  for (const [hx, hy] of [[8, 4], [13, 4], [18, 4], [10, 7], [15, 7]]) {
+    out.push(R(hx, hy, 3, 2, S2), R(hx, hy, 3, 1, S3));
+  }
+  out.push(R(4, 10, 18, 2, S4));                                // 壳缘
+  // 头（右向）
+  out.push(R(20, 5, 5, 5, SK1), R(22, 6, 3, 3, SK1));
+  out.push(R(23, 6, 1, 1, OUT));                                // 眼
+  out.push(R(24, 8, 2, 1, SK2));                                // 嘴
+  // 四鳍
+  out.push(R(3, 5, 3, 3, SK1), R(1, 6, 2, 2, SK2));             // 前左
+  out.push(R(20, 12, 4, 3, SK1));                               // 后右
+  out.push(R(6, 12, 4, 3, SK1), R(7, 15, 3, 2, SK2));           // 后左
+  out.push(R(14, 12, 3, 2, SK2));                               // 前右小
+  // 尾
+  out.push(R(2, 10, 3, 2, SK2));
+  return out;
+}

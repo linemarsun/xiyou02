@@ -39,7 +39,7 @@ import { BATTLE_MENU, hitEnemy, unitPos } from '../src/render/battle.js';
 import { SHOPS, WEAPONS, buyItem, goodsLabel } from '../src/core/shop.js';
 import { makeGuardian, captureRate } from '../src/core/battle.js';
 import { QUESTS, makeQuestBook, questState, acceptQuest, onKills, deliverQuest, npcQuestAction, questRows } from '../src/core/quest.js';
-import { AOLAI_W, AOLAI_H, TRAVEL_ROUTES, routeForNpc, resolveTravel, AOLAI_POOL } from '../src/core/world.js';
+import { AOLAI_W, AOLAI_H, TRAVEL_ROUTES, routeForNpc, resolveTravel, AOLAI_POOL, EAST_POOL } from '../src/core/world.js';
 import { paintSeaWorm, paintToad } from '../src/core/art_monster.js';
 import { paintSandTile, paintPalmTree } from '../src/core/pixel.js';
 import { TRAVEL_BOX, TRAVEL_BTN } from '../src/render/ui.js';
@@ -640,9 +640,9 @@ section('长安东郊与多地图');
   // 遇敌随机表
   const pool = east.monsterPool;
   const enc = rollEncounter(pool, () => 0.99);
-  ok(enc.length === 1 && enc[0].id === 'bandit', '权重抽取尾段命中山贼');
+  ok(enc.length === 1 && enc[0].id === 'shanxiao', '权重抽取尾段命中山魈（新增怪）');
   const enc2 = rollEncounter(pool, (() => { let i = 0; const s = [0.1, 0.2, 0.3, 0.4]; return () => s[i++ % s.length]; })());
-  ok(enc2.length === 2 && enc2.every(e => ['wildDog', 'treant', 'bandit'].includes(e.id)), '概率双怪编队且种类合法');
+  ok(enc2.length === 2 && enc2.every(e => EAST_POOL.some(m => m.id === e.id)), '概率双怪编队且种类合法');
 }
 
 section('怪物像素画师');
@@ -900,11 +900,14 @@ section('水波动画帧');
 /* ================= v0.15.0 披挂上阵：装备防具体系 ================= */
 
 import { HELMETS, ARMORS, BOOTS, TRINKETS, GEAR_KINDS, makeGear, equipGear, gearTintFor } from '../src/core/gear.js';
+import { forgeItem, forgeCost, forgePerLevel, FORGE_CAP } from '../src/core/gear.js';
+import { paintShanXiao, paintSpider, paintTurtle } from '../src/core/art_monster.js';
 
 section('装备防具体系');
 {
   const g1 = makeHeroState('装备侠');
   g1.gear = makeGear();
+  g1.gold = 3000; // 测试军资
   const r1 = equipGear(g1, 'armor', '粗布长衫');
   ok(r1.ok && g1.def === 6 + 3 && g1.maxHp === 100 + 10 && g1.gear.armor === '粗布长衫', '穿铠甲加成到位');
   const r2 = equipGear(g1, 'armor', '硬皮甲');
@@ -927,7 +930,7 @@ section('装备防具体系');
   ok(tint0 === null, '无装备无覆盖色');
   // 商店上架
   const smith = SHOPS.smith;
-  ok(smith.goods.filter(x => GEAR_KINDS[x.kind]).length === 9, '铁匠铺上架盔甲靴九件');
+  ok(smith.goods.filter(x => GEAR_KINDS[x.kind]).length === 12, '铁匠铺上架武器盔甲靴十二件');
   ok(SHOPS.grocery.goods.filter(x => x.kind === 'trinket').length === 3, '杂货铺上架佩饰三件');
   const label = goodsLabel({ kind: 'helmet', id: '精铁头盔', price: 180 });
   ok(label.name === '精铁头盔' && label.detail.includes('防御'), '装备行文案正常');
@@ -939,6 +942,53 @@ section('装备防具体系');
   ok(rb.ok && buyer.gold === 120 && buyer.def === 12 && buyer.gear.helmet === '精铁头盔', '商店购买装备即穿戴');
   const rb2 = buyItem(buyer, 'smith', '鎏金凤翅盔');
   ok(!rb2.ok && buyer.gold === 120, '银两不足拒绝购买');
+}
+
+/* ================= v0.16.0 神兵利器：锻造强化 / 新守护与怪物 ================= */
+
+section('新增守护与怪物（山魈/蜘蛛精/海龟）');
+{
+  for (const [id, fn, dims] of [['shanxiao', paintShanXiao, [20, 30]], ['spider', paintSpider, [24, 18]], ['turtle', paintTurtle, [26, 18]]]) {
+    const rects = fn();
+    ok(rects.length >= 20, `${MONSTERS[id].name} 画师精修（${rects.length} 块）`);
+    ok(rects.every(r => Number.isFinite(r.x + r.y + r.w + r.h) && r.c), `${id} 色块数值合法`);
+  }
+  ok(MONSTERS.shanxiao && MONSTERS.spider && MONSTERS.turtle, '三种新怪注册表齐备');
+  ok(MONSTERS.turtle.def > MONSTERS.toad.def, '海龟高防定位（玄武雏种）');
+  ok(EAST_POOL.some(m => m.id === 'shanxiao') && EAST_POOL.some(m => m.id === 'spider'), '东郊池含山魈蜘蛛精');
+  ok(AOLAI_POOL.some(m => m.id === 'turtle'), '傲来池含海龟');
+  // 新怪可捕捉
+  const { captureRate, monsterAt } = await import('../src/core/battle.js');
+  const t = monsterAt('turtle', 1);
+  ok(captureRate(t) > 0, '海龟可捕捉入守护栏');
+}
+
+section('装备锻造强化');
+{
+  const f1 = makeHeroState('锻造侠');
+  f1.gold = 1500;
+  f1.gear = makeGear();
+  equipGear(f1, 'weapon', '青锋剑'); // atk 14+14=28，金 1240
+  const per = forgePerLevel('weapon', '青锋剑');
+  ok(per === 7, '武器每级锻造 +7（主属性 50%）');
+  ok(forgeCost('weapon', 0) === 50 && forgeCost('weapon', 1) === 200, '锻造费用 50/200/450 曲线');
+  const r1 = forgeItem(f1, 'weapon');
+  ok(r1.ok && f1.atk === 35 && f1.gear.weaponLv === 1 && f1.gold === 1190, '锻造 +1 属性与扣款');
+  forgeItem(f1, 'weapon');
+  const r3 = forgeItem(f1, 'weapon');
+  ok(r3.ok && f1.gear.weaponLv === 3 && f1.atk === 49, '锻造至 +3');
+  const r4 = forgeItem(f1, 'weapon');
+  ok(!r4.ok && f1.gear.weaponLv === 3 && f1.atk === 49, '锻造上限 +3 拒绝');
+  // 换装：卸锻造加成 + 等级清零
+  f1.gold = 1200;
+  equipGear(f1, 'weapon', '七星宝剑');
+  ok(f1.atk === 14 + 26 && f1.gear.weaponLv === 0, '换武器卸锻造加成并清零等级');
+  // 防具锻造（主属性 def）
+  f1.gold = 1200; // 补足军资
+  equipGear(f1, 'helmet', '精铁头盔'); // def 6
+  const before = f1.def;
+  forgeItem(f1, 'helmet');
+  ok(f1.def === before + 3, '头盔锻造 def +3（6×50%）');
 }
 
 /* ================= v0.13.0 旌旗武韵：战斗动作特效 / 比武台门楼 v2 ================= */
