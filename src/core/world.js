@@ -85,7 +85,7 @@ export const ARCHWAYS = [
 
 // NPC 数据（skin 复用剑侠客骨架换装；dialog 为逐句台词；shop 关联商店）
 export const CHANGAN_NPCS = [
-  { name: '守门兵·甲', skin: 'guard', x: 53.4, y: 82.2, dir: 'up',
+  { name: '守门兵·甲', skin: 'guard', x: 53.4, y: 82.2, dir: 'up', quest: 'guardBandit',
     dialog: ['长安重地，不得喧哗。守好这明德门，才有太平日子。',
              '进了南门便是朱雀大街，一路向北可直抵皇城朱雀门。'] },
   { name: '守门兵·乙', skin: 'guard', x: 58.6, y: 82.2, dir: 'up',
@@ -94,7 +94,7 @@ export const CHANGAN_NPCS = [
   { name: '货郎·张', skin: 'vendor', x: 74.5, y: 14.2, dir: 'down', shop: 'grocery',
     dialog: ['客官上眼瞧瞧，针头线脑、金创药，通通有咧！',
              '出门在外，穷家富路，药可不能省。'] },
-  { name: '回春堂·华重生', skin: 'doctor', x: 90.5, y: 14.2, dir: 'down', shop: 'medicine',
+  { name: '回春堂·华重生', skin: 'doctor', x: 90.5, y: 14.2, dir: 'down', shop: 'medicine', quest: 'doctorTreant',
     dialog: ['本堂药材地道，金创药比别家便宜两文。',
              '伤病无小事，少了药可寸步难行哖。'] },
   { name: '张铁匠·老邱', skin: 'smith', x: 74.5, y: 22.6, dir: 'down', shop: 'smith',
@@ -130,7 +130,7 @@ export const CHANGAN_NPCS = [
   { name: '西市车夫', skin: 'boatman', x: 30.5, y: 35.5, dir: 'down',
     dialog: ['西市车夫听候差遣！将军府、长信坊、七巧坊都可去得。',
              '西市里香料珠宝最是齐全，少侠不妨四处逛逛。'] },
-  { name: '镖师·赛天威', skin: 'escort', x: 8.5, y: 62.5, dir: 'down',
+  { name: '镖师·赛天威', skin: 'escort', x: 8.5, y: 62.5, dir: 'down', quest: 'escortWolves',
     dialog: ['长信镖局，镖行天下！这长安城里没人不给三分薄面。',
              '走镖靠的是眼力，东郊一带最近不太平，遇上山贼万不可留手。'] },
   { name: '庙祝', skin: 'shrinekeeper', x: 44.5, y: 62.5, dir: 'down',

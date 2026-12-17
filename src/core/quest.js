@@ -1,0 +1,114 @@
+// 任务系统 —— 大话式任务链：接任务 → 打怪计数 → 回访交付领赏（纯逻辑，Node 可直测）
+// 状态机：locked（前置未完成）→ available（可接）→ active（进行中）→ done（可交付）→ rewarded（已领赏）
+
+// 任务注册表（giver 必须与 NPC name 精确对应）
+export const QUESTS = [
+  {
+    id: 'escortWolves',
+    giver: '镖师·赛天威',
+    title: '东郊除患',
+    give: '城外东郊野狗成患，商队都不敢走了。少侠若能除去三只野狗，镖局必有重谢！',
+    running: '野狗见了你都绕道了吧？还差些火候，再去会会它们。',
+    done: '好身手！这三只野狗算是除干净了。这是镖局的谢仪，请少侠收下！',
+    type: 'kill', target: 'wildDog', need: 3,
+    reward: { gold: 120, xp: 40, items: { '金创药': 2 } },
+    prereq: null,
+  },
+  {
+    id: 'doctorTreant',
+    giver: '回春堂·华重生',
+    title: '药引难求',
+    give: '小老儿配药缺一味"活木心"，只有东郊的树妖体内才有。劳烦少侠取来两枚，药钱翻倍奉还！',
+    running: '活木心要趁树妖元气未散时取，还差着呢，拜托了。',
+    done: '成色上佳的活木心！小老儿这就入药。诊金药钱一并奉上，另备了回魔丹两枚。',
+    type: 'kill', target: 'treant', need: 2,
+    reward: { gold: 150, xp: 60, items: { '回魔丹': 2 } },
+    prereq: null,
+  },
+  {
+    id: 'guardBandit',
+    giver: '守门兵·甲',
+    title: '缉拿山贼',
+    give: '近来有山贼在东郊劫道，行人都怕。少侠替官府拿下两个山贼，赏格一文不少！',
+    running: '山贼狡猾，少侠小心行事。拿下一个便算一功。',
+    done: '好样的！官府的赏格这就兑现，往后城门口见你，都算自己人！',
+    type: 'kill', target: 'bandit', need: 2,
+    reward: { gold: 200, xp: 80 },
+    prereq: 'escortWolves',
+  },
+];
+
+// —— 存档友好的任务簿（挂 hero.quests）——
+export function makeQuestBook() {
+  return { active: null, done: [] }; // active: {id, cur} | null；done: 已领赏 id 列表
+}
+
+export function questById(id) {
+  return QUESTS.find(q => q.id === id) || null;
+}
+
+// 状态：locked / available / active / done / rewarded
+export function questState(book, q) {
+  if (book.done.includes(q.id)) return 'rewarded';
+  if (book.active && book.active.id === q.id) {
+    return book.active.cur >= q.need ? 'done' : 'active';
+  }
+  if (q.prereq && !book.done.includes(q.prereq)) return 'locked';
+  return 'available';
+}
+
+export function canAccept(book, q) { return questState(book, q) === 'available'; }
+export function canDeliver(book, q) { return questState(book, q) === 'done'; }
+
+// 接任务
+export function acceptQuest(book, q) {
+  if (!canAccept(book, q)) return { ok: false, msg: '此任务暂不可接。' };
+  book.active = { id: q.id, cur: 0 };
+  return { ok: true, msg: `【任务】接下「${q.title}」：${q.give}` };
+}
+
+// 击杀计数（kills: 怪物 sprite id 数组）
+export function onKills(book, kills) {
+  if (!book.active) return [];
+  const q = questById(book.active.id);
+  if (!q || q.type !== 'kill') return [];
+  const n = kills.filter(s => s === q.target).length;
+  if (!n) return [];
+  const before = book.active.cur;
+  book.active.cur = Math.min(q.need, before + n);
+  const msgs = [`【任务】「${q.title}」进度 ${book.active.cur}/${q.need}`];
+  if (book.active.cur >= q.need) msgs.push(`【任务】「${q.title}」已完成，回去找${q.giver}复命吧！`);
+  return msgs;
+}
+
+// 交付领赏（返回奖励清单供消息与测试断言）
+export function deliverQuest(book, q, hero) {
+  if (!canDeliver(book, q)) return { ok: false, msg: '任务尚未完成。' };
+  const r = q.reward || {};
+  const lines = [];
+  if (r.gold) { hero.gold += r.gold; lines.push(`银两 +${r.gold}`); }
+  if (r.xp) { hero.xp += r.xp; lines.push(`经验 +${r.xp}`); }
+  if (r.items) for (const [k, v] of Object.entries(r.items)) { hero.items[k] = (hero.items[k] || 0) + v; lines.push(`${k} ×${v}`); }
+  book.done.push(q.id);
+  book.active = null;
+  return { ok: true, msg: `【任务】「${q.title}」完成！${lines.join('，')}` };
+}
+
+// 某 NPC 可交互的任务动作（对话结束时调用）：优先交付，其次接取
+export function npcQuestAction(book, npcName) {
+  for (const q of QUESTS) {
+    if (q.giver !== npcName) continue;
+    if (canDeliver(book, q)) return { kind: 'deliver', q };
+    if (canAccept(book, q)) return { kind: 'accept', q };
+  }
+  return null;
+}
+
+// 任务面板行数据（状态徽记由渲染层配色）
+export function questRows(book) {
+  return QUESTS.map(q => ({
+    q,
+    state: questState(book, q),
+    cur: book.active && book.active.id === q.id ? book.active.cur : (book.done.includes(q.id) ? q.need : 0),
+  }));
+}

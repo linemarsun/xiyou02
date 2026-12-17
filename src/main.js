@@ -8,6 +8,8 @@ import {
   SKILL, ITEMS, useItem, gainXp,
 } from './core/battle.js';
 import { SHOPS, goodsLabel, buyItem } from './core/shop.js';
+import { makeQuestBook, onKills, npcQuestAction, deliverQuest, acceptQuest } from './core/quest.js';
+import { drawQuestPanel } from './render/ui.js';
 import { buildSprites, drawWorld } from './render/game.js';
 import { drawHUD, buildMinimap, ACTION_BAR, drawDialog, drawPersonPanel, drawBagPanel, bagItemRect, drawShopPanel, drawGuardiansPanel, shopRowRect, guardRowRect } from './render/ui.js';
 import { drawBattle, BATTLE_MENU, hitEnemy } from './render/battle.js';
@@ -142,7 +144,7 @@ function saveGame() {
       name: hero.name, map: world.id, x: hero.x, y: hero.y, dir: hero.dir,
       roster: roster.map(g => ({ ...g })), activeGuard,
       lv: hero.lv, xp: hero.xp, hp: hero.hp, mp: hero.mp,
-      gold: hero.gold, items: hero.items, weapon: hero.weapon,
+      gold: hero.gold, items: hero.items, weapon: hero.weapon, quests: hero.quests,
       v: VERSION, ts: Date.now(),
     }));
   } catch (e) { /* 忽略隐私模式 */ }
@@ -152,6 +154,7 @@ function loadSave() {
 }
 function applySave(save) {
   if (!save) return;
+  hero.quests = save.quests || makeQuestBook();
   hero.name = save.name || '剑侠客';
   G.heroName = hero.name;
   hero.lv = save.lv || 1; hero.xp = save.xp || 0;
@@ -195,6 +198,7 @@ function startGame(name, fromSave) {
     if (name) { hero.name = name; G.heroName = name; }
     // 新档重置状态
     Object.assign(hero, makeHeroState(hero.name));
+    hero.quests = makeQuestBook();
     roster = [makeGuardian('monkey', '猴精', 1)];
     activeGuard = 0;
     pet = attachActorFields(roster[0], world ? world.petSpawn.x : 0, world ? world.petSpawn.y : 0);
@@ -238,6 +242,10 @@ function finishBattle() {
   if (battle.phase === 'win') {
     pushMsg('【战斗】胜利！经验 +' + battle.rewards.xp + '，银两 +' + battle.rewards.gold + ' 文。', '#f4df9a');
     for (const u of ups) pushMsg('【升级】' + u, '#ffd700');
+    // 任务击杀计数
+    if (hero.quests && battle.kills && battle.kills.length) {
+      for (const m of onKills(hero.quests, battle.kills)) pushMsg(m, '#ffb44a');
+    }
   } else if (battle.phase === 'fled') {
     pushMsg('【战斗】成功脱离战斗。', '#d8ccb0');
   } else if (battle.phase === 'lose') {
@@ -291,6 +299,22 @@ function advanceDialog() {
   if (G.dialog.idx >= G.dialog.npc.dialog.length) {
     const npc = G.dialog.npc;
     G.dialog = null;
+    // 任务交互：优先交付，其次接取
+    if (hero.quests) {
+      const act = npcQuestAction(hero.quests, npc.name);
+      if (act && act.kind === 'deliver') {
+        const res = deliverQuest(hero.quests, act.q, hero);
+        if (res.ok) pushMsg(res.msg, '#ffb44a');
+        saveGame();
+        return;
+      }
+      if (act && act.kind === 'accept') {
+        const res = acceptQuest(hero.quests, act.q);
+        if (res.ok) pushMsg(res.msg, '#8ae08a');
+        saveGame();
+        return;
+      }
+    }
     if (npc.shop) openShop(npc); // 带商店的 NPC 翻完台词直接进店
   }
 }
@@ -469,11 +493,11 @@ canvas.addEventListener('mousedown', e => {
     const tips = {
       skill: '【系统】门派技能面板将在后续版本开放（大唐官府·横扫千军）。',
 
-      quest: '【系统】任务系统将在后续版本开放。',
       system: '【系统】存档已保存。',
     };
     if (id === 'person') G.panel = G.panel === 'person' ? null : 'person';
     else if (id === 'bag') G.panel = G.panel === 'bag' ? null : 'bag';
+    else if (id === 'quest') G.panel = G.panel === 'quest' ? null : 'quest';
     else if (id === 'pet') G.panel = G.panel === 'guardians' ? null : 'guardians';
     else if (id === 'system') saveGame();
     if (tips[id]) pushMsg(tips[id], '#9a8a60');
@@ -552,6 +576,7 @@ function frame(now) {
     if (G.panel === 'person') drawPersonPanel(ctx, hero);
     else if (G.panel === 'bag') drawBagPanel(ctx, hero);
     else if (G.panel === 'shop') drawShopPanel(ctx, G);
+    else if (G.panel === 'quest') drawQuestPanel(ctx, hero.quests || makeQuestBook());
     else if (G.panel === 'guardians') drawGuardiansPanel(ctx, roster, pet);
     if (G.dialog) {
       const npc = G.dialog.npc;
@@ -666,6 +691,8 @@ if (qs.get('debug') === '1') {
     if (qs.get('shop') === '1' && npcs.length) openShop(shopNpc());
     if (qs.get('panel') === 'person') G.panel = 'person';
     if (qs.get('panel') === 'bag') G.panel = 'bag';
+    if (qs.get('panel') === 'quest') G.panel = 'quest';
+    if (qs.get('panel') === 'guardians') G.panel = 'guardians';
     if (qs.get('panel') === 'guardians') G.panel = 'guardians';
     if (qs.get('panel') === 'shop' && npcs.length) openShop(shopNpc());
   } else if (st === 'battle') {

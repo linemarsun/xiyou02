@@ -455,3 +455,82 @@ export function drawGuardiansPanel(ctx, roster, activePet) {
   ctx.fillText('战斗中捕捉妖物可扩充守护栏', x + w / 2, y + h - 9);
   ctx.textAlign = 'left';
 }
+
+/* ================= v0.11.0 追加：任务面板 ================= */
+
+import { questRows } from '../core/quest.js';
+
+export const QUEST_PANEL = { x: VIEW_W / 2 - 130, y: 26, w: 260, h: 232 };
+
+// 状态徽记文案与配色
+const QUEST_BADGE = {
+  available: { text: '可接', fg: '#8ae08a' },
+  active: { text: '进行中', fg: '#f4df9a' },
+  done: { text: '可交付', fg: '#ffb44a' },
+  rewarded: { text: '已完成', fg: '#9a8a60' },
+  locked: { text: '未开放', fg: '#77705c' },
+};
+
+export function drawQuestPanel(ctx, book) {
+  const { x, y, w, h } = QUEST_PANEL;
+  panel(ctx, x, y, w, h, 0.92);
+  ctx.font = '12px "KaiTi", "SimSun", serif';
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText('任 务 卷 轴', x + 12, y + 20);
+  // 完成度
+  const rows = questRows(book);
+  const finished = rows.filter(r => r.state === 'rewarded').length;
+  ctx.font = '9px "KaiTi", "SimSun", serif';
+  ctx.fillStyle = '#9a8a60';
+  ctx.fillText(`${finished}/${rows.length}`, x + w - 34, y + 19);
+
+  rows.forEach((r, i) => {
+    const q = r.q;
+    const ry = y + 30 + i * 66;
+    const badge = QUEST_BADGE[r.state] || QUEST_BADGE.locked;
+    // 任务卡底
+    ctx.fillStyle = r.state === 'done' ? 'rgba(255,180,74,0.10)' : 'rgba(201,162,39,0.07)';
+    ctx.fillRect(x + 8, ry, w - 16, 60);
+    ctx.strokeStyle = r.state === 'done' ? 'rgba(255,180,74,0.45)' : 'rgba(201,162,39,0.3)';
+    ctx.strokeRect(x + 8.5, ry + 0.5, w - 17, 59);
+    // 标题 + 发布人
+    ctx.font = '11px "KaiTi", "SimSun", serif';
+    ctx.fillStyle = r.state === 'locked' ? '#77705c' : '#e8dcc0';
+    ctx.fillText(q.title, x + 14, ry + 15);
+    ctx.font = '9px "KaiTi", "SimSun", serif';
+    ctx.fillStyle = '#9a8a60';
+    ctx.fillText(q.giver, x + 76, ry + 15);
+    // 状态徽记
+    ctx.fillStyle = badge.fg;
+    ctx.fillText(badge.text, x + w - 46, ry + 15);
+    // 描述 / 进度
+    ctx.fillStyle = '#c8bda0';
+    if (r.state === 'active' || r.state === 'done') {
+      ctx.fillText(`${q.running}（${r.cur}/${q.need}）`.slice(0, 26), x + 14, ry + 30);
+    } else if (r.state === 'available') {
+      ctx.fillText(q.give.slice(0, 26), x + 14, ry + 30);
+    } else if (r.state === 'rewarded') {
+      ctx.fillText('谢仪已领，江湖再会。', x + 14, ry + 30);
+    } else {
+      ctx.fillText(`听说${q.giver}有事相求……`, x + 14, ry + 30);
+    }
+    // 第三行：奖励预览 / 交付指引
+    const rw = q.reward || {};
+    const parts = [];
+    if (rw.gold) parts.push(`银两${rw.gold}`);
+    if (rw.xp) parts.push(`经验${rw.xp}`);
+    if (rw.items) for (const [k, v] of Object.entries(rw.items)) parts.push(`${k}×${v}`);
+    ctx.fillStyle = '#8a7442';
+    ctx.fillText((parts.length ? '赏：' + parts.join('　') : ''), x + 14, ry + 45);
+    if (r.state === 'done') {
+      ctx.fillStyle = '#ffb44a';
+      ctx.fillText(`→ 回去找${q.giver}交付`, x + 14, ry + 56);
+    } else if (r.state === 'available') {
+      ctx.fillStyle = '#8ae08a';
+      ctx.fillText(`→ 找${q.giver}接任务`, x + 14, ry + 56);
+    }
+  });
+  ctx.font = '9px "KaiTi", "SimSun", serif';
+  ctx.fillStyle = '#77705c';
+  ctx.fillText('与发布人交谈可接取或交付任务', x + 12, y + h - 8);
+}

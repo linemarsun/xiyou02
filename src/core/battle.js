@@ -286,6 +286,8 @@ export function endBattle(B, hero, pet) {
     hero.gold += B.rewards.gold;
     ups = ups.concat(gainXp(hero, B.rewards.xp, false).map(lv => `${hero.name} 升到 ${lv} 级！`));
     if (petU && pet) ups = ups.concat(gainXp(pet, Math.round(B.rewards.xp * 0.8), true).map(lv => `${pet.name} 升到 ${lv} 级！`));
+    // 任务计数：被击倒敌人的精灵 id 列表（main 层交给任务簿）
+    B.kills = B.units.filter(u => u.side === 'enemy' && !u.alive).map(u => u.sprite);
   }
   return ups;
 }

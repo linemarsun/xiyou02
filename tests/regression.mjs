@@ -38,6 +38,7 @@ import { paintTreant, paintWildDog, paintBandit, MONSTER_ART } from '../src/core
 import { BATTLE_MENU, hitEnemy, unitPos } from '../src/render/battle.js';
 import { SHOPS, WEAPONS, buyItem, goodsLabel } from '../src/core/shop.js';
 import { makeGuardian, captureRate } from '../src/core/battle.js';
+import { QUESTS, makeQuestBook, questState, acceptQuest, onKills, deliverQuest, npcQuestAction, questRows } from '../src/core/quest.js';
 import { SHOP_PANEL, GUARD_PANEL, shopRowRect, guardRowRect } from '../src/render/ui.js';
 
 let pass = 0, fail = 0;
@@ -666,6 +667,37 @@ section('战斗界面与面板布局');
   ok(DIALOG_BOX.x >= 0 && DIALOG_BOX.x + DIALOG_BOX.w <= VIEW_W && DIALOG_BOX.y > 44, '对话框不压左上状态面板与底部操作栏');
   ok(shopRowRect(0).y === SHOP_PANEL.y + 38 && shopRowRect(0).h === 24, '商店行命中区与绘制对齐');
   ok(guardRowRect(0).y === GUARD_PANEL.y + 38 && guardRowRect(0).h === 34, '守护栏行命中区与绘制对齐');
+}
+
+/* ================= v0.11.0 任务链 ================= */
+
+section('任务系统');
+{
+  ok(QUESTS.length === 3 && QUESTS.every(q => q.giver && q.title && q.give && q.done && q.reward), '任务注册表三条齐备');
+  ok(new Set(QUESTS.map(q => q.giver)).size === 3, '三位发布人各一任务');
+  ok(QUESTS[2].prereq === QUESTS[0].id, '缉拿山贼前置链挂在东郊除患');
+
+  const book = makeQuestBook();
+  const q0 = QUESTS[0];
+  ok(questState(book, q0) === 'available', '初始状态可接');
+  ok(acceptQuest(book, q0).ok && questState(book, q0) === 'active', '接任务进入进行中');
+  ok(acceptQuest(book, q0).ok === false, '重复接取被拒');
+  ok(onKills(book, ['wildDog', 'wildDog']).length === 1 && book.active.cur === 2, '击杀计数累加（2/3）');
+  const msgs = onKills(book, ['wildDog', 'treant']);
+  ok(book.active.cur === 3 && msgs.some(t => t.includes('复命')), '达标提示回访（3/3）');
+  ok(questState(book, q0) === 'done' && npcQuestAction(book, '镖师·赛天威').kind === 'deliver', '可交付且 NPC 动作正确');
+  const heroQ = { gold: 0, xp: 0, items: {} };
+  const dres = deliverQuest(book, q0, heroQ);
+  ok(dres.ok && heroQ.gold === 120 && heroQ.xp === 40 && heroQ.items['金创药'] === 2, '交付发放奖励');
+  ok(questState(book, q0) === 'rewarded' && book.active === null, '领赏后归档');
+
+  const q2 = QUESTS[2];
+  ok(questState(book, q2) === 'available', '前置完成后链式解锁');
+  acceptQuest(book, q2);
+  onKills(book, ['bandit']);
+  ok(book.active.cur === 1, '山贼计数正常');
+  ok(npcQuestAction(book, '镖师·赛天威') === null, '已领赏 NPC 无动作');
+  ok(questRows(book).length === 3 && questRows(book)[2].state === 'active', '面板行数据状态正确');
 }
 
 /* ================= v0.3.0 集市与驯守：商店 / 捕捉 / 守护栏 ================= */
