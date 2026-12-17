@@ -359,6 +359,7 @@ function buildChangAn() {
     ['crate', 72, 11], ['crate', 72, 12], ['barrel', 72, 13], ['crate', 108, 23],
     ['notice', 87, 26],
     ['lantern', 78, 12], ['lantern', 86, 12], ['lantern', 94, 12], ['lantern', 102, 12],
+    ['anvil', 77, 22], ['barrel', 72, 23],
     ['lantern', 79, 22], ['lantern', 86, 22], ['lantern', 102, 22],
     ['lantern', 78, 33], ['lantern', 102, 33], ['lantern', 87, 40], ['lantern', 98, 40],
     // —— 皇城东侧广场 · 清风茶楼 ——

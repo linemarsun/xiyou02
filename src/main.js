@@ -12,6 +12,7 @@ import { makeQuestBook, onKills, npcQuestAction, deliverQuest, acceptQuest } fro
 import { routeForNpc, resolveTravel } from './core/world.js';
 import { DAY_CYCLE } from './core/daycycle.js';
 import { drawQuestPanel, drawTravelConfirm, TRAVEL_BTN } from './render/ui.js';
+import { gearTintFor, makeGear } from './core/gear.js';
 import { buildSprites, drawWorld } from './render/game.js';
 import { drawHUD, buildMinimap, ACTION_BAR, drawDialog, drawPersonPanel, drawBagPanel, bagItemRect, drawShopPanel, drawGuardiansPanel, shopRowRect, guardRowRect } from './render/ui.js';
 import { drawBattle, BATTLE_MENU, hitEnemy } from './render/battle.js';
@@ -110,7 +111,7 @@ const trail = [];
 /* ---------- 地图切换 ---------- */
 function switchMap(mapId, sx, sy, sdir) {
   world = buildWorld(mapId);
-  if (!SPR_CACHE[mapId]) { SPR_CACHE[mapId] = buildSprites(world); MINIMAP_CACHE[mapId] = buildMinimap(world); }
+  if (!SPR_CACHE[mapId]) { SPR_CACHE[mapId] = buildSprites(world, gearTintFor(hero)); MINIMAP_CACHE[mapId] = buildMinimap(world); }
   sprites = SPR_CACHE[mapId];
   minimapCv = MINIMAP_CACHE[mapId];
   G.minimapCv = minimapCv;
@@ -141,13 +142,18 @@ function centerCam(snap = false) {
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
 /* ---------- 存档 ---------- */
+function rebuildHeroSprites() {
+  SPR_CACHE[world.id] = buildSprites(world, gearTintFor(hero));
+  sprites = SPR_CACHE[world.id]; // G.sprites 是 getter，自动跟随
+}
+
 function saveGame() {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       name: hero.name, map: world.id, x: hero.x, y: hero.y, dir: hero.dir,
       roster: roster.map(g => ({ ...g })), activeGuard,
       lv: hero.lv, xp: hero.xp, hp: hero.hp, mp: hero.mp,
-      gold: hero.gold, items: hero.items, weapon: hero.weapon, quests: hero.quests,
+      gold: hero.gold, items: hero.items, weapon: hero.weapon, gear: hero.gear || null, quests: hero.quests,
       v: VERSION, ts: Date.now(),
     }));
   } catch (e) { /* 忽略隐私模式 */ }
@@ -165,6 +171,9 @@ function applySave(save) {
   hero.mp = save.mp != null ? save.mp : hero.maxMp;
   hero.gold = save.gold != null ? save.gold : hero.gold;
   hero.items = save.items || hero.items;
+
+  hero.gear = save.gear || makeGear();
+  if (!hero.weapon && hero.gear.weapon) hero.weapon = hero.gear.weapon;
   hero.weapon = save.weapon || null;
   roster = Array.isArray(save.roster) && save.roster.length
     ? save.roster.map(g => attachActorFields(Object.assign(makeGuardian(g.id, g.name, g.lv), g), save.x, save.y))
@@ -503,9 +512,11 @@ canvas.addEventListener('mousedown', e => {
         const r = shopRowRect(i);
         if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) {
           const res = buyItem(hero, G.shopData.id, goods[i].id);
-          if (res.ok) pushMsg('【购买】' + res.msg, '#8ae08a');
-          else pushMsg('【商店】' + res.msg, '#9a8a60');
-          saveGame();
+          if (res.ok) {
+            pushMsg('【购买】' + res.msg, '#8ae08a');
+            rebuildHeroSprites(); // 穿戴外观即时生效
+            saveGame();
+          } else pushMsg('【商店】' + res.msg, '#9a8a60');
           return;
         }
       }
@@ -731,6 +742,13 @@ if (qs.get('debug') === '1') {
     const shopNpc = () => npcs.find(n => n.shop === (qs.get('shopid') || 'grocery')) || npcs[2];
     if (qs.get('talk') === '1' && npcs.length) openDialog(npcs[npcIdx] || npcs[2]);
     if (qs.get('tphase')) G.time = parseFloat(qs.get('tphase')) * DAY_CYCLE; // 截图用：0.37 昼 / 0.84 夜
+    if (qs.get('gear') === '1') {
+      hero.gear = { weapon: '青锋剑', helmet: '精铁头盔', armor: '硬皮甲', boots: '鹿皮靴', trinket: '平安符' };
+      hero.weapon = '青锋剑';
+      hero.atk += 14; hero.def += 7 + 1 + 2; hero.spd += 3;
+      hero.maxHp += 20 + 15; hero.hp = hero.maxHp;
+      rebuildHeroSprites();
+    }
     if (qs.get('guard') === '1') roster.push(attachActorFields(makeGuardian('treant', '树妖', 2), hero.x + 30, hero.y + 12));
     if (qs.get('shop') === '1' && npcs.length) openShop(shopNpc());
     if (qs.get('panel') === 'person') G.panel = 'person';

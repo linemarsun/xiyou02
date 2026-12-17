@@ -2,6 +2,7 @@
 // 大话式消费循环：战斗产出银两 → 药品补给 / 武器升级。
 
 import { ITEMS } from './battle.js';
+import { equipGear, makeGear, GEAR_KINDS } from './gear.js';
 
 // 武器表（买了自动装备，攻击力永久加成；只可佩戴更好的）
 export const WEAPONS = {
@@ -18,6 +19,9 @@ export const SHOPS = {
       { kind: 'item', id: '金创药', price: 15 },
       { kind: 'item', id: '回魔丹', price: 12 },
       { kind: 'item', id: '山贼情报', price: 30, flavor: '听闻东郊山贼最爱现身御道北段' },
+      { kind: 'trinket', id: '平安符', price: 60 },
+      { kind: 'trinket', id: '长命锁', price: 220 },
+      { kind: 'trinket', id: '云纹玉佩', price: 420 },
     ],
   },
   medicine: {
@@ -33,6 +37,15 @@ export const SHOPS = {
       { kind: 'weapon', id: '铁剑', price: 80 },
       { kind: 'weapon', id: '青锋剑', price: 260 },
       { kind: 'weapon', id: '七星宝剑', price: 700 },
+      { kind: 'helmet', id: '粗布头巾', price: 40 },
+      { kind: 'helmet', id: '精铁头盔', price: 180 },
+      { kind: 'helmet', id: '鎏金凤翅盔', price: 520 },
+      { kind: 'armor', id: '粗布长衫', price: 50 },
+      { kind: 'armor', id: '硬皮甲', price: 200 },
+      { kind: 'armor', id: '锁子宝甲', price: 640 },
+      { kind: 'boots', id: '草鞋', price: 30 },
+      { kind: 'boots', id: '鹿皮靴', price: 120 },
+      { kind: 'boots', id: '风行靴', price: 380 },
     ],
   },
 };
@@ -49,6 +62,11 @@ export function buyItem(hero, shopId, goodsId) {
     hero.items[goodsId] = (hero.items[goodsId] || 0) + 1;
     return { ok: true, msg: `买下${goodsId} ×1，花费 ${g.price} 文` };
   }
+  if (GEAR_KINDS[g.kind]) {
+    const res = equipGear(hero, g.kind, goodsId);
+    if (!res.ok) return res;
+    return { ok: true, msg: `${res.msg}（花费 ${g.price} 文）` };
+  }
   if (g.kind === 'weapon') {
     const w = WEAPONS[goodsId];
     if (!w) return { ok: false, msg: '此剑尚未铸好' };
@@ -58,6 +76,8 @@ export function buyItem(hero, shopId, goodsId) {
     hero.gold -= g.price;
     const oldAtk = hero.weapon ? WEAPONS[hero.weapon].atk : 0;
     hero.atk = hero.atk - oldAtk + w.atk;
+    if (!hero.gear) hero.gear = makeGear();
+    hero.gear.weapon = goodsId;
     hero.weapon = goodsId;
     return { ok: true, msg: `装备${goodsId}（攻击 +${w.atk - oldAtk}），花费 ${g.price} 文` };
   }
@@ -69,6 +89,10 @@ export function goodsLabel(g) {
   if (g.kind === 'item') {
     const def = ITEMS[g.id];
     return { name: g.id, detail: def ? def.desc : '', price: g.price };
+  }
+  if (GEAR_KINDS[g.kind]) {
+    const d = GEAR_KINDS[g.kind].table[g.id];
+    return { name: g.id, detail: d ? d.desc : '', price: g.price };
   }
   const w = WEAPONS[g.id];
   return { name: g.id, detail: w ? w.desc : '', price: g.price };

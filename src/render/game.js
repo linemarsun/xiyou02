@@ -8,7 +8,7 @@ import {
 import {
   paintGrassTile, paintStoneTile, paintPlazaTile, paintWallTile, paintBuilding, buildingSignRect,
   paintTree, paintLantern, paintWell, paintStall, paintGateTower, paintCompass, paintBarrel, paintCrate,
-  paintBanner, paintFlower, paintRock, paintSandTile, paintSandRoadTile, paintPalmTree } from '../core/pixel.js';
+  paintBanner, paintFlower, paintRock, paintSandTile, paintSandRoadTile, paintPalmTree, paintAnvil } from '../core/pixel.js';
 import {
   paintMarketTile, paintWaterTile, paintBridgeTile, paintImperialTile, paintRedWallTile,
   paintPalaceHall, PALACE_PLAQUE, paintPalaceGate, PALACE_GATE_PLAQUE,
@@ -173,12 +173,12 @@ function addPlaque(cv, norm, W, H, plq, color = '#3a2c12') {
 }
 
 // 全量精灵缓存（每个地图构建一次）
-export function buildSprites(world) {
+export function buildSprites(world, heroTint = null) {
   const S = { hero: {}, pet: {}, npc: {}, tiles: {}, buildings: {}, decor: {}, monsters: {}, gates: {} };
-  // 角色（left=side 原始，right=镜像）
+  // 角色（left=side 原始，right=镜像；heroTint = 装备外观覆盖色）
   for (const dir of ['down', 'up', 'side']) {
     for (let ph = 0; ph < 6; ph++) {
-      S.hero[dir + ph] = makeSprite(normalize(paintHero(dir, ph), HERO_W / 2, HERO_H));
+      S.hero[dir + ph] = makeSprite(normalize(paintHero(dir, ph, heroTint || undefined), HERO_W / 2, HERO_H));
     }
   }
   for (let ph = 0; ph < 6; ph++) S.hero['right' + ph] = mirrorSprite(S.hero['side' + ph]);
@@ -312,6 +312,7 @@ export function buildSprites(world) {
   S.decor.well = makeSprite(normalize(paintWell(), 11, 20));
   S.decor.stall = makeSprite(normalize(paintStall(13), 15, 26));
   S.decor.palm = makeSprite(normalize(paintPalmTree(5), 9, 46));
+  S.decor.anvil = makeSprite(normalize(paintAnvil(), 9, 14));
   S.decor.banner = makeSprite(normalize(paintBanner(), 3, 40));
   S.decor.barrel = makeSprite(normalize(paintBarrel(), 5, 11));
   S.decor.crate = makeSprite(normalize(paintCrate(), 6, 9));
@@ -471,6 +472,9 @@ export function drawWorld(ctx, G) {
         break;
       case 'palm':
         ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 12, 0.26); drawAnchored(ctx, S.decor.palm, px, py, cam); } });
+        break;
+      case 'anvil':
+        ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 8, 0.3); drawAnchored(ctx, S.decor.anvil, px, py, cam); } });
         break;
       case 'lantern':
         ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 6, 0.3); drawAnchored(ctx, S.decor.lantern, px, py, cam); } });

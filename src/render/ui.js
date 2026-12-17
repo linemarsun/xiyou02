@@ -340,6 +340,20 @@ export function drawPersonPanel(ctx, hero) {
     ctx.fillStyle = '#ece2c8';
     ctx.fillText(v, x + 96, yy);
   });
+  // —— 装备栏（右列五槽位）——
+  const gear = hero.gear || {};
+  ctx.font = `10px ${FONT}`;
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText('— 装 备 —', x + w - 72, y + 48);
+  const slots = [['weapon', '武器'], ['helmet', '头盔'], ['armor', '铠甲'], ['boots', '靴子'], ['trinket', '佩饰']];
+  slots.forEach(([slot, label], i) => {
+    const yy = y + 66 + i * 18;
+    ctx.fillStyle = '#a8956a';
+    ctx.fillText(label, x + 152, yy);
+    const id = gear[slot];
+    ctx.fillStyle = id ? '#e8dcbc' : '#6e665a';
+    ctx.fillText(id ? (id.length > 5 ? id.slice(0, 5) : id) : '空', x + 182, yy);
+  });
   ctx.font = `10px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.fillStyle = '#a8956a';

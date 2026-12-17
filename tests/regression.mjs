@@ -216,7 +216,7 @@ ok(['guard', 'vendor', 'doctor', 'smith', 'scholar', 'taoist', 'boatman', 'merch
   });
   ok(badDecor.length === 0, `装饰摆放合法（实际违规 ${badDecor.length} 处）`);
   ok(world.decors.length > 150, `城区装饰丰富（${world.decors.length} 处）`);
-  ok(['tree', 'lantern', 'stonelamp', 'lion', 'censer', 'peony', 'rockery', 'bamboo', 'stall', 'boat', 'lotus', 'reed', 'notice', 'cart'].every(k => world.decors.some(d => d.kind === k)), '装饰类型齐备');
+  ok(['tree', 'lantern', 'stonelamp', 'lion', 'censer', 'peony', 'rockery', 'bamboo', 'stall', 'boat', 'lotus', 'reed', 'notice', 'cart', 'anvil'].every(k => world.decors.some(d => d.kind === k)), '装饰类型齐备（含铁砧）');
   ok(world.groundDecors && world.groundDecors.some(g => g.kind === 'compass'), '明德门广场罗盘地饰');
 }
 
@@ -895,6 +895,50 @@ section('水波动画帧');
   ok(new Set(f.map(x => JSON.stringify(x))).size === 3, '三帧波光互不相同（动画成立）');
   const fe = paintWaterTile(13, { n: true, s: true }, 1);
   ok(fe.length > f[1].length, '带岸线的水帧正常（岸边描边）');
+}
+
+/* ================= v0.15.0 披挂上阵：装备防具体系 ================= */
+
+import { HELMETS, ARMORS, BOOTS, TRINKETS, GEAR_KINDS, makeGear, equipGear, gearTintFor } from '../src/core/gear.js';
+
+section('装备防具体系');
+{
+  const g1 = makeHeroState('装备侠');
+  g1.gear = makeGear();
+  const r1 = equipGear(g1, 'armor', '粗布长衫');
+  ok(r1.ok && g1.def === 6 + 3 && g1.maxHp === 100 + 10 && g1.gear.armor === '粗布长衫', '穿铠甲加成到位');
+  const r2 = equipGear(g1, 'armor', '硬皮甲');
+  ok(r2.ok && g1.def === 6 + 7 && g1.gear.armor === '硬皮甲', '换更强铠甲属性重算');
+  const r3 = equipGear(g1, 'armor', '粗布长衫');
+  ok(!r3.ok && g1.gear.armor === '硬皮甲' && g1.def === 6 + 7, '拒绝换更差的（只可更好）');
+  const r4 = equipGear(g1, 'helmet', '精铁头盔');
+  ok(r4.ok && g1.def === 6 + 7 + 6, '头盔独立槽位');
+  const r5 = equipGear(g1, 'boots', '风行靴');
+  ok(r5.ok && g1.spd === 10 + 5 && g1.def === 6 + 7 + 6 + 2, '靴子敏捷与防御双加成');
+  const r6 = equipGear(g1, 'trinket', '长命锁');
+  ok(r6.ok && g1.maxHp === 100 + 20 + 30 && g1.maxMp === 50 + 10, '佩饰气血法力加成');
+  // 换装卸旧属性
+  const r7 = equipGear(g1, 'armor', '锁子宝甲');
+  ok(r7.ok && g1.def === 6 + 14 + 6 + 2 && g1.maxHp === 150 - 20 + 40, '换铠甲卸旧加新');
+  // 外观染色
+  const tint = gearTintFor(g1);
+  ok(tint && tint.hair && tint.robe && tint.boot && tint.tassel, '全套装备外观覆盖色齐备');
+  const tint0 = gearTintFor(makeHeroState('裸装'));
+  ok(tint0 === null, '无装备无覆盖色');
+  // 商店上架
+  const smith = SHOPS.smith;
+  ok(smith.goods.filter(x => GEAR_KINDS[x.kind]).length === 9, '铁匠铺上架盔甲靴九件');
+  ok(SHOPS.grocery.goods.filter(x => x.kind === 'trinket').length === 3, '杂货铺上架佩饰三件');
+  const label = goodsLabel({ kind: 'helmet', id: '精铁头盔', price: 180 });
+  ok(label.name === '精铁头盔' && label.detail.includes('防御'), '装备行文案正常');
+  // 买装备走 equipGear
+  const buyer = makeHeroState('购物侠');
+  buyer.gear = makeGear();
+  buyer.gold = 300;
+  const rb = buyItem(buyer, 'smith', '精铁头盔');
+  ok(rb.ok && buyer.gold === 120 && buyer.def === 12 && buyer.gear.helmet === '精铁头盔', '商店购买装备即穿戴');
+  const rb2 = buyItem(buyer, 'smith', '鎏金凤翅盔');
+  ok(!rb2.ok && buyer.gold === 120, '银两不足拒绝购买');
 }
 
 /* ================= v0.13.0 旌旗武韵：战斗动作特效 / 比武台门楼 v2 ================= */

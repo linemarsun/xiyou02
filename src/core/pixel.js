@@ -1392,3 +1392,19 @@ export function paintSandRoadTile(seed) {
   out.push(R(0, 0, 16, 1, PAL.sandHi));
   return out;
 }
+
+// 铁砧（铁匠铺门口陈设，18×14，锚点底部中心）
+export function paintAnvil() {
+  const out = [];
+  const T1 = '#3e4450', T2 = '#565e6c', T3 = '#2a303a';
+  // 砧面（带高光斜角）
+  out.push(R(2, 3, 14, 3, T2), R(2, 3, 14, 1, '#6e7684'));
+  out.push(R(4, 2, 8, 1, T2), R(1, 6, 4, 2, T1), R(13, 6, 4, 2, T1));
+  // 砧颈与基座
+  out.push(R(7, 8, 4, 2, T3));
+  out.push(R(4, 10, 10, 3, T1), R(4, 10, 10, 1, T2));
+  out.push(R(2, 13, 14, 1, T3));
+  // 旁边小锤
+  out.push(R(15, 9, 3, 2, '#6e5232'), R(16, 11, 2, 3, '#8a6a44'));
+  return out;
+}
