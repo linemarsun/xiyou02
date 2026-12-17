@@ -617,6 +617,8 @@ export function drawWorld(ctx, G) {
   }
   ctx.restore();
 
+  // 2.55) 地图氛围粒子（世界层内，随镜头缩放）
+  drawAmbient(ctx, G, VIEW_W, VIEW_H); // restore 后为全屏逻辑空间（与暗角同层）
   // 2.6) 全屏暗角（按设备分辨率实时绘制渐变，避免低分辨率贴图放大发糊）
   drawVignette(ctx);
 }
@@ -656,6 +658,49 @@ function drawShadow(ctx, px, py, halfW, alpha = 0.32) {
 }
 
 // 暗角（实时径向渐变，随画布高分辨率清晰呈现）
+export // 地图氛围粒子：长安 = 柳絮飘瓣；傲来 = 远处海鸥 + 波光微闪（确定性相位，无状态）
+function drawAmbient(ctx, G, vw, vh) {
+  const sea = G.world.id === 'aolai';
+  const t = G.time;
+  ctx.save();
+  if (sea) {
+    // 三只远处海鸥（V 形双笔，缓慢横穿 + 轻微上下）
+    for (let i = 0; i < 3; i++) {
+      const px = ((i * 233 + t * (7 + i * 2)) % (vw + 60)) - 30;
+      const py = 26 + i * 14 + Math.sin(t * 1.3 + i * 2) * 3;
+      ctx.strokeStyle = 'rgba(240,246,250,0.6)';
+      ctx.lineWidth = 1;
+      const wing = Math.sin(t * 7 + i) > 0 ? 2.6 : 1.6;
+      ctx.beginPath();
+      ctx.moveTo(px - wing, py); ctx.lineTo(px + 1.5, py - 1.2); ctx.lineTo(px + 1.5 + wing, py);
+      ctx.stroke();
+    }
+    // 波光微闪（海面区域随机闪点）
+    for (let i = 0; i < 10; i++) {
+      const px = ((i * 173 + Math.sin(t * 0.8 + i * 1.7) * 30 + t * 3) % vw);
+      const py = ((i * 97) % vh);
+      const tw = Math.sin(t * (2.2 + i * 0.35) + i) ;
+      if (tw > 0.55) {
+        ctx.fillStyle = `rgba(214,244,255,${(0.5 * tw).toFixed(2)})`;
+        ctx.fillRect(Math.round(px), Math.round(py), 2, 1);
+      }
+    }
+  } else {
+    // 柳絮 / 落瓣：8 枚，斜落 + 横向摇摆
+    for (let i = 0; i < 8; i++) {
+      const sway = Math.sin(t * 0.9 + i * 2.4) * 12;
+      const px = ((i * 151 + sway + t * 5) % (vw + 30)) - 15;
+      const py = ((i * 113 + t * (8 + (i % 3) * 3)) % (vh + 30)) - 15;
+      const a = 0.32 + 0.22 * Math.sin(t * 1.4 + i);
+      const col = i % 3 === 2 ? '#e8dcbc' : '#f2f4ea';
+      ctx.fillStyle = col + Math.round(a * 255).toString(16).padStart(2, '0');
+      ctx.fillRect(Math.round(px), Math.round(py), 2, 2);
+      if (i % 3 === 0) ctx.fillStyle = col; ctx.globalAlpha = a * 0.5; ctx.fillRect(Math.round(px) - 1, Math.round(py) + 2, 1, 1); ctx.globalAlpha = 1;
+    }
+  }
+  ctx.restore();
+}
+
 export function drawVignette(ctx) {
   const g = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.44, VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.86);
   g.addColorStop(0, 'rgba(0,0,0,0)');

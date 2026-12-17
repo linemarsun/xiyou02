@@ -115,6 +115,7 @@ export function startBattle(hero, pet, enemies, seed = 20260101) {
     round: 1,
     phase: 'command', // command | targeting | win | lose | fled
     units: [],
+    fx: [],
     pending: null, // 主角命令 {type, target}
     rng: seeded(seed),
     log: [],
@@ -200,14 +201,18 @@ export function resolveRound(B) {
     switch (act.type) {
       case 'attack': {
         const tgt = act.target && act.target.alive ? act.target : aliveEnemies()[0];
-        if (tgt) dealDamage(B, unit, tgt);
+        if (tgt) { unit.act = { kind: 'attack', to: B.units.indexOf(tgt), t: 0, dur: 0.38 }; dealDamage(B, unit, tgt); }
         break;
       }
       case 'skill': {
         if (unit.mp < SKILL.mp) { pushLog(B, `${unit.name} 法力不足，改为普通攻击`); const tgt = aliveEnemies()[0]; if (tgt) dealDamage(B, unit, tgt); break; }
         unit.mp -= SKILL.mp;
         const tgt = act.target && act.target.alive ? act.target : aliveEnemies()[0];
-        if (tgt) dealDamage(B, unit, tgt, SKILL.mult, SKILL.name);
+        if (tgt) {
+          unit.act = { kind: 'skill', to: B.units.indexOf(tgt), t: 0, dur: 0.44 };
+          B.fx.push({ kind: 'slash', from: B.units.indexOf(unit), to: B.units.indexOf(tgt), t: 0, dur: 0.4 });
+          dealDamage(B, unit, tgt, SKILL.mult, SKILL.name);
+        }
         break;
       }
       case 'item': {
@@ -235,6 +240,7 @@ export function resolveRound(B) {
         if (B.rng() < rate) {
           tgt.hp = Math.max(1, Math.round(tgt.maxHp * 0.5));
           tgt.alive = false;
+          B.fx.push({ kind: 'rope', from: B.units.indexOf(unit), to: B.units.indexOf(tgt), t: 0, dur: 0.55 });
           B.captured = { id: tgt.sprite, lv: tgt.lv, name: tgt.name };
           rollFloat(B, tgt, '收服！', '#8ae08a');
           pushLog(B, `${tgt.name} 被收服，加入守护栏！`);
@@ -276,6 +282,10 @@ export function battleTick(B, dt) {
   for (const u of B.units) if (u.flash > 0) u.flash = Math.max(0, u.flash - dt);
   for (const f of B.floats) f.t += dt;
   B.floats = B.floats.filter(f => f.t < 1.1);
+  // 动作与特效推进
+  for (const u of B.units) if (u.act) { u.act.t += dt; if (u.act.t >= u.act.dur) u.act = null; }
+  for (const e of B.fx) e.t += dt;
+  B.fx = B.fx.filter(e => e.t < e.dur);
 }
 
 // 战斗结束回写长期状态（胜利时结算经验金币）

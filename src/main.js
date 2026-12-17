@@ -746,6 +746,15 @@ if (qs.get('debug') === '1') {
       { id: qs.get('e1') || 'treant', lv: 1 },
       { id: qs.get('e2') || 'wildDog', lv: 1 },
     ], (() => { let i = 0; const seq = [0.2, 0.9, 0.5, 0.3, 0.8, 0.4]; return () => seq[i++ % seq.length]; })());
+    // 动作特效预置（截图验证用）：attack=突进 / slash=斩光 / rope=捕捉绳索
+    const fx = qs.get('fx');
+    if (fx && battle) {
+      const ei = battle.units.findIndex(u => u.side === 'enemy');
+      const tgt = ei >= 0 ? battle.units[ei] : null;
+      if (fx === 'attack' && tgt) battle.units[0].act = { kind: 'attack', to: ei, t: 0.19, dur: 0.38 };
+      else if (fx === 'slash' && tgt) { battle.units[0].act = { kind: 'skill', to: ei, t: 0.2, dur: 0.44 }; battle.fx.push({ kind: 'slash', from: 0, to: ei, t: 0.2, dur: 0.4 }); }
+      else if (fx === 'rope' && tgt) battle.fx.push({ kind: 'rope', from: 0, to: ei, t: 0.27, dur: 0.55 });
+    }
   }
 }
 

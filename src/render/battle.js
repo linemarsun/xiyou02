@@ -144,7 +144,20 @@ export function drawBattle(ctx, G) {
     const { cv, w, h } = unitDrawSize(u, S);
     // idle 呼吸浮动（敌人随机相位）
     const bob = u.side === 'enemy' ? Math.round(Math.sin(time * 3 + p.x) * 2) : Math.round(Math.sin(time * 2.2) * 1);
-    const dx = Math.round(p.x - w / 2), dy = Math.round(p.y - h + bob);
+    // 动作偏移：攻击突进（朝目标冲出再收回）/ 技能跃斩（小跳）
+    let ox = 0, oy = 0;
+    if (u.act) {
+      const tp = B.units[u.act.to] ? unitPos(B, B.units[u.act.to]) : p;
+      const k = Math.sin(Math.PI * (u.act.t / u.act.dur));
+      if (u.act.kind === 'attack') {
+        const vx = tp.x - p.x, vy = (tp.y - p.y) * 0.35;
+        const vd = Math.hypot(vx, vy) || 1;
+        ox = (vx / vd) * 26 * k; oy = (vy / vd) * 26 * k - 2 * k;
+      } else if (u.act.kind === 'skill') {
+        oy = -11 * k;
+      }
+    }
+    const dx = Math.round(p.x - w / 2 + ox), dy = Math.round(p.y - h + bob + oy);
     ctx.drawImage(cv, dx, dy, w, h);
     // 行动指示箭头（指挥阶段 = 主角回合）
     if (B.phase === 'command' && u.side === 'ally' && u === B.units[0]) {
@@ -189,6 +202,37 @@ export function drawBattle(ctx, G) {
     ctx.fillStyle = u.side === 'enemy' ? '#c04a3a' : '#4aa85a';
     ctx.fillRect(bx + 1, by + 1, Math.round((bw - 2) * Math.max(0, u.hp / u.maxHp)), 3);
     ctx.textAlign = 'left';
+  }
+
+  // 2.5) 动作特效：技能斩光 / 捕捉绳索
+  for (const e of B.fx || []) {
+    const a = B.units[e.from], b = B.units[e.to];
+    if (!a || !b) continue;
+    const pa = unitPos(B, a), pb = unitPos(B, b);
+    const k = Math.sin(Math.PI * (e.t / e.dur));
+    if (e.kind === 'slash') {
+      ctx.save();
+      ctx.translate(pb.x, pb.y - 26);
+      if (pb.x <= pa.x) ctx.rotate(Math.PI); // 朝向攻击者
+      ctx.strokeStyle = `rgba(255,233,168,${(0.9 * k).toFixed(3)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(0, 0, 26, -1.15, 1.15); ctx.stroke();
+      ctx.strokeStyle = `rgba(255,255,255,${(0.75 * k).toFixed(3)})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(0, 0, 30, -0.95, 0.95); ctx.stroke();
+      ctx.restore();
+    } else if (e.kind === 'rope') {
+      const ax2 = pa.x + (pb.x > pa.x ? 20 : -20), ay2 = pa.y - 30;
+      const bx2 = pb.x, by2 = pb.y - 14;
+      ctx.strokeStyle = `rgba(201,162,39,${(0.85 * k).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(ax2, ay2);
+      ctx.quadraticCurveTo((ax2 + bx2) / 2, (ay2 + by2) / 2 + 14, bx2, by2);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255,220,130,${(0.9 * k).toFixed(3)})`;
+      ctx.beginPath(); ctx.ellipse(bx2, by2, 9, 5, 0, 0, Math.PI * 2); ctx.stroke();
+    }
   }
 
   // 3) 飘字（伤害/恢复）

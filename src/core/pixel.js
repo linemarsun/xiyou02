@@ -333,36 +333,72 @@ export function paintStall(seed) {
 
 // 比武台（石台 + 四柱 + 大瓦顶，64×52，锚点底部中点）
 export function paintArena() {
+  // 比武台 v2：须弥座台基 + 朱柱缠础 + 回字围栏 + 瓦当檐口斗拱 + 金字匾额 + 双旗杆（64×52）
+  const W = 64, H = 52;
   const out = [];
-  // 石台基座
-  out.push(R(4, 36, 56, 14, PAL.wallBrick));
-  out.push(R(4, 36, 56, 2, PAL.wallBrickHi));
-  out.push(R(4, 48, 56, 2, PAL.wallBase));
-  for (let bx = 8; bx < 60; bx += 12) out.push(R(bx, 40, 1, 8, PAL.wallBrickDark));
-  out.push(R(6, 34, 52, 3, PAL.stoneRoad));
-  out.push(R(6, 34, 52, 1, PAL.stoneRoadHi));
-  // 四柱
-  for (const px of [6, 50]) {
-    out.push(R(px, 12, 5, 22, PAL.woodRed));
-    out.push(R(px, 12, 2, 22, PAL.woodRedHi));
-    out.push(R(px + 3, 12, 2, 22, PAL.woodRedDark));
+  // —— 须弥座台基（两层，圭脚/地栿/枭混）——
+  out.push(R(4, H - 6, W - 8, 4, PAL.wallBrickDark));           // 圭脚（最下，收分）
+  out.push(R(2, H - 10, W - 4, 4, PAL.wallBrick));              // 地栿
+  out.push(R(2, H - 10, W - 4, 1, PAL.wallBrickHi));
+  out.push(R(3, H - 13, W - 6, 3, PAL.stoneRoad));              // 上枭（线脚）
+  out.push(R(3, H - 13, W - 6, 1, PAL.stoneRoadHi));
+  out.push(R(1, H - 16, W - 2, 3, PAL.wallBrick));              // 台面侧沿
+  out.push(R(1, H - 16, W - 2, 1, PAL.wallBrickHi));
+  // 台面（开阔石板）
+  out.push(R(5, H - 30, W - 10, 14, PAL.stoneRoad));
+  out.push(R(5, H - 30, W - 10, 1, PAL.stoneRoadHi));
+  for (let by = H - 27; by < H - 17; by += 4) out.push(R(5, by, W - 10, 1, PAL.stoneRoadDark));
+  for (let bx = 13; bx < W - 9; bx += 11) out.push(R(bx, H - 30, 1, 14, PAL.stoneRoadDark));
+  // —— 回字低围栏（台面后缘 + 左右）——
+  const railY = H - 34;
+  out.push(R(5, railY, W - 10, 2, PAL.woodRedHi));
+  for (let bx = 8; bx < W - 10; bx += 7) out.push(R(bx, railY - 4, 2, 4, PAL.woodRed));
+  out.push(R(5, railY - 5, W - 10, 1, PAL.woodRedDark));
+  out.push(R(5, railY - 4, 1, 4, PAL.woodRed), R(W - 7, railY - 4, 1, 4, PAL.woodRed));
+  // —— 四柱（前两根粗，带柱础与金枋）——
+  for (const px of [7, W - 13]) {
+    out.push(R(px, 12, 6, 34, PAL.woodRed));
+    out.push(R(px, 12, 2, 34, PAL.woodRedHi));
+    out.push(R(px + 4, 12, 2, 34, PAL.woodRedDark));
+    out.push(R(px - 1, 44, 8, 3, PAL.stoneRoadDark));          // 柱础
+    out.push(R(px - 2, 10, 8, 2, PAL.hiltGold));               // 柱头金枋
+    out.push(R(px - 2, 10, 8, 1, '#e8c96a'));
   }
-  // 大屋顶
-  out.push(R(0, 4, 64, 3, PAL.roofRidge));
-  out.push(...roofRows(2, 7, 60, 3, PAL));
-  out.push(R(0, 16, 64, 1, PAL.roofTileDark));
-  // 檐下枋
-  out.push(R(4, 17, 56, 3, PAL.woodRedDark));
-  // 招牌「比武台」底
-  out.push(R(22, 18, 20, 8, PAL.signGold));
-  out.push(R(22, 18, 20, 1, '#f0d878'));
-  out.push(R(22, 25, 20, 1, PAL.signInk));
+  // —— 大屋顶 v2：瓦当檐口 + 斗拱 + 正脊鸱吻 ——
+  out.push(R(-3, 4, W + 6, 3, PAL.roofRidge));
+  out.push(R(-3, 4, W + 6, 1, PAL.roofTileHi));
+  out.push(R(-5, 1, 4, 7, PAL.roofRidge), R(W + 1, 1, 4, 7, PAL.roofRidge));   // 鸱吻
+  out.push(R(-5, 1, 1, 2, PAL.roofTileHi), R(W + 4, 1, 1, 2, PAL.roofTileHi));
+  out.push(...roofRows(-5, 7, W + 10, 3, PAL));
+  out.push(R(-5, 15, W + 10, 1, PAL.roofTileDark));
+  out.push(R(-6, 16, W + 12, 2, PAL.roofTileDark));            // 出挑檐口
+  for (let wx = -5; wx < W + 6; wx += 4) out.push(R(wx, 18, 2, 1, PAL.hiltGold)); // 瓦当金钉
+  out.push(R(-2, 20, W + 4, 1, '#221a10'));                    // 檐下阴影
+  out.push(R(-2, 21, W + 4, 2, PAL.timberDark));               // 檩枋
+  for (let dx2 = 2; dx2 < W - 3; dx2 += 7) {                    // 斗拱示意
+    out.push(R(dx2, 23, 3, 2, PAL.woodRed));
+    out.push(R(dx2 + 1, 25, 1, 2, PAL.woodRedDark));
+  }
+  // —— 金字匾额（回纹角）——
+  out.push(R(21, 26, 22, 9, PAL.signGold));
+  out.push(R(21, 26, 22, 1, '#f0d878'));
+  out.push(R(21, 34, 22, 1, PAL.signInk));
+  for (const [cx2, cy2] of [[20, 25], [43, 25], [20, 35], [43, 35]]) {
+    out.push(R(cx2, cy2, 2, 1, PAL.signInk), R(cx2, cy2, 1, 2, PAL.signInk));
+  }
+  // —— 双旗杆（台前两侧，杏黄令旗）——
+  for (const fx2 of [13, W - 16]) {
+    out.push(R(fx2, 24, 2, 26, PAL.poleWood));
+    out.push(R(fx2, 24, 1, 26, PAL.poleWoodDark));
+    out.push(R(fx2 - 1, 22, 4, 2, PAL.hiltGold));              // 旗杆箍
+    out.push(R(fx2 + 2, 23, 9, 6, PAL.awningRed));             // 令旗
+    out.push(R(fx2 + 2, 23, 9, 1, PAL.awningRedHi));
+    out.push(R(fx2 + 10, 26, 2, 3, PAL.awningRedDark));        // 燕尾
+  }
   // 贴地阴影
-  out.push(R(2, 50, 60, 2, 'rgba(0,0,0,0.25)'));
+  out.push(R(2, H - 2, W - 4, 2, 'rgba(0,0,0,0.28)'));
   return out;
 }
-
-// 长安门楼（横跨御街，128×112，锚点底部中心）：砖墩台 + 券门 + 城楼 + 金字匾额
 export function paintGateTower() {
   const W = 128, H = 112;
   const out = [];
@@ -374,6 +410,8 @@ export function paintGateTower() {
     for (let bx = shift; bx < W; bx += 8) out.push(R(bx, y, 1, 4, PAL.wallBrickDark));
   }
   out.push(R(0, 64, W, 2, PAL.wallBrickHi));
+  out.push(R(-2, 62, W + 4, 2, PAL.stoneRoad));    // 墩台顶檐口线脚
+  out.push(R(-2, 62, W + 4, 1, PAL.stoneRoadHi));
   noise(out, 0, 64, W, H - 64, [PAL.wallBrickDark, PAL.wallBrickHi], 90, 88);
   // 券门（居中，宽 44，拱顶）
   const dx0 = 42, dw = 44;
@@ -383,6 +421,18 @@ export function paintGateTower() {
   out.push(R(dx0 + 6, 72, dw - 12, 4, '#352a1e'));
   out.push(R(dx0 + 12, 68, dw - 24, 4, '#352a1e'));
   out.push(R(dx0 + 18, 64, dw - 36, 4, '#352a1e'));
+  // 朱漆对开门扇（半开迎客）+ 金门钉 + 兽面门环
+  out.push(R(dx0 + 4, 80, 16, H - 80, PAL.woodRed));
+  out.push(R(dx0 + 4, 80, 2, H - 80, PAL.woodRedHi));
+  out.push(R(dx0 + dw - 20, 84, 16, H - 84, PAL.woodRed));
+  out.push(R(dx0 + dw - 6, 84, 2, H - 84, PAL.woodRedDark));
+  for (let ny = 84; ny < H - 6; ny += 6) {
+    for (const nx of [dx0 + 8, dx0 + 14, dx0 + dw - 16, dx0 + dw - 10]) {
+      out.push(R(nx, ny, 1, 1, PAL.hiltGold));
+    }
+  }
+  out.push(R(dx0 + 19, 88, 3, 4, PAL.hiltGold), R(dx0 + dw - 22, 92, 3, 4, PAL.hiltGold)); // 门环
+  out.push(R(dx0 + 20, 89, 1, 2, '#8a6a18'), R(dx0 + dw - 21, 93, 1, 2, '#8a6a18'));
   out.push(R(dx0, 76, 2, H - 76, PAL.wallBase), R(dx0 + dw - 2, 76, 2, H - 76, PAL.wallBase));
   // 箭窗
   for (const wx of [16, 100]) {
@@ -407,6 +457,11 @@ export function paintGateTower() {
   out.push(...roofRows(-6, 11, W + 12, 7, PAL));
   out.push(R(-6, 31, W + 12, 2, PAL.roofTileDark));
   out.push(R(-7, 33, W + 14, 2, PAL.roofRidge)); // 出檐
+  for (let gx = -6; gx < W + 6; gx += 5) out.push(R(gx, 35, 2, 1, PAL.hiltGold));   // 瓦当金钉
+  for (let gx = 4; gx < W - 6; gx += 12) {                                           // 斗拱示意
+    out.push(R(gx, 37, 4, 2, PAL.woodRed));
+    out.push(R(gx + 1, 39, 2, 2, PAL.woodRedDark));
+  }
   // 鸥吻
   out.push(R(-6, 4, 4, 6, PAL.roofRidge), R(W + 2, 4, 4, 6, PAL.roofRidge));
   // 匾额「长安」

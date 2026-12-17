@@ -866,6 +866,38 @@ section('传送确认框');
   ok(paintSandTile(11).length > 5 && paintPalmTree(7).length > 25, '沙洲/椰树画师构件齐备');
 }
 
+/* ================= v0.13.0 旌旗武韵：战斗动作特效 / 比武台门楼 v2 ================= */
+
+section('战斗动作特效');
+{
+  const h6 = makeHeroState('特效侠');
+  const B6 = startBattle(h6, null, [monsterAt('wildDog', 1)], 7);
+  ok(Array.isArray(B6.fx), '战斗特效队列初始化');
+  B6.rng = () => 0.9;
+  command(B6, { type: 'attack', target: B6.units[1] });
+  ok(B6.units[0].act && B6.units[0].act.kind === 'attack', '攻击产生突进动作');
+  command(B6, { type: 'skill', target: B6.units[1] });
+  ok(B6.units[0].act.kind === 'skill' && B6.fx.some(e => e.kind === 'slash'), '技能产生跃斩与斩光特效');
+  const t0 = B6.fx[0].t;
+  battleTick(B6, 0.1);
+  ok(B6.fx[0].t > t0, '特效随帧推进');
+  for (let i = 0; i < 60; i++) battleTick(B6, 0.05);
+  ok(B6.fx.length === 0 && B6.units.every(u => !u.act), '特效与动作到期自动清理');
+  B6.rng = () => 0.05; // 低随机数 → 捕捉必中
+  command(B6, { type: 'capture', target: B6.units[1] });
+  ok(B6.fx.some(e => e.kind === 'rope'), '捕捉成功触发绳索特效');
+}
+
+section('比武台与门楼 v2');
+{
+  const ar = paintArena();
+  ok(ar.length > 120, `比武台 v2 构件丰富（${ar.length} 块）`);
+  ok(ar.some(r => r.c === PAL.hiltGold), '比武台含瓦当金钉/旗杆箍');
+  const gt = paintGateTower();
+  const golds = gt.filter(r => r.c === PAL.hiltGold).length;
+  ok(golds >= 20, `门楼瓦当金钉与门钉齐备（金色块 ${golds}）`);
+}
+
 console.log('');
 if (fail === 0) {
   console.log(`✅ 回归 ${pass} 全绿（共 ${pass} 条断言）`);
