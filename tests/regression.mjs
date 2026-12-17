@@ -22,6 +22,7 @@ import { paintHero, HERO_DIRS, HERO_PHASES, HERO_W, HERO_H } from '../src/core/a
 import { paintPet, PET_DIRS, PET_PHASES, PET_W, PET_H } from '../src/core/art_pet.js';
 import {
   R, merge, mirrorX, offset, seeded, roofRows, noise, tintHex, addOutline, buildingSignRect,
+  roofSlopeFace, roofPoly, roofHipFace, roofRidgeBand, roofSideEave,
   paintGrassTile, paintStoneTile, paintPlazaTile, paintWallTile, paintBuilding, paintTree, paintLantern, paintWell, paintStall, paintArena, paintGateTower,
 } from '../src/core/pixel.js';
 
@@ -1095,6 +1096,69 @@ section('风物志打磨');
   const ao19 = buildWorld('aolai');
   const dws = ao19.decors.filter(d => d.kind === 'driftwood');
   ok(dws.length === 3 && dws.every(d => Number.isFinite(d.x + d.y) && ao19.tiles[d.y * ao19.w + d.x] === 12), '傲来漂木自动择址三处且均在沙地');
+}
+
+/* ================= 屋顶 v6：瓦垄收敛 / 对称侧坡 / 贴檐翘角 ================= */
+
+section('屋顶 v6（瓦垄收敛与斜脊）');
+{
+  const tones = { tile: PAL.roofTile, hi: PAL.roofTileHi, dark: PAL.roofTileDark, ridge: PAL.roofRidge };
+  const deep = tintHex(PAL.roofTileDark, 0.78);
+  const rowsOf = rs => {
+    const m = {};
+    for (const r of rs) for (let x = r.x; x < r.x + r.w; x++) (m[r.y] || (m[r.y] = new Set())).add(x);
+    return m;
+  };
+  const contiguous = m => Object.values(m).every(s => {
+    const xs = [...s];
+    return xs.length === Math.max(...xs) - Math.min(...xs) + 1;
+  });
+  // 前坡：梯形收分（檐宽顶窄），逐行无缝 + 瓦垄受光/暗沟 + 瓦唇暗线
+  const face = [];
+  roofSlopeFace(face, 0, 24, y => 40 - y * (15 / 23), y => 90 + y * (15 / 23), tones, { pitch: 6, course: 6 });
+  const fm = rowsOf(face);
+  ok(Object.keys(fm).length === 24 && contiguous(fm), '瓦坡 24 行逐行铺满且无空洞');
+  const wTop = Math.max(...fm[0]) - Math.min(...fm[0]);
+  const wBot = Math.max(...fm[23]) - Math.min(...fm[23]);
+  ok(wBot - wTop >= 20, `瓦坡下宽上窄向正脊收分（顶 ${wTop}px → 檐 ${wBot}px）`);
+  const row1 = face.filter(r => r.y === 1);
+  ok(row1.some(r => r.c === tones.hi) && row1.some(r => r.c === deep), '瓦坡含瓦垄受光边与暗沟');
+  ok(face.some(r => r.y > 2 && r.c === tones.dark), '瓦坡每 course 行压一道瓦唇暗线');
+  const gapAt = y => {
+    const xs = face.filter(r => r.y === y && r.c === deep).map(r => r.x).sort((a, b) => a - b);
+    return xs.length >= 2 ? xs[1] - xs[0] : 0;
+  };
+  ok(gapAt(15) > gapAt(1) && gapAt(1) > 0, `瓦垄随坡面收窄（顶距 ${gapAt(1)}px < 腰距 ${gapAt(15)}px）`);
+  // 后坡：纯渐变不画碎瓦垄
+  const back = [];
+  roofSlopeFace(back, 0, 12, y => 30 + y * 0.5, y => 70 - y * 0.5, tones, { noRibs: true, course: 0 });
+  ok(back.length > 0 && back.every(r => r.c !== tones.hi && r.c !== deep), '后坡纯渐变（无碎瓦垄噪点）');
+  // 三角侧坡：逐行填满 + 沿坡向瓦垄沟
+  const hip = [];
+  roofHipFace(hip, { x: 44, y: 14 }, { x: 70, y: 0 }, { x: 60, y: 28 }, tones, { ribs: 3, course: 5 });
+  const hm = rowsOf(hip);
+  ok(Object.keys(hm).length === 28 && contiguous(hm), '三角侧坡逐行填满无空洞');
+  ok(hip.some(r => r.c === deep), '三角侧坡有沿坡向展开的瓦垄沟');
+  // 左右侧檐带（含镜像）与后角翘角金尖
+  const sr = [], sl = [];
+  roofSideEave(sr, 70, 20, 80, 8, tones, {});
+  roofSideEave(sl, 20, 20, 30, 8, tones, { mirror: true });
+  ok(sr.some(r => r.c === '#1a130c') && sl.some(r => r.c === '#1a130c'), '左右侧檐带均有檐影（双侧收檐）');
+  const goldR = sr.find(r => r.c === PAL.hiltGold), goldL = sl.find(r => r.c === PAL.hiltGold);
+  ok(goldR && goldL && goldR.x > 80 && goldL.x < 30, '左右后角翘角金尖各自朝外挑出（镜像正确）');
+  // 屋舍整体：两侧出檐、构件细密
+  const shop = paintBuilding({ w: 96, h: 44, roofH: 10, sign: '杂货铺', id: 'grocery' });
+  const bank = paintBuilding({ w: 96, h: 44, roofH: 10, sign: '长安钱庄', id: 'bank', tiers: 2 });
+  ok(shop.length >= 1800, `V6 屋舍构件更细密（${shop.length} 块）`);
+  ok(bank.length > shop.length, '两层重檐楼构件多于单层');
+  const minX = Math.min(...shop.map(r => r.x)), maxX = Math.max(...shop.map(r => r.x + r.w));
+  ok(minX <= -10 && maxX >= 96 + 10, `屋顶两侧均出檐（${minX}..${maxX}）`);
+  ok(shop.some(r => r.w === 1 && r.h === 1) && bank.some(r => r.w === 1 && r.h === 1), '斜檐 / 瓦垄以 1px 竖列勾勒');
+  const house = paintBuilding({ w: 80, h: 44, roofH: 10, sign: '', id: 'house_h' });
+  ok(house.filter(r => r.c === PAL.roofTileHi).length > 100, '民居屋顶受光瓦垄像素丰富');
+  for (const [name, rs] of [['客栈', paintInn()], ['慈恩寺', paintTempleHall()], ['镖局', paintYamen()]]) {
+    ok(rs.filter(r => r.w === 1 && r.h === 1).length > 700, `${name}屋顶瓦垄 / 斜脊细节齐备`);
+  }
 }
 
 console.log('');
