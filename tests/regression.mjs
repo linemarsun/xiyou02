@@ -1,7 +1,7 @@
 // 回归测试套件 —— Node 直测 core 纯模块（无需浏览器）
 // 运行：npm test
 
-import { VIEW_W, VIEW_H, TILE, MAP_W, MAP_H, PAL, VERSION, CHAR_SCALE } from '../src/core/constants.js';
+import { VIEW_W, VIEW_H, TILE, MAP_W, MAP_H, PAL, VERSION, CHAR_SCALE, WORLD_ZOOM } from '../src/core/constants.js';
 import {
   buildWorld, isBlocked, worldMinimapColors,
   T_GRASS, T_STONE, T_CROWN, T_BASE, T_GATE, T_PLAZA, T_BRIDGE, T_WATER, T_IMPERIAL, T_REDWALL, T_MARKET,
@@ -35,6 +35,9 @@ import {
   gainXp, useItem, ITEMS, SKILL, MONSTERS,
 } from '../src/core/battle.js';
 import { MAPS, EAST_W, EAST_H, exitAt, inBattleZone, rollEncounter } from '../src/core/world.js';
+import {
+  WORLD_MAP_BOX, ATLAS_NODES, ATLAS_LINKS, GATE_GUIDE, atlasCard, mapBtnRect, minimapRect,
+} from '../src/core/atlas.js';
 import { paintTreant, paintWildDog, paintBandit, MONSTER_ART } from '../src/core/art_monster.js';
 import { BATTLE_MENU, hitEnemy, unitPos } from '../src/render/battle.js';
 import { SHOPS, WEAPONS, buyItem, goodsLabel } from '../src/core/shop.js';
@@ -433,14 +436,16 @@ ok(seeded(1)() !== seeded(2)(), '种子随机稳定性');
     '客栈 / 慈恩寺 / 镖局 / 大秦寺 均补上斜俯视厚度面');
 }
 {
-  // v0.10：场景人物比例（52px 原画按 CHAR_SCALE 收小，与屋舍高度协调）
-  ok(CHAR_SCALE >= 0.55 && CHAR_SCALE <= 0.68, '角色场景显示比例收小到 0.55~0.68');
+  // v0.20.2：人物再收小到店门以下，镜头略拉近，建筑更占画面
+  ok(CHAR_SCALE >= 0.46 && CHAR_SCALE <= 0.54, '角色场景显示比例缩到 0.46~0.54（26px 身高，略低于店门）');
+  ok(WORLD_ZOOM >= 1.55 && WORLD_ZOOM <= 1.7, `世界镜头 1.6× 略拉近（${WORLD_ZOOM}）`);
   const actorH = Math.round(52 * CHAR_SCALE);
   const shopTop = Math.min(...paintBuilding({ w: 96, h: 44, roofH: 10, sign: '杂货铺', id: 'grocery' }).map(r => r.y));
   const shopBot = Math.max(...paintBuilding({ w: 96, h: 44, roofH: 10, sign: '杂货铺', id: 'grocery' }).map(r => r.y + r.h));
-  ok((shopBot - shopTop) >= actorH * 2.4, '单层屋舍高度 ≥ 人物 2.4 倍（人物不再显大）');
+  ok((shopBot - shopTop) >= actorH * 3.0, '单层屋舍高度 ≥ 人物 3 倍（人物不再显大、屋舍不再偏小）');
   const innTop = Math.min(...paintInn().map(r => r.y)), innBot = Math.max(...paintInn().map(r => r.y + r.h));
-  ok((innBot - innTop) >= actorH * 3.2, '两层客栈高度 ≥ 人物 3.2 倍');
+  ok((innBot - innTop) >= actorH * 4.0, '两层客栈高度 ≥ 人物 4 倍');
+  ok(Math.round(actorH * WORLD_ZOOM) <= 44 && Math.round((shopBot - shopTop) * WORLD_ZOOM) >= 130, '屏幕比例：人物 ≤44 逻辑px、单层屋舍 ≥130 逻辑px');
 }
 ok(offset([R(1, 1, 1, 1, '#fff')], 2, 3)[0].x === 3, 'offset 平移正确');
 ok(merge([R(1, 1, 1, 1, '#fff')], null, [R(2, 2, 1, 1, '#000')]).length === 2, 'merge 过滤空组');
@@ -633,13 +638,21 @@ section('长安东郊与多地图');
   const ca = buildWorld('changan');
   ok(exitAt(ca, 108, 44) && exitAt(ca, 108, 44).to === 'east', '东门春明门通往东郊');
   ok(exitAt(ca, 110, 45) && exitAt(ca, 110, 45).to === 'east' && exitAt(ca, 111, 47).to === 'east', '东门门洞整体为传送区');
-  ok(exitAt(ca, 56, 86) === null && exitAt(ca, 56, 87) === null, '南门明德门暂未开放（仅作地标）');
-  ok(exitAt(ca, 0, 45) === null && exitAt(ca, 1, 46) === null, '西门金光门暂未开放');
-  const toEast = ca.exits.find(e => e.to === 'east');
-  ok(!isBlocked(ca, Math.floor(toEast.sx / TILE), Math.floor(toEast.sy / TILE)), '长安去东郊落点可站立');
-  const backCa = east.exits.find(e => e.to === 'changan');
+  ok(exitAt(ca, 53, 86)?.to === 'east' && exitAt(ca, 56, 86)?.to === 'east' && exitAt(ca, 58, 87)?.to === 'east', '南门明德门 12 格门洞整体通往东郊（南口）');
+  ok(exitAt(ca, 0, 44)?.to === 'aolai' && exitAt(ca, 1, 46)?.to === 'aolai' && exitAt(ca, 0, 47)?.to === 'aolai', '西门金光门 8 格门洞整体通往傲来国渡口');
+  ok(ca.gates.length === 3 && ca.gates.every(g => g.to && g.dest) && ca.exits.length === 3 && ca.exits.every(ex => ex.gate), '三座城门各有去向数据与出口传送区');
+  const toEast = ca.exits.find(e => e.gate === 'east');
+  ok(!isBlocked(ca, Math.floor(toEast.sx / TILE), Math.floor(toEast.sy / TILE)), '长安去东郊（西口）落点可站立');
+  const toSouth = ca.exits.find(e => e.gate === 'south');
+  ok(!isBlocked(ca, Math.floor(toSouth.sx / TILE), Math.floor(toSouth.sy / TILE)), '长安去东郊（南口）落点在东郊支径上可站');
+  ok(east.exits.length === 2 && exitAt(east, 30, 50)?.to === 'changan' && exitAt(east, 31, 51)?.to === 'changan' && !isBlocked(east, 30, 46), '东郊南侧支径口通回长安明德门');
+  const backCa = east.exits.find(e => e.to === 'changan' && e.x0 === 0);
   ok(!isBlocked(ca, Math.floor(backCa.sx / TILE), Math.floor(backCa.sy / TILE)), '东郊回城落点（春明门内）可站立');
   ok(ca.tiles[Math.floor(backCa.sy / TILE) * MAP_W + Math.floor(backCa.sx / TILE)] === T_STONE, '东郊回城落点在春明门内石街上');
+  const backSouth = east.exits.find(e => e.to === 'changan' && e.x0 === 30);
+  ok(!isBlocked(ca, Math.floor(backSouth.sx / TILE), Math.floor(backSouth.sy / TILE)) && exitAt(ca, Math.floor(backSouth.sx / TILE), Math.floor(backSouth.sy / TILE)) === null, '东郊南口回城落点在明德门内广场且不落传送区');
+  const caBackAolai = buildWorld('aolai').exits.find(e => e.to === 'changan');
+  ok(caBackAolai && !isBlocked(ca, Math.floor(caBackAolai.sx / TILE), Math.floor(caBackAolai.sy / TILE)) && exitAt(ca, Math.floor(caBackAolai.sx / TILE), Math.floor(caBackAolai.sy / TILE)) === null, '傲来西渡口回城落点在金光门内石街且不落传送区');
   ok(ca.npcs.length === 25 && ca.npcs.every(n => n.dialog && n.dialog.length >= 2), '长安 NPC 25 位、台词齐备');
   ok(ca.npcs.filter(n => n.shop).length === 3 && ['grocery', 'medicine', 'smith'].every(id => ca.npcs.some(n => n.shop === id)), '商店 NPC 开店关联（杂货/回春堂/铁匠）');
   ok(!inBattleZone(ca, 56, 30), '城内安全区不遇敌');
@@ -1312,6 +1325,91 @@ section('建筑门牌文字清晰度（高分辨率字模）');
     return !l || l.fs < 7.0 || l.fs > l.cellW * 1.04 + 1e-6;
   });
   ok(allSigns.length >= 30 && badSign.length === 0, `全部 ${allSigns.length} 块商号牌匾字号 ≥7px 且逐字不越界`);
+}
+
+/* ================= 天下舆图与城门标识（全局地图 / 三门皆可出城） ================= */
+section('天下舆图与城门出路（全局地图 / 三座城门皆可出城）');
+{
+  // 1) 舆图节点：覆盖全部四张地图，名称与地图注册表一致，卡片落在面板内
+  const ids = ATLAS_NODES.map(n => n.id).sort().join();
+  ok(ids === 'aolai,changan,east,huaguo', '天下舆图四节点覆盖长安 / 东郊 / 傲来 / 花果山');
+  ok(ATLAS_NODES.every(n => MAPS[n.id] && n.name === MAPS[n.id].name && n.mapW === MAPS[n.id].w && n.mapH === MAPS[n.id].h && n.tw > 0 && n.th > 0),
+    '节点名称 / 宽高与地图注册表一致，缩略图尺寸有效');
+  ok(ATLAS_NODES.every(n => {
+    const c = atlasCard(n);
+    return c.x >= WORLD_MAP_BOX.x && c.y >= WORLD_MAP_BOX.y
+      && c.x + c.w <= WORLD_MAP_BOX.x + WORLD_MAP_BOX.w && c.y + c.h <= WORLD_MAP_BOX.y + WORLD_MAP_BOX.h;
+  }), '四张节点卡片（含标题与副标题）均落在舆图面板内不越界');
+
+  // 2) 连线：把四张地图连成一张连通路网，且每条连线都有文字标签
+  const adj = {};
+  for (const l of ATLAS_LINKS) { (adj[l.from] = adj[l.from] || []).push(l.to); (adj[l.to] = adj[l.to] || []).push(l.from); }
+  const seen = new Set(['changan']); const q = ['changan'];
+  while (q.length) { for (const nx of adj[q.shift()] || []) if (!seen.has(nx)) { seen.add(nx); q.push(nx); } }
+  ok(seen.size === 4 && ATLAS_LINKS.length >= 3 && ATLAS_LINKS.every(l => l.label && MAPS[l.from] && MAPS[l.to]), '舆图连线将四张地图连成可达路网');
+
+  // 3) 城门去向牌 / 指引与真实城门、传送区一一对应
+  const ca = buildWorld('changan');
+  const chGuide = GATE_GUIDE.filter(g => g.map === 'changan');
+  ok(ca.gates.length === 3 && chGuide.length === 3 && chGuide.every(g => g.dir && g.gate && g.dest),
+    '长安三座城门均有方位 / 门名 / 目标地图去向指引');
+  ok(ca.gates.every(g => g.to && g.dest && chGuide.some(x => x.gate === g.name && x.to === g.to && x.dest.startsWith(g.dest)))
+    && ca.gates.every(g => ca.exits.some(e => e.gate === g.id && e.to === g.to)),
+    '每座城门的去向牌数据与出口传送区一一对应（明德门 / 春明门 → 东郊，金光门 → 傲来）');
+  ok(GATE_GUIDE.filter(g => g.map !== 'changan').every(g => {
+    const w = buildWorld(g.map); const e = w.exits.find(e => e.to === g.to);
+    return !!e;
+  }), '傲来 / 花果山渡口栈桥指引均有真实出口对应');
+
+  // 4) 全部出入口：从本图出生点寻路可达，落点可站且不落在传送区内（不会来回弹）
+  const allMaps = ['changan', 'east', 'aolai', 'huaguo'];
+  let exTot = 0, exOk = 0;
+  for (const id of allMaps) {
+    const w = buildWorld(id);
+    for (const ex of w.exits) {
+      exTot++;
+      const res = pathToExit(w, ex, w.spawn.x, w.spawn.y);
+      if (!res || !res.path.length || !res.path.every(p => canStandAt(w, p.x, p.y))) continue;
+      const dest = buildWorld(ex.to);
+      const tx = Math.floor(ex.sx / TILE), ty = Math.floor(ex.sy / TILE);
+      if (!isBlocked(dest, tx, ty) && canStandAt(dest, ex.sx, ex.sy) && exitAt(dest, tx, ty) === null) exOk++;
+    }
+  }
+  ok(exTot === 8 && exOk === exTot, `四图共 ${exTot} 处出入口（含新开明德门 / 金光门 / 东郊南口 / 傲来西渡口）均可寻路抵达且落点安全`);
+
+  // 5) 模拟行走穿过三座城门 & 回程（东郊南口 / 傲来西渡口）
+  const simExit = (w, ex) => {
+    const res = pathToExit(w, ex, w.spawn.x, w.spawn.y);
+    if (!res) return null;
+    const a = makeActor(w.spawn.x, w.spawn.y, 'down');
+    let idx = 0, steps = 0, stuck = 0;
+    while (idx < res.path.length && steps < 12000) {
+      const wp = res.path[idx];
+      const v = seekVector(a, wp.x, wp.y, 2);
+      if (v.vx === 0 && v.vy === 0) { idx++; continue; }
+      const bx = a.x, by = a.y;
+      moveActor(a, v.vx, v.vy, w, 1 / 60);
+      if (Math.hypot(a.x - bx, a.y - by) < 0.05) { if (++stuck > 90) break; } else stuck = 0;
+      steps++;
+    }
+    return { hit: exitAt(w, Math.floor(a.x / TILE), Math.floor(a.y / TILE)), x: a.x, y: a.y };
+  };
+  const gSouth = simExit(ca, ca.exits.find(e => e.gate === 'south'));
+  const gEast = simExit(ca, ca.exits.find(e => e.gate === 'east'));
+  const gWest = simExit(ca, ca.exits.find(e => e.gate === 'west'));
+  ok(gSouth && gSouth.hit && gSouth.hit.to === 'east', '沿寻路穿过南门明德门 → 长安东郊（南口）');
+  ok(gEast && gEast.hit && gEast.hit.to === 'east', '沿寻路穿过东门春明门 → 长安东郊（西口）');
+  ok(gWest && gWest.hit && gWest.hit.to === 'aolai', '沿寻路穿过西门金光门 → 傲来国渡口');
+  const ea = buildWorld('east'), ao = buildWorld('aolai');
+  const eBack = simExit(ea, ea.exits.find(e => e.to === 'changan' && e.x0 === 30));
+  ok(eBack && eBack.hit && eBack.hit.to === 'changan', '东郊南侧支径可走回长安明德门');
+  const aBack = simExit(ao, ao.exits.find(e => e.to === 'changan'));
+  ok(aBack && aBack.hit && aBack.hit.to === 'changan', '傲来西渡口栈桥可走回长安金光门');
+
+  // 6) HUD 热区：小地图与「天下舆图」按钮在画布内、位于小地图正下且不压底部操作栏
+  const mr = minimapRect(ca), mb = mapBtnRect(ca);
+  ok(mr.x >= 0 && mr.y >= 0 && mr.x + mr.w <= VIEW_W && mr.y + mr.h <= VIEW_H, '小地图热区在画布内');
+  ok(mb.x >= 0 && mb.x + mb.w <= VIEW_W && mb.y >= mr.y + mr.h && mb.y + mb.h <= 351, '天下舆图按钮紧贴小地图下方且不遮操作栏');
 }
 
 console.log('');

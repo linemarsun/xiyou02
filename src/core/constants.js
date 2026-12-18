@@ -9,11 +9,11 @@ export const VIEW_H = 384;
 // 世界 tile
 export const TILE = 16;
 
-// 场景镜头缩放：世界像素按 1.5× 绘制（视野 341×256 世界像素 ≈ 21×16 格）
-export const WORLD_ZOOM = 1.5;
+// 场景镜头缩放：世界像素按 1.6× 绘制（视野 320×240 世界像素 = 20×15 格），屋舍在画面里更有体量
+export const WORLD_ZOOM = 1.6;
 
-// 人物 / 守护在场景中的显示比例：52px 高的小人缩到约 32px，与屋舍（单层约 90px、两层约 120px）比例协调
-export const CHAR_SCALE = 0.62;
+// 人物 / 守护在场景中的显示比例：52px 高的小人缩到 26px（略低于店门），与屋舍（单层约 90px、两层约 120px）比例协调
+export const CHAR_SCALE = 0.50;
 
 // 长安城格网尺寸（112×88 tiles = 1792×1408 px）
 export const MAP_W = 112;

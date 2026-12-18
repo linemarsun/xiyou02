@@ -3,8 +3,11 @@
 // v0.7.0：适配 112×88 新城池小地图；整体上调字号、行高与面板尺寸，配合高分渲染提升可读性。
 
 import { VIEW_W, VIEW_H, TILE, PAL } from '../core/constants.js';
-import { worldMinimapColors } from '../core/world.js';
+import { worldMinimapColors, buildWorld } from '../core/world.js';
 import { dayTint } from '../core/daycycle.js';
+import {
+  WORLD_MAP_BOX, ATLAS_NODES, ATLAS_LINKS, GATE_GUIDE, atlasCard, mapBtnRect,
+} from '../core/atlas.js';
 
 const FONT = '"KaiTi", "STKaiti", "FangSong", "SimSun", serif';
 
@@ -182,6 +185,32 @@ export function drawHUD(ctx, G) {
     ctx.fillRect(mapX(hero.x) - 1, mapY(hero.y) - 1, 2, 2);
     ctx.strokeStyle = 'rgba(201,162,39,0.9)';
     ctx.strokeRect(mapX(hero.x) - 1.5, mapY(hero.y) - 1.5, 3, 3);
+  }
+
+  // 天下舆图按钮（小地图正下方；直接点小地图也可打开）
+  {
+    const br = mapBtnRect(world);
+    const hov = hoverBtn === 'worldmap';
+    ctx.fillStyle = hov ? '#4a3a1e' : 'rgba(30,22,13,0.92)';
+    ctx.fillRect(br.x, br.y, br.w, br.h);
+    ctx.fillStyle = 'rgba(255,230,160,0.16)';
+    ctx.fillRect(br.x + 1, br.y + 1, br.w - 2, 1);
+    ctx.strokeStyle = hov ? '#ffe9a0' : 'rgba(201,162,39,0.7)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(br.x + 0.5, br.y + 0.5, br.w - 1, br.h - 1);
+    // 小卷轴图标
+    ctx.fillStyle = hov ? '#ffe9a0' : '#d8c48a';
+    ctx.fillRect(br.x + 6, br.y + 4, 9, 9);
+    ctx.fillStyle = 'rgba(30,22,13,0.9)';
+    ctx.fillRect(br.x + 8, br.y + 6, 5, 1);
+    ctx.fillRect(br.x + 8, br.y + 8, 5, 1);
+    ctx.fillRect(br.x + 8, br.y + 10, 5, 1);
+    ctx.font = `9px ${FONT}`;
+    ctx.fillStyle = hov ? '#ffe9a0' : PAL.uiText;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText('天下舆图 · M', br.x + 12 + (br.w - 12) / 2, br.y + 12);
+    ctx.textAlign = 'left';
   }
 
   /* 顶中：场景名 */
@@ -655,4 +684,152 @@ export function drawTravelConfirm(ctx, G) {
     ctx.fillText(label, b.x + b.w / 2, b.y + 16);
     ctx.textAlign = 'left';
   }
+}
+
+
+/* ================= v0.20.2 追加：天下舆图（全局地图浮层） ================= */
+
+// 缩略图缓存：四张地图的 1px=1tile 小地图 canvas（首次打开时生成）
+const ATLAS_THUMB = {};
+function atlasThumb(id, mapW, mapH) {
+  if (!ATLAS_THUMB[id]) ATLAS_THUMB[id] = buildMinimap(buildWorld(id));
+  return ATLAS_THUMB[id];
+}
+
+/**
+ * 天下舆图：四张地图示意卡 + 连线 + 当前位置 + 城门/渡口指引
+ * G: { world, hero, time }
+ */
+export function drawWorldMap(ctx, G) {
+  const { world, hero } = G;
+  const box = WORLD_MAP_BOX;
+  const curId = world && world.id;
+  const curNode = ATLAS_NODES.find(n => n.id === curId);
+  // 半透明遮罩压暗场景，焦点落在舆图上
+  ctx.fillStyle = 'rgba(4,3,2,0.62)';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  panel(ctx, box.x, box.y, box.w, box.h, 0.96);
+
+  // 标题栏
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = `bold 14px ${FONT}`;
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText('天 下 舆 图', box.x + 16, box.y + 23);
+  ctx.font = `9px ${FONT}`;
+  ctx.fillStyle = '#a8956a';
+  ctx.fillText('大唐 · 东胜神洲', box.x + 106, box.y + 22);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#e8d8a8';
+  ctx.fillText(`当前位置：${(curNode && curNode.name) || (world && world.name) || ''}　·　M / Esc 关闭`, box.x + box.w - 16, box.y + 22);
+  ctx.strokeStyle = 'rgba(201,162,39,0.55)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(box.x + 14, box.y + 31.5); ctx.lineTo(box.x + box.w - 14, box.y + 31.5); ctx.stroke();
+
+  // 连线（先画在卡片下方，不压住缩略图）
+  for (const lk of ATLAS_LINKS) {
+    const a = ATLAS_NODES.find(n => n.id === lk.from);
+    const b = ATLAS_NODES.find(n => n.id === lk.to);
+    if (!a || !b) continue;
+    const ca = atlasCard(a), cb = atlasCard(b);
+    let x1, y1, x2, y2;
+    if (cb.x >= ca.x + ca.w) {
+      x1 = ca.x + ca.w; y1 = ca.y + ca.h / 2; x2 = cb.x; y2 = cb.y + cb.h / 2;
+    } else {
+      x1 = ca.x; y1 = ca.y + ca.h / 2; x2 = cb.x + cb.w; y2 = cb.y + cb.h / 2;
+    }
+    ctx.save();
+    ctx.strokeStyle = 'rgba(216,179,74,0.72)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash(lk.dashed ? [4, 3] : []);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.setLineDash([]);
+    // 终点箭头
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    const ah = 6, aw = 0.42;
+    ctx.fillStyle = 'rgba(216,179,74,0.9)';
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - ah * Math.cos(ang - aw), y2 - ah * Math.sin(ang - aw));
+    ctx.lineTo(x2 - ah * Math.cos(ang + aw), y2 - ah * Math.sin(ang + aw));
+    ctx.closePath(); ctx.fill();
+    // 连线标签
+    if (lk.label) {
+      ctx.font = `8px ${FONT}`;
+      const lw = Math.ceil(ctx.measureText(lk.label).width) + 8;
+      ctx.fillStyle = 'rgba(18,12,7,0.92)';
+      ctx.fillRect(lk.lx - lw / 2, lk.ly - 7, lw, 12);
+      ctx.strokeStyle = 'rgba(201,162,39,0.45)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(lk.lx - lw / 2 + 0.5, lk.ly - 6.5, lw - 1, 11);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#e8d8a8';
+      ctx.fillText(lk.label, lk.lx, lk.ly + 2.5);
+    }
+    ctx.restore();
+  }
+
+  // 节点卡片
+  for (const n of ATLAS_NODES) {
+    const card = atlasCard(n);
+    const cur = n.id === curId;
+    ctx.fillStyle = cur ? 'rgba(48,36,16,0.96)' : 'rgba(18,13,8,0.9)';
+    ctx.fillRect(card.x, card.y, card.w, card.h);
+    ctx.strokeStyle = cur ? '#f4df9a' : 'rgba(201,162,39,0.55)';
+    ctx.lineWidth = cur ? 2 : 1;
+    ctx.strokeRect(card.x + (cur ? 1 : 0.5), card.y + (cur ? 1 : 0.5), card.w - (cur ? 2 : 1), card.h - (cur ? 2 : 1));
+    ctx.lineWidth = 1;
+    ctx.textAlign = 'center';
+    // 名称
+    ctx.font = `bold 10px ${FONT}`;
+    ctx.fillStyle = cur ? '#ffe9a0' : '#f4df9a';
+    ctx.fillText(n.name, n.tx + n.tw / 2, card.y + 12);
+    // 缩略图
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(atlasThumb(n.id, n.mapW, n.mapH), 0, 0, n.mapW, n.mapH, n.tx, n.ty, n.tw, n.th);
+    ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+    ctx.strokeRect(n.tx - 0.5, n.ty - 0.5, n.tw + 1, n.th + 1);
+    // 当前位置：主角闪烁白点 + 金圈
+    if (cur && hero) {
+      const hx = n.tx + Math.max(0, Math.min(1, hero.x / (world.w * TILE))) * n.tw;
+      const hy = n.ty + Math.max(0, Math.min(1, hero.y / (world.h * TILE))) * n.th;
+      ctx.fillStyle = Math.floor((G.time || 0) * 2.5) % 2 === 0 ? '#ffffff' : '#ffe9a0';
+      ctx.fillRect(hx - 1.5, hy - 1.5, 3, 3);
+      ctx.strokeStyle = 'rgba(201,162,39,0.95)';
+      ctx.strokeRect(hx - 2.5, hy - 2.5, 5, 5);
+    }
+    // 副标题
+    ctx.font = `8px ${FONT}`;
+    ctx.fillStyle = cur ? '#e8d8a8' : '#a8956a';
+    ctx.fillText(n.sub, n.tx + n.tw / 2, n.ty + n.th + 11);
+  }
+
+  // 底部：城门 / 渡口指引速查
+  const gx = box.x + 14, gy = box.y + 242, gw = box.w - 28, gh = box.h - 254;
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fillRect(gx, gy, gw, gh);
+  ctx.strokeStyle = 'rgba(201,162,39,0.4)';
+  ctx.strokeRect(gx + 0.5, gy + 0.5, gw - 1, gh - 1);
+  ctx.textAlign = 'left';
+  ctx.font = `bold 10px ${FONT}`;
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText('城门 · 渡口指引', gx + 10, gy + 16);
+  const mapName = id => (ATLAS_NODES.find(n => n.id === id) || {}).name || id;
+  const leftRows = GATE_GUIDE.filter(g => g.map === 'changan')
+    .map(g => ({ text: `${g.dir} ${g.gate} → ${g.dest}`, map: g.map }));
+  leftRows.push({ text: '车夫·赵长运（西市南）→ 傲来国 20文', map: 'changan' });
+  const rightRows = GATE_GUIDE.filter(g => g.map !== 'changan')
+    .map(g => ({ text: `${mapName(g.map)} ${g.dir}${g.gate} → ${g.dest}`, map: g.map }));
+  rightRows.push({ text: '点击小地图 / 按 M 开关此图', map: null });
+  ctx.font = `9px ${FONT}`;
+  leftRows.forEach((r, i) => {
+    ctx.fillStyle = r.map === curId ? '#f4e6b8' : '#bfae86';
+    ctx.fillText(r.text, gx + 10, gy + 33 + i * 13);
+  });
+  rightRows.forEach((r, i) => {
+    ctx.fillStyle = r.map === curId ? '#f4e6b8' : '#bfae86';
+    ctx.fillText(r.text, gx + 232, gy + 33 + i * 13);
+  });
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
 }

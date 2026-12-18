@@ -711,6 +711,9 @@ export function drawWorld(ctx, G) {
   }
   ctx.restore();
 
+  // 3.5) 城门去向牌：画在世界之上、HUD 之下（逻辑坐标），自动避开四角 HUD 面板
+  drawGateSigns(ctx, world, cam);
+
   // 2.5) 昼夜色调层（restore 后为全屏逻辑空间；世界之上、HUD 之下）
   {
     const tint = dayTint(G.time || 0);
@@ -832,6 +835,63 @@ export function drawVignette(ctx) {
   g.addColorStop(1, 'rgba(10,7,4,0.32)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+}
+
+// 城门去向牌（逻辑坐标，画在世界之后 / HUD 之前）：青点 = 传送口，牌面“某门 → 目标地图”，
+// 下方小三角指向城门楼；贴近屏幕边缘时自动避让左上角色栏、右上小地图与顶中标题。
+function drawGateSigns(ctx, world, cam) {
+  if (!world.gates || !world.gates.length) return;
+  const Z = WORLD_ZOOM;
+  ctx.save();
+  ctx.font = 'bold 11px "KaiTi", "STKaiti", "SimSun", serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 1;
+  for (const g of world.gates) {
+    if (!g.to || !g.name) continue;
+    const text = `${g.name} → ${g.dest || ''}`;
+    const px = (g.x - cam.x) * Z;                 // 城门楼中线（逻辑 x）
+    const py = (g.y - 122 - cam.y) * Z;           // 牌底 / 尖角位置
+    if (px < -90 || px > VIEW_W + 90 || py < -70 || py > VIEW_H + 60) continue;
+    const tw = ctx.measureText(text).width;
+    const pw = Math.ceil(tw) + 26, ph = 20;
+    let x0 = Math.round(px - pw / 2), y0 = Math.round(py - ph - 5);
+    // 安全区（让开顶中标题与底部消息栏）
+    x0 = Math.max(6, Math.min(VIEW_W - 6 - pw, x0));
+    y0 = Math.max(42, y0);
+    const hits = (rx, ry, rw, rh) => x0 < rx + rw && x0 + pw > rx && y0 < ry + rh && y0 + ph > ry;
+    // 右上小地图 + 舆图按钮区：牌移到小地图左侧
+    if (hits(VIEW_W - 132, 0, 132, 128)) { x0 = Math.min(x0, VIEW_W - 132 - pw - 8); y0 = Math.max(y0, 46); }
+    // 左上角色栏：牌下移到栏下
+    if (hits(0, 0, 158, 66)) { y0 = 72; x0 = Math.max(6, x0); }
+    // 顶中标题 / 时辰
+    if (hits(VIEW_W / 2 - 92, 0, 184, 40)) y0 = Math.max(y0, 46);
+    // 木牌底 + 上沿高光 + 金边
+    ctx.fillStyle = 'rgba(20,13,7,0.9)';
+    ctx.fillRect(x0, y0, pw, ph);
+    ctx.fillStyle = 'rgba(255,236,170,0.16)';
+    ctx.fillRect(x0 + 1, y0 + 1, pw - 2, 1);
+    ctx.strokeStyle = 'rgba(216,179,74,0.9)';
+    ctx.strokeRect(x0 + 0.5, y0 + 0.5, pw - 1, ph - 1);
+    // 下方指向城门的小三角（落在牌面范围内）
+    const tipX = Math.max(x0 + 12, Math.min(x0 + pw - 12, Math.round(px)));
+    ctx.fillStyle = 'rgba(20,13,7,0.9)';
+    ctx.beginPath();
+    ctx.moveTo(tipX - 5, y0 + ph - 0.5); ctx.lineTo(tipX + 5, y0 + ph - 0.5); ctx.lineTo(tipX, y0 + ph + 6);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(216,179,74,0.75)';
+    ctx.beginPath();
+    ctx.moveTo(tipX - 5, y0 + ph); ctx.lineTo(tipX, y0 + ph + 6); ctx.lineTo(tipX + 5, y0 + ph);
+    ctx.stroke();
+    // 传送口青点 + 文字
+    ctx.fillStyle = '#5fd0ea';
+    ctx.fillRect(x0 + 7, y0 + ph / 2 - 2.5, 5, 5);
+    ctx.fillStyle = 'rgba(0,0,0,0.8)';
+    ctx.fillText(text, x0 + 17.5, y0 + ph / 2 + 1);
+    ctx.fillStyle = '#f4e6b8';
+    ctx.fillText(text, x0 + 17, y0 + ph / 2 + 0.5);
+  }
+  ctx.restore();
 }
 
 // 名牌：带底衬 + 描边（世界坐标单位；经 WORLD_ZOOM 放大后约合 10.5 逻辑像素，清晰可读）

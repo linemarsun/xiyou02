@@ -16,7 +16,8 @@ import { drawQuestPanel, drawTravelConfirm, TRAVEL_BTN, SHOP_PAGE, forgeBtnRect,
 import { gearTintFor, makeGear } from './core/gear.js';
 import { forgeItem } from './core/gear.js';
 import { buildSprites, drawWorld } from './render/game.js';
-import { drawHUD, buildMinimap, ACTION_BAR, drawDialog, drawPersonPanel, drawBagPanel, bagItemRect, drawShopPanel, drawGuardiansPanel, shopRowRect, guardRowRect } from './render/ui.js';
+import { drawHUD, buildMinimap, ACTION_BAR, drawDialog, drawPersonPanel, drawBagPanel, bagItemRect, drawShopPanel, drawGuardiansPanel, shopRowRect, guardRowRect, drawWorldMap } from './render/ui.js';
+import { mapBtnRect, minimapRect } from './core/atlas.js';
 import { drawBattle, BATTLE_MENU, hitEnemy } from './render/battle.js';
 import { drawTitle, drawSelect, paintTitleBackdrop, TITLE_BUTTONS, TITLE_BUTTONS_WITH_SAVE, NAME_BOX } from './render/title.js';
 import { makeSprite, normalize } from './render/sprites.js';
@@ -102,8 +103,10 @@ const G = {
   battle: null,         // 战斗状态
   targeting: null,      // 'attack' | 'skill' | 'capture'
   travelConfirm: null,  // {npc, route, title, intro, cost, gold}
+  worldMap: false,      // 天下舆图浮层（全局地图）
   fade: 0,              // 转场黑幕 alpha
 };
+const MAP_NAMES = { changan: '长安城', east: '长安东郊', aolai: '傲来国', huaguo: '花果山' };
 
 // 精灵引用后置（构建地图时填充）
 Object.defineProperty(G, 'sprites', { get() { return sprites; } });
@@ -133,6 +136,7 @@ function switchMap(mapId, sx, sy, sdir) {
   clearPath();
   G.dialog = null;
   G.panel = null;
+  G.worldMap = false;
   centerCam(true);
 }
 
@@ -245,9 +249,9 @@ function startGame(name, fromSave) {
   centerCam(true);
   pushMsg('【系统】欢迎来到「' + (world.name || '长安城') + '」，' + hero.name + '（Lv.' + hero.lv + '）！', '#f4df9a');
   if (!fromSave) {
-    pushMsg('【系统】守护·猴精 已随行。出东门历练，战斗中可捕捉妖物扩充守护栏！', '#8ae08a');
-    pushMsg('【系统】WASD/方向键移动，点击地面或 NPC 自动寻路。', '#d8ccb0');
-    pushMsg('【系统】出东门去长安东郊；西市车夫可乘车去傲来国，再走东栈桥到花果山。', '#d8ccb0');
+    pushMsg('【系统】守护·猴精 已随行。出城历练，战斗中可捕捉妖物扩充守护栏！', '#8ae08a');
+    pushMsg('【系统】WASD/方向键移动，或点击地面 / NPC / 城门自动寻路；按 M 或点小地图看天下舆图。', '#d8ccb0');
+    pushMsg('【系统】长安三座城门皆可出城：东门春明门、南门明德门通长安东郊；西门金光门通傲来国渡口（东岙栈桥再往花果山）。', '#d8ccb0');
   }
 }
 
@@ -449,7 +453,13 @@ const MOVE_KEYS = {
   ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
 };
 window.addEventListener('keydown', e => {
+  if (e.code === 'KeyM' && state === 'game') {
+    G.worldMap = !G.worldMap;
+    if (G.worldMap) clearPath();
+    return;
+  }
   if (e.code === 'Escape') {
+    if (G.worldMap) { G.worldMap = false; return; }
     if (state === 'battle') { G.targeting = null; return; }
     if (G.travelConfirm) { G.travelConfirm = null; return; }
     if (G.dialog) { G.dialog = null; return; }
@@ -498,9 +508,16 @@ canvas.addEventListener('mousemove', e => {
   G.mouse.x = p.x; G.mouse.y = p.y; G.mouse.inside = true;
   if (state === 'title') G.hoverBtn = hitBtn(save ? TITLE_BUTTONS_WITH_SAVE : TITLE_BUTTONS, p.x, p.y);
   else if (state === 'battle') G.hoverBtn = (!G.targeting && battle && battle.phase === 'command') ? hitBtn(BATTLE_MENU.btns, p.x, p.y) : null;
-  else if (state === 'game') G.hoverBtn = hitBtn(ACTION_BAR.btns, p.x, p.y);
+  else if (state === 'game') {
+    if (G.worldMap) G.hoverBtn = null;
+    else {
+      const mb = mapBtnRect(world), mr = minimapRect(world);
+      const inR = r => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+      G.hoverBtn = (inR(mb) || inR(mr)) ? 'worldmap' : hitBtn(ACTION_BAR.btns, p.x, p.y);
+    }
+  }
   const cursorHover = state === 'battle' && G.targeting && hitEnemy(battle, p.x, p.y, sprites);
-  canvas.style.cursor = (G.hoverBtn || cursorHover) ? 'pointer' : 'default';
+  canvas.style.cursor = (G.hoverBtn || cursorHover || (state === 'game' && G.worldMap)) ? 'pointer' : 'default';
 });
 canvas.addEventListener('mouseleave', () => { G.mouse.inside = false; G.hoverBtn = null; });
 
@@ -522,6 +539,14 @@ canvas.addEventListener('mousedown', e => {
     if (hit(TRAVEL_BTN.confirm)) { confirmTravel(); return; }
     if (hit(TRAVEL_BTN.cancel)) { G.travelConfirm = null; return; }
     return; // 点其它区域不透传
+  }
+  // 天下舆图浮层（模态）：任意点击关闭
+  if (G.worldMap) { G.worldMap = false; return; }
+  // 小地图 / 天下舆图按钮 → 打开全局地图
+  {
+    const mb = mapBtnRect(world), mr = minimapRect(world);
+    const inR = r => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+    if (inR(mb) || inR(mr)) { G.worldMap = true; clearPath(); return; }
   }
   // 对话优先
   if (G.dialog) { advanceDialog(); return; }
@@ -632,12 +657,25 @@ canvas.addEventListener('mousedown', e => {
       return;
     }
   }
+  // 点击城门楼（含去向牌）→ 经该城门出城：自动寻路到对应门洞
+  for (const g of world.gates || []) {
+    if (!g.to) continue;
+    if (wx >= g.x - 74 && wx <= g.x + 74 && wy >= g.y - 152 && wy <= g.y + 6) {
+      const ex = (world.exits || []).find(e => e.gate === g.id);
+      if (ex) {
+        const res = pathToExit(world, ex, hero.x, hero.y);
+        if (applyPath(res, { kind: 'exit', to: g.to })) pushMsg(`【寻路】经${g.name}前往${g.dest}……`, '#d8ccb0');
+        else { clearPath(); pushMsg('【寻路】那边走不过去。', '#9a8a60'); }
+        return;
+      }
+    }
+  }
   // 点击城门洞 / 栈桥传送口 → 自动寻路到出口中心，踏入即切换地图
   const ex = exitAt(world, Math.floor(wx / TILE), Math.floor(wy / TILE));
   if (ex) {
     const res = pathToExit(world, ex, hero.x, hero.y);
     if (applyPath(res, { kind: 'exit', to: ex.to })) {
-      const name = { east: '长安东郊', changan: '长安城', aolai: '傲来国', huaguo: '花果山' }[ex.to] || '下一处';
+      const name = MAP_NAMES[ex.to] || '下一处';
       pushMsg('【寻路】前往' + name + '……', '#d8ccb0');
     } else {
       clearPath();
@@ -739,6 +777,7 @@ function frame(now) {
       drawDialog(ctx, npc.name, npc.dialog[G.dialog.idx], G.dialog.idx, npc.dialog.length, !!(last && npc.shop));
     }
     if (G.travelConfirm) drawTravelConfirm(ctx, G);
+    if (G.worldMap) drawWorldMap(ctx, { world, hero, time: G.time });
     // 定时存档
     saveTimer += dt;
     if (saveTimer > 8) { saveTimer = 0; saveGame(); }
@@ -763,6 +802,7 @@ function frame(now) {
 }
 
 function updateGame(dt) {
+  if (G.worldMap) return; // 天下舆图打开时冻结走位与相机
   // 输入向量（键盘优先；自动寻路次之）
   let vx = 0, vy = 0;
   if (G.keys.has('left')) vx -= 1;
@@ -828,7 +868,9 @@ function updateWorldTick(dt) {
   // 传送门
   const ex = exitAt(world, Math.floor(hero.x / TILE), Math.floor(hero.y / TILE));
   if (ex) {
-    pushMsg('【系统】前往' + (ex.to === 'east' ? '长安东郊' : '长安城') + '……', '#d8ccb0');
+    const gate = (world.gates || []).find(g => g.id === ex.gate);
+    const nm = MAP_NAMES[ex.to] || '下一处';
+    pushMsg('【系统】' + (gate ? `穿过${gate.name}，` : '') + '前往' + nm + '……', '#d8ccb0');
     fadeTo(() => { switchMap(ex.to, ex.sx, ex.sy, ex.sdir); centerCam(true); });
     return;
   }
@@ -891,6 +933,7 @@ if (qs.get('debug') === '1') {
     if (qs.get('panel') === 'bag') G.panel = 'bag';
     if (qs.get('panel') === 'quest') G.panel = 'quest';
     if (qs.get('travel') === '1') openTravelConfirm(npcs.find(n => n.travel) || npcs[0]);
+    if (qs.get('worldmap') === '1') G.worldMap = true;
     if (qs.get('panel') === 'guardians') G.panel = 'guardians';
     if (qs.get('panel') === 'guardians') G.panel = 'guardians';
     if (qs.get('panel') === 'shop' && npcs.length) openShop(shopNpc());

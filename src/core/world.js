@@ -74,9 +74,9 @@ export const ARENA = { bx: 93, by: 15, bw: 7, bh: 6, name: '比武台', art: 'ar
 
 // 城门楼 / 皇城正门 / 牌坊（均为前置建筑层，不参与 y 排序，角色可从门洞下穿行）
 export const GATES = [
-  { id: 'south', name: '明德门', kind: 'city', x: 56 * TILE, y: 88 * TILE },
-  { id: 'east',  name: '春明门', kind: 'city', x: 108 * TILE, y: 48 * TILE },
-  { id: 'west',  name: '金光门', kind: 'city', x: 4 * TILE, y: 48 * TILE },
+  { id: 'south', name: '明德门', kind: 'city', side: '南', to: 'east',   dest: '长安东郊', x: 56 * TILE, y: 88 * TILE },
+  { id: 'east',  name: '春明门', kind: 'city', side: '东', to: 'east',   dest: '长安东郊', x: 108 * TILE, y: 48 * TILE },
+  { id: 'west',  name: '金光门', kind: 'city', side: '西', to: 'aolai',  dest: '傲来国',   x: 4 * TILE, y: 48 * TILE },
 ];
 export const PALACE_GATE = { id: 'zhuque', name: '朱雀门', kind: 'palace', x: 56 * TILE, y: 21 * TILE };
 export const ARCHWAYS = [
@@ -437,8 +437,12 @@ function buildChangAn() {
     petSpawn: { x: 58 * TILE, y: 80.5 * TILE },
     npcs,
     exits: [
-      // 东门春明门 → 长安东郊
-      { x0: 108, y0: 44, x1: 111, y1: 47, to: 'east', sx: 3.5 * TILE, sy: 26.5 * TILE, sdir: 'right' },
+      // 东门春明门 → 长安东郊（西口）
+      { gate: 'east', x0: 108, y0: 44, x1: 111, y1: 47, to: 'east', sx: 3.5 * TILE, sy: 26.5 * TILE, sdir: 'right' },
+      // 南门明德门 → 长安东郊（南口）
+      { gate: 'south', x0: 53, y0: 86, x1: 58, y1: 87, to: 'east', sx: 30.5 * TILE, sy: 46.5 * TILE, sdir: 'up' },
+      // 西门金光门 → 傲来国渡口
+      { gate: 'west', x0: 0, y0: 44, x1: 1, y1: 47, to: 'aolai', sx: 6.5 * TILE, sy: 24.5 * TILE, sdir: 'right' },
     ],
     battleZones: null, monsterPool: null,
   };
@@ -485,6 +489,17 @@ function buildEastSuburb() {
     }
   }
 
+  // 4.5) 南侧支径（通长安明德门）：x30-31 自石径向南穿过密林开口
+  for (let y = 23; y <= 51; y++) {
+    for (const x of [30, 31]) {
+      setTile(x, y, y >= 49 ? T_GATE : T_STONE);
+    }
+  }
+  for (let i = decors.length - 1; i >= 0; i--) {
+    const d = decors[i];
+    if (d.x >= 29 && d.x <= 32 && d.y >= 22) decors.splice(i, 1);
+  }
+
   // 5) 花草簇 / 石块 / 零散树（固定种子，避让石径）
   const rng = seeded(20260101);
   const onPath = (x, y) => tiles[y * W + x] === T_STONE;
@@ -522,6 +537,8 @@ function buildEastSuburb() {
     exits: [
       // 西侧入口 → 回长安（春明门内）
       { x0: 0, y0: 24, x1: 1, y1: 28, to: 'changan', sx: 106.5 * TILE, sy: 45.5 * TILE, sdir: 'left' },
+      // 南侧支径口 → 回长安（明德门内广场）
+      { x0: 30, y0: 49, x1: 31, y1: 51, to: 'changan', sx: 56.5 * TILE, sy: 84.5 * TILE, sdir: 'up' },
     ],
     // 遇敌区（整片野外）与怪物池
     battleZones: [{ x0: 8, y0: 4, x1: W - 9, y1: H - 6 }],
@@ -891,6 +908,8 @@ function buildAolai() {
     exits: [
       // 东岙栈桥 → 花果山（西侧山脚入口）
       { x0: 62, y0: 24, x1: 63, y1: 28, to: 'huaguo', sx: 3.5 * TILE, sy: 26.5 * TILE, sdir: 'right' },
+      // 西渡口栈桥 → 长安金光门内
+      { x0: 0, y0: 23, x1: 1, y1: 26, to: 'changan', sx: 3.5 * TILE, sy: 45.5 * TILE, sdir: 'right' },
     ],
     npcs: AO_LAI_NPCS.map(n => ({ ...n, x: n.x * TILE, y: n.y * TILE })),
     spawn, petSpawn,
