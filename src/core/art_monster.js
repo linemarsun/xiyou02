@@ -264,3 +264,91 @@ export function paintTurtle() {
   out.push(R(2, 10, 3, 2, SK2));
   return out;
 }
+
+// 猕猴：花果山野猴，灰棕毛 + 红臀（20×24）——猴精的野性近亲，可捕捉
+export function paintMonkey() {
+  const W = 20, H = 24;
+  const out = [];
+  const OUT = '#1c140c';
+  const M1 = '#8e7a5e', M2 = '#6e5c44', M3 = '#a89070';   // 灰棕毛三阶
+  const F1 = '#d8b088', F2 = '#b89068';                    // 浅脸
+  const R1 = '#c46a58';                                    // 红臀
+  // 头（前倾）+ 毛边锯齿
+  out.push(R(6, 0, 8, 3, M2), R(5, 2, 10, 4, M1));
+  out.push(R(4, 1, 1, 2, M2), R(15, 1, 1, 2, M2));         // 双耳
+  out.push(R(7, 3, 6, 4, F1), R(7, 3, 6, 1, F2));          // 浅脸
+  // 眼（琥珀色凶光）+ 鼻嘴
+  out.push(R(7, 4, 2, 2, '#e8a028'), R(11, 4, 2, 2, '#e8a028'));
+  out.push(R(8, 5, 1, 1, '#141210'), R(12, 5, 1, 1, '#141210'));
+  out.push(R(9, 6, 2, 1, F2), R(8, 7, 4, 1, OUT));
+  // 弓身躯干 + 背毛
+  out.push(R(3, 7, 14, 10, M1));
+  out.push(R(3, 7, 14, 2, M3), R(3, 15, 14, 2, M2));
+  out.push(R(2, 9, 1, 5, M2), R(17, 9, 1, 5, M2));
+  // 前肢撑地 + 后肢蹲伏
+  out.push(R(4, 17, 3, 5, M2), R(13, 17, 3, 5, M2));
+  out.push(R(3, 21, 4, 2, M2), R(12, 21, 4, 2, M2));
+  // 红臀（猴子招牌）
+  out.push(R(7, 18, 6, 3, R1), R(8, 19, 4, 1, '#e88a70'));
+  // 尾巴上扬
+  out.push(R(16, 6, 2, 8, M2), R(17, 4, 2, 4, M1));
+  // 轮廓点
+  out.push(R(5, 0, 1, 1, OUT), R(14, 0, 1, 1, OUT), R(3, 7, 1, 1, OUT), R(18, 5, 1, 1, OUT));
+  return out;
+}
+
+// 石猴兵：美猴王麾下猴卫，灰石甲胄持石矛（复用剑侠客写实骨架换装）
+export function paintStoneMonkey() {
+  return paintHero('down', 0, {
+    hair: '#5e5a52', hairHi: '#7e786c', hairDark: '#3e3a34',
+    skin: '#b89a72', skinDark: '#9a7e58',
+    bandRed: '#8a8478', bandRedDark: '#666055',
+    robe: '#8e887c', robeDark: '#6e6860', robeHi: '#aaa498',
+    beltBlue: '#4a4438', beltBlueHi: '#6a6252',
+    boot: '#3e3a34', bootHi: '#5e5a52',
+    sheath: '#5e5a52', sheathDark: '#3e3a34',
+    tassel: '#c4b080',
+  });
+}
+
+// 美猴王：花果山 BOSS，金冠金甲擎棍（26×36）
+export function paintMonkeyKing() {
+  const W = 26, H = 36;
+  const out = [];
+  const OUT = '#1a1206';
+  const G1 = '#e8b830', G2 = '#c49220', G3 = '#f4d868';    // 金甲三阶
+  const M1 = '#a87848', M2 = '#8a5e34';                    // 毛色
+  const F1 = '#e0b080';                                    // 脸
+  const S1 = '#8e6a3e', S2 = '#6e5028';                    // 金箍棍木身
+  // 翎子金冠（双翎）
+  out.push(R(8, 0, 10, 2, G2), R(9, 1, 8, 2, G1), R(11, 2, 4, 1, G3));
+  out.push(R(3, 0, 2, 8, '#3a8ea0'), R(4, 0, 1, 6, '#5cb0c0'));   // 左翎
+  out.push(R(21, 0, 2, 8, '#3a8ea0'), R(21, 0, 1, 6, '#5cb0c0')); // 右翎
+  // 脸（威严猴王相）+ 金箍
+  out.push(R(7, 3, 12, 8, M1), R(8, 5, 10, 6, F1));
+  out.push(R(7, 3, 12, 1, G1), R(7, 4, 12, 1, G2));        // 金箍
+  // 凤眼（金瞳）+ 剑眉
+  out.push(R(8, 6, 1, 2, '#30201a'), R(10, 6, 1, 1, '#30201a'), R(9, 5, 2, 1, M2));
+  out.push(R(15, 6, 1, 2, '#30201a'), R(13, 6, 1, 1, '#30201a'), R(14, 5, 2, 1, M2));
+  out.push(R(10, 9, 6, 1, M2), R(11, 10, 4, 1, OUT));      // 吻嘴
+  // 披肩金甲 + 胸甲兽面
+  out.push(R(4, 11, 18, 4, G2), R(4, 11, 18, 1, G3));
+  out.push(R(6, 15, 14, 10, G1), R(6, 15, 14, 2, G3), R(6, 23, 14, 2, G2));
+  out.push(R(11, 17, 4, 4, G2), R(12, 18, 2, 2, OUT));     // 兽面吞口
+  // 肩吞
+  out.push(R(3, 12, 4, 5, G2), R(19, 12, 4, 5, G2), R(3, 12, 2, 2, G3), R(21, 12, 2, 2, G3));
+  // 臂 + 手
+  out.push(R(2, 17, 4, 8, M1), R(20, 17, 4, 8, M1));
+  out.push(R(2, 24, 4, 3, F1), R(20, 24, 4, 3, F1));
+  // 金箍棍（右手擎天）
+  out.push(R(23, 2, 3, 32, S1));
+  out.push(R(23, 2, 3, 2, G1), R(23, 32, 3, 2, G1));
+  out.push(R(23, 4, 1, 28, S2), R(24, 6, 1, 24, G2));
+  // 战裙 + 腿
+  out.push(R(6, 25, 14, 5, G2), R(7, 26, 3, 4, G1), R(11, 26, 4, 3, G3), R(16, 26, 3, 4, G1));
+  out.push(R(7, 30, 4, 5, M2), R(15, 30, 4, 5, M2));
+  out.push(R(6, 34, 5, 2, OUT), R(15, 34, 5, 2, OUT));     // 步云靴
+  // 轮廓
+  out.push(R(8, 0, 1, 1, OUT), R(17, 0, 1, 1, OUT), R(4, 11, 1, 1, OUT), R(6, 15, 1, 1, OUT), R(23, 0, 1, 1, OUT), R(25, 34, 1, 2, OUT));
+  return out;
+}

@@ -3,12 +3,13 @@
 import { VIEW_W, VIEW_H, TILE, PAL, WORLD_ZOOM, CHAR_SCALE } from '../core/constants.js';
 import {
   T_GRASS, T_STONE, T_WALL, T_CROWN, T_BASE, T_GATE, T_PLAZA, T_SAND, T_SANDROAD,
-  T_BRIDGE, T_WATER, T_IMPERIAL, T_REDWALL, T_MARKET,
+  T_BRIDGE, T_WATER, T_IMPERIAL, T_REDWALL, T_MARKET, T_ROCK, T_TRAIL,
 } from '../core/world.js';
 import {
   paintGrassTile, paintStoneTile, paintPlazaTile, paintWallTile, paintBuilding, buildingSignRect,
   paintTree, paintLantern, paintWell, paintStall, paintGateTower, paintCompass, paintBarrel, paintCrate,
-  paintBanner, paintFlower, paintRock, paintSandTile, paintSandRoadTile, paintPalmTree, paintAnvil } from '../core/pixel.js';
+  paintBanner, paintFlower, paintRock, paintSandTile, paintSandRoadTile, paintPalmTree, paintAnvil,
+  paintRockTile, paintTrailTile, paintCaveHole } from '../core/pixel.js';
 import {
   paintMarketTile, paintWaterTile, paintBridgeTile, paintImperialTile, paintRedWallTile,
   paintPalaceHall, PALACE_PLAQUE, paintPalaceGate, PALACE_GATE_PLAQUE,
@@ -22,7 +23,7 @@ import { dayTint } from '../core/daycycle.js';
 import { normalize, makeSprite, makeTileSprite, mirrorSprite } from './sprites.js';
 import { paintHero, HERO_W, HERO_H } from '../core/art_hero.js';
 import { paintPet, PET_W, PET_H } from '../core/art_pet.js';
-import { paintTreant, paintWildDog, paintBandit, paintShanXiao, paintSpider, paintTurtle } from '../core/art_monster.js';
+import { paintTreant, paintWildDog, paintBandit, paintShanXiao, paintSpider, paintTurtle, paintMonkey, paintStoneMonkey, paintMonkeyKing } from '../core/art_monster.js';
 import { phaseFor, dirOf, mirrored } from '../core/actors.js';
 
 // NPC 换装表（复用剑侠客骨架；role 驱动职业造型：盔甲/官帽/袈裟/发髻披帛/布巾围裙/员外巾/方巾/道冠/斗笠/缠头……）
@@ -213,6 +214,8 @@ export function buildSprites(world, heroTint = null) {
   S.tiles.gate = makeTileSprite(paintStoneTile(123));
   S.tiles.sand = [0, 1, 2, 3].map(i => makeTileSprite(paintSandTile(71 + i * 41)));
   S.tiles.sandRoad = [0, 1].map(i => makeTileSprite(paintSandRoadTile(91 + i * 7)));
+  S.tiles.rock = [0, 1, 2, 3].map(i => makeTileSprite(paintRockTile(71 + i * 37)));
+  S.tiles.trail = [0, 1].map(i => makeTileSprite(paintTrailTile(91 + i * 61)));
   S.tiles.imperial = [0, 1].map(i => makeTileSprite(paintImperialTile(7 + i * 31)));
   S.tiles.redwallA = makeTileSprite(paintRedWallTile(3, 'a'));
   S.tiles.redwallB = makeTileSprite(paintRedWallTile(9, 'b'));
@@ -329,6 +332,7 @@ export function buildSprites(world, heroTint = null) {
   S.decor.lotus = makeSprite(normalize(paintLotus(), 11, 13));
   S.decor.reed = makeSprite(normalize(paintReed(), 8, 29));
   S.decor.boat = makeSprite(normalize(paintBoat(), 28, 28));
+  S.decor.cave = makeSprite(normalize(paintCaveHole(), 8, 11));
   S.ground = { compass: makeSprite(normalize(paintCompass(), 24, 24)) };
   // 战斗怪物精灵
   S.monsters.treant = makeSprite(normalize(paintTreant(), 13, 36));
@@ -337,6 +341,9 @@ export function buildSprites(world, heroTint = null) {
   S.monsters.shanxiao = makeSprite(normalize(paintShanXiao(), 10, 30));
   S.monsters.spider = makeSprite(normalize(paintSpider(), 12, 18));
   S.monsters.turtle = makeSprite(normalize(paintTurtle(), 13, 18));
+  S.monsters.monkey = makeSprite(normalize(paintMonkey(), 10, 24));
+  S.monsters.stoneMonkey = makeSprite(normalize(paintStoneMonkey(), 11, 48));
+  S.monsters.monkeyKing = makeSprite(normalize(paintMonkeyKing(), 13, 36));
   return S;
 }
 
@@ -385,6 +392,8 @@ function pickTile(S, world, tx, ty, time = 0) {
     }
     case T_IMPERIAL: return S.tiles.imperial[(tx + ty) & 1];
     case T_REDWALL: return ((tx + ty) & 1) ? S.tiles.redwallA : S.tiles.redwallB;
+    case T_ROCK: return S.tiles.rock[(tx * 5 + ty * 11) % 4];
+    case T_TRAIL: return S.tiles.trail[(tx + ty) & 1];
     case T_WATER: {
       const isWater = (x, y) => { const n = neighborTile(world, x, y); return n === T_WATER || n === T_BRIDGE; };
       const m = (isWater(tx, ty - 1) ? 0 : 1) | (isWater(tx + 1, ty) ? 0 : 2) | (isWater(tx, ty + 1) ? 0 : 4) | (isWater(tx - 1, ty) ? 0 : 8);
@@ -472,6 +481,9 @@ export function drawWorld(ctx, G) {
     switch (d.kind) {
       case 'tree':
         ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 13, 0.26); drawAnchored(ctx, S.decor.tree[d.tree] || S.decor.tree.locust, px, py, cam); } });
+        break;
+      case 'cave':
+        ents.push({ y: py, draw: () => drawAnchored(ctx, S.decor.cave, px, py, cam) });
         break;
       case 'palm':
         ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 12, 0.26); drawAnchored(ctx, S.decor.palm, px, py, cam); } });

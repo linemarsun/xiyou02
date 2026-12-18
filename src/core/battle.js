@@ -11,7 +11,7 @@ export const FLEE_RATE = 0.7;
 export const CRIT_RATE = 0.08, CRIT_MULT = 1.5;
 // 捕捉：基础概率 + 残血加成；山贼（人形）不可捕捉
 export const CAPTURE_FLOOR = 0.22, CAPTURE_BLEED = 0.55;
-const CAPTURABLE = { treant: true, wildDog: true, bandit: false, seaWorm: true, toad: true, shanxiao: true, spider: true, turtle: true };
+const CAPTURABLE = { treant: true, wildDog: true, bandit: false, seaWorm: true, toad: true, shanxiao: true, spider: true, turtle: true, monkey: true, stoneMonkey: false, monkeyKing: false };
 export function captureRate(target) {
   const sprite = target.sprite || target.id; // 战斗单位 / monsterAt 产物均可用
   if (!CAPTURABLE[sprite]) return 0;
@@ -29,12 +29,16 @@ export const MONSTERS = {
   shanxiao: { name: '山魈', baseHp: 95, atk: 21, def: 8, spd: 10, xp: 55, gold: 30 },
   spider:  { name: '蜘蛛精', baseHp: 62, atk: 17, def: 6, spd: 12, xp: 42, gold: 20 },
   turtle:  { name: '海龟', baseHp: 120, atk: 14, def: 13, spd: 5, xp: 48, gold: 26 },
+  monkey:  { name: '猕猴', baseHp: 70, atk: 22, def: 7, spd: 14, xp: 60, gold: 34 },
+  stoneMonkey: { name: '石猴兵', baseHp: 130, atk: 26, def: 11, spd: 11, xp: 95, gold: 55 },
+  monkeyKing: { name: '美猴王', baseHp: 340, atk: 32, def: 13, spd: 14, xp: 260, gold: 180 },
 };
 
 // 物品表
 export const ITEMS = {
   '金创药': { desc: '疗伤圣药，恢复 120 点气血', heal: 120, price: 15 },
   '回魔丹': { desc: '凝神静气，恢复 30 点法力', mana: 30, price: 12 },
+  '蟠桃': { desc: '王母仙桃，气血法力全恢复并永久提升气血上限 +5', fullHeal: true, boost: { maxHp: 5 }, price: 300 },
 };
 
 export function xpNeeded(lv) { return lv * 80; }
@@ -110,7 +114,14 @@ export function useItem(state, item, units = null) {
     state.mp = Math.min(state.maxMp, state.mp + def.mana);
     return { ok: true, msg: `${state.name} 服用${item}，法力 +${state.mp - before}` };
   }
-  return { ok: true, msg: '' };
+  if (def.fullHeal) {
+    state.hp = state.maxHp; state.mp = state.maxMp;
+  }
+  if (def.boost) {
+    if (def.boost.maxHp) { state.maxHp += def.boost.maxHp; state.hp += def.boost.maxHp; }
+    if (def.boost.maxMp) { state.maxMp += def.boost.maxMp; state.mp += def.boost.maxMp; }
+  }
+  return { ok: true, msg: `${state.name} 服用${item}` + (def.boost ? '，气血上限永久 +5！' : '') };
 }
 
 // —— 战斗状态 ——
@@ -137,7 +148,7 @@ export function startBattle(hero, pet, enemies, seed = 20260101) {
   mkUnit(null, 'ally', hero.name, hero.lv, { hp: hero.hp, maxHp: hero.maxHp, mp: hero.mp, maxMp: hero.maxMp, atk: hero.atk, def: hero.def, spd: hero.spd }, 'hero');
   if (pet && pet.hp > 0) mkUnit(null, 'ally', pet.name, pet.lv, { hp: pet.hp, maxHp: pet.maxHp, mp: pet.mp, maxMp: pet.maxMp, atk: pet.atk, def: pet.def, spd: pet.spd }, pet.monsterId || 'pet');
   for (const e of enemies) {
-    mkUnit(null, 'enemy', e.name, e.lv, { hp: e.maxHp, maxHp: e.maxHp, mp: 10, maxMp: 10, atk: e.atk, def: e.def, spd: e.spd }, e.id);
+    mkUnit(null, 'enemy', e.name, e.lv, { hp: e.maxHp, maxHp: e.maxHp, mp: 10, maxMp: 10, atk: e.atk, def: e.def, spd: e.spd, boss: !!e.boss }, e.id);
     B.rewards.xp += e.xp; B.rewards.gold += e.gold;
   }
   pushLog(B, `遭遇 ${enemies.map(e => e.name).join('、')}！`);

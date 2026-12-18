@@ -151,6 +151,11 @@ export const PAL = {
   mapRoad: '#b0a48e',
   mapBuilding: '#7a5230',
   mapWater: '#3a7386',
+  // 花果山山地色系
+  rockBase: '#7e7260', rockDark: '#665c4c', rockHi: '#948872', rockCrack: '#524a3c',
+  trailBase: '#a8905e', trailDark: '#8e7848', trailHi: '#c0a874',
+  leafPine: '#2e5a3a', leafPineDark: '#224428', leafPineHi: '#3e6e48',
+  peachBloom: '#e8a8b8', peachBloomDark: '#c88090', peachFruit: '#f0b0a0',
   mapSand: '#bca878',
 
   // 傲来海滨

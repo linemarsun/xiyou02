@@ -218,6 +218,7 @@ export function paintWallTile(seed, variant) {
 // 柳树 / 槐树（像素树，约 34×44，锚点底部中点）
 export function paintTree(kind, seed) {
   const out = [];
+  if (kind === 'pine') return paintPineTree(seed);
   const isWillow = kind === 'willow';
   const crown = isWillow ? PAL.willow : PAL.leaf;
   const crownDark = isWillow ? PAL.willowDark : PAL.leafDark;
@@ -1312,6 +1313,45 @@ export function paintBuilding(cfg) {
 
 /* ================= v0.12.0 傲来海滨 ================= */
 
+/* ================= v0.17.0 花果山山地 tile 与树木 ================= */
+
+// 山岩 tile（16×16）：灰棕岩体 + 裂纹 + 苔点 + 棱线高光
+export function paintRockTile(seed) {
+  const out = [R(0, 0, 16, 16, PAL.rockBase)];
+  const rnd = seeded(seed + 11);
+  // 岩块层理（横缝）
+  out.push(R(0, 5, 16, 1, PAL.rockDark), R(0, 11, 16, 1, PAL.rockDark));
+  out.push(R(0, 4, 16, 1, PAL.rockHi), R(0, 10, 16, 1, PAL.rockHi));
+  // 纵向裂纹（错缝）
+  const c1 = 2 + Math.floor(rnd() * 4), c2 = 9 + Math.floor(rnd() * 5);
+  out.push(R(c1, 0, 1, 5, PAL.rockCrack), R(c1 + 3, 6, 1, 5, PAL.rockCrack), R(c2, 12, 1, 4, PAL.rockCrack), R(c2 - 4, 0, 1, 4, PAL.rockCrack));
+  // 碎点与苔藓
+  noise(out, 0, 0, 16, 16, [PAL.rockDark, PAL.rockHi, PAL.rockCrack], 26, seed);
+  out.push(R(1 + Math.floor(rnd() * 12), 13 + Math.floor(rnd() * 2), 2, 1, '#4e6832'));
+  out.push(R(3 + Math.floor(rnd() * 10), 1 + Math.floor(rnd() * 2), 2, 1, '#3e5a28'));
+  return out;
+}
+
+// 山径 tile（16×16）：黄土 + 碎石 + 车辙
+export function paintTrailTile(seed) {
+  const out = [R(0, 0, 16, 16, PAL.trailBase)];
+  const rnd = seeded(seed + 17);
+  // 深浅土斑（jagged）
+  for (let i = 0; i < 3; i++) {
+    const bx = Math.floor(rnd() * 12), by = Math.floor(rnd() * 12);
+    out.push(R(bx, by, 3 + Math.floor(rnd() * 4), 2 + Math.floor(rnd() * 3), rnd() > 0.5 ? PAL.trailDark : PAL.trailHi));
+  }
+  // 碎石
+  for (let i = 0; i < 4; i++) {
+    const sx = 1 + Math.floor(rnd() * 13), sy = 1 + Math.floor(rnd() * 13);
+    out.push(R(sx, sy, 2, 1, '#8e8068'), R(sx, sy + 1, 1, 1, '#6e6250'));
+  }
+  // 边缘草皮侵扰
+  out.push(R(0, 0, 2, 1, '#5e7a3e'), R(14, 15, 2, 1, '#4e6832'));
+  noise(out, 0, 0, 16, 16, [PAL.trailDark, PAL.trailHi], 14, seed + 3);
+  return out;
+}
+
 // 沙洲 tile（16×16）：暖沙底 + 风蚀波纹 + 贝壳小石
 export function paintSandTile(seed) {
   const out = [R(0, 0, 16, 16, PAL.sand)];
@@ -1407,4 +1447,64 @@ export function paintAnvil() {
   // 旁边小锤
   out.push(R(15, 9, 3, 2, '#6e5232'), R(16, 11, 2, 3, '#8a6a44'));
   return out;
+}
+
+// 松树（20×40）：三角塔形松针三层 + 鳞状树干 —— 花果山标志性林木
+export function paintPineTree(seed) {
+  const out = [];
+  const C1 = PAL.leafPine, C2 = PAL.leafPineDark, C3 = PAL.leafPineHi;
+  const rnd = seeded(seed + 23);
+  // 三层塔冠（上窄下宽，锯齿缘）
+  out.push(R(8, 0, 4, 3, C2), R(7, 3, 6, 4, C1));
+  out.push(R(5, 7, 10, 5, C1), R(5, 7, 10, 1, C3));
+  out.push(R(3, 12, 14, 6, C1), R(3, 12, 14, 1, C3));
+  out.push(R(1, 18, 18, 7, C1), R(1, 18, 18, 1, C3), R(1, 24, 18, 1, C2));
+  // 松针笔触（短横斜刺）
+  for (let i = 0; i < 10; i++) {
+    const nx = 2 + Math.floor(rnd() * 15), ny = 4 + Math.floor(rnd() * 19);
+    out.push(R(nx, ny, 2, 1, rnd() > 0.5 ? C3 : C2));
+  }
+  // 鳞状树干（两段 + 鳞纹）
+  out.push(R(8, 25, 4, 6, PAL.trunk), R(8, 25, 1, 6, PAL.trunkHi));
+  out.push(R(7, 31, 6, 8, PAL.trunkDark), R(7, 31, 1, 8, PAL.trunk));
+  out.push(R(8, 27, 2, 1, PAL.trunkDark), R(9, 33, 2, 1, PAL.trunkDark), R(8, 36, 2, 1, '#3a2c18'));
+  // 根部
+  out.push(R(5, 38, 10, 2, PAL.trunkDark), R(4, 39, 3, 1, '#3a2c18'), R(13, 39, 3, 1, '#3a2c18'));
+  return out;
+}
+
+// 蟠桃树（20×38）：圆冠粉花 + 桃果点缀 —— 山顶蟠桃林
+export function paintPeachTree(seed) {
+  const out = [];
+  const B1 = PAL.peachBloom, B2 = PAL.peachBloomDark, B3 = '#f2c4ce';
+  const rnd = seeded(seed + 29);
+  // 圆冠（两团）
+  out.push(R(4, 2, 12, 8, B2), R(2, 6, 16, 9, B2));
+  out.push(R(4, 3, 10, 5, B1), R(3, 7, 13, 6, B1));
+  // 花斑高光
+  for (let i = 0; i < 8; i++) {
+    const fx = 3 + Math.floor(rnd() * 13), fy = 3 + Math.floor(rnd() * 11);
+    out.push(R(fx, fy, 2, 1, rnd() > 0.4 ? B3 : B2));
+  }
+  // 桃果（粉里透红）
+  for (const [px, py] of [[5, 10], [12, 5], [15, 12], [8, 13]]) {
+    out.push(R(px, py, 3, 3, PAL.peachFruit), R(px + 1, py, 1, 1, '#ffd8c0'));
+  }
+  // 树干
+  out.push(R(8, 15, 4, 16, PAL.trunk), R(8, 15, 1, 16, PAL.trunkHi), R(11, 15, 1, 16, PAL.trunkDark));
+  out.push(R(6, 22, 2, 3, PAL.trunkDark), R(12, 24, 2, 4, PAL.trunkDark)); // 分枝
+  out.push(R(6, 31, 8, 2, PAL.trunkDark), R(5, 33, 10, 2, '#4a3a22'));   // 根部
+  return out;
+}
+
+// 水帘洞洞口（16×12）：黑洞 + 岩檐垂草 —— 叠在山岩 tile 上
+export function paintCaveHole() {
+  return [
+    R(0, 0, 16, 3, PAL.rockDark),
+    R(0, 3, 16, 9, '#1a140c'),
+    R(2, 3, 12, 8, '#241c12'),
+    R(4, 4, 8, 6, '#141008'),
+    R(1, 2, 3, 1, '#4e6832'), R(12, 2, 3, 1, '#3e5a28'),
+    R(0, 11, 16, 1, PAL.rockCrack),
+  ];
 }

@@ -31,6 +31,17 @@ export const SHOPS = {
       { kind: 'item', id: '回魔丹', price: 11 },
     ],
   },
+  mountain: {
+    name: '花果山 · 老猴贩猢狲伯',
+    goods: [
+      { kind: 'weapon', id: '寒铁重剑', price: 1200 },
+      { kind: 'helmet', id: '紫金冠', price: 900 },
+      { kind: 'armor', id: '猴王战甲', price: 1100 },
+      { kind: 'boots', id: '追云靴', price: 850 },
+      { kind: 'trinket', id: '紫金葫芦', price: 1000 },
+      { kind: 'item', id: '蟠桃', price: 300 },
+    ],
+  },
   smith: {
     name: '铁匠铺 · 张铁匠',
     goods: [

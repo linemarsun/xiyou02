@@ -240,7 +240,7 @@ function confirmCreate() {
 
 /* ---------- 战斗流程 ---------- */
 function enterBattle(enemyDefs, forcedRng) {
-  const enemies = enemyDefs.map(d => monsterAt(d.id, d.lv));
+  const enemies = enemyDefs.map(d => ({ ...monsterAt(d.id, d.lv), boss: !!d.boss }));
   fadeTo(() => {
     battle = startBattle(hero, pet, enemies, (Date.now() % 100000) | 0);
     if (forcedRng) battle.rng = forcedRng;
@@ -258,6 +258,11 @@ function finishBattle() {
     // 任务击杀计数
     if (hero.quests && battle.kills && battle.kills.length) {
       for (const m of onKills(hero.quests, battle.kills)) pushMsg(m, '#ffb44a');
+    }
+    // BOSS 首胜掉落蟠桃（每次挑战成功都有，可用于永久强化）
+    if (battle.units.some(u => u.side === 'enemy' && u.boss)) {
+      hero.items['蟠桃'] = (hero.items['蟠桃'] || 0) + 1;
+      pushMsg('【战利品】美猴王掷下蟠桃！服用可永久提升气血上限。', '#ffd700');
     }
   } else if (battle.phase === 'fled') {
     pushMsg('【战斗】成功脱离战斗。', '#d8ccb0');
@@ -330,6 +335,11 @@ function advanceDialog() {
     }
     if (npc.shop) openShop(npc); // 带商店的 NPC 翻完台词直接进店
     else if (npc.travel) openTravelConfirm(npc); // 车夫/船夫 → 传送确认
+    else if (npc.boss) {
+      // BOSS 挑战：对话翻完即开战
+      pushMsg('【挑战】' + npc.name + ' 睁开了双眼——大战一触即发！', '#ff9a5a');
+      enterBattle([{ id: npc.boss, lv: 3, boss: true }]);
+    }
   }
 }
 
@@ -756,8 +766,7 @@ if (qs.get('debug') === '1') {
     startGame(qs.get('name') || '剑侠客', false);
     chat.length = 0;
     pushMsg('【系统】调试注入模式（不落盘）。', '#9a8a60');
-    if (qs.get('map') === 'east') switchMap('east');
-    if (qs.get('map') === 'aolai') switchMap('aolai');
+    if (['east', 'aolai', 'huaguo'].includes(qs.get('map'))) switchMap(qs.get('map'));
     hero.x = parseFloat(qs.get('x') || String(hero.x));
     hero.y = parseFloat(qs.get('y') || String(hero.y));
     hero.dir = qs.get('dir') || hero.dir;
@@ -790,7 +799,7 @@ if (qs.get('debug') === '1') {
     chat.length = 0;
     switchMap('east');
     enterBattle([
-      { id: qs.get('e1') || 'treant', lv: 1 },
+      { id: qs.get('e1') || 'treant', lv: parseInt(qs.get('lv1') || '1', 10) || 1, boss: qs.get('boss') === '1' },
       { id: qs.get('e2') || 'wildDog', lv: 1 },
     ], (() => { let i = 0; const seq = [0.2, 0.9, 0.5, 0.3, 0.8, 0.4]; return () => seq[i++ % seq.length]; })());
     // 动作特效预置（截图验证用）：attack=突进 / slash=斩光 / rope=捕捉绳索

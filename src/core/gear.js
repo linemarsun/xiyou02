@@ -10,6 +10,8 @@ export const HELMETS = {
     tint: { hair: '#7e8792', hairHi: '#a6b0ba', bandRed: '#5e6872', bandRedDark: '#424a54' } },
   '鎏金凤翅盔': { price: 520, def: 12, desc: '凤翅鎏金，防御 +12',
     tint: { hair: '#c9a227', hairHi: '#f0d878', bandRed: '#8a6a18', bandRedDark: '#6a4e10' } },
+  '紫金冠': { price: 900, def: 20, desc: '美猴王同款紫金冠，防御 +20',
+    tint: { hair: '#a878c8', hairHi: '#d0a8e8', bandRed: '#7e5aa0', bandRedDark: '#5e4078' } },
 };
 
 // —— 铠甲（主属性 def，附带 hp；覆盖袍色 → 白衣变甲胄色调）——
@@ -20,6 +22,8 @@ export const ARMORS = {
     tint: { robe: '#9a7448', robeDark: '#7a5834', robeHi: '#b89058' } },
   '锁子宝甲': { price: 640, def: 14, hp: 40, desc: '寒光锁甲，防御 +14 气血 +40',
     tint: { robe: '#7e8a98', robeDark: '#5e6a78', robeHi: '#a4b0bc' } },
+  '猴王战甲': { price: 1100, def: 24, hp: 40, desc: '美猴王金甲仿制，防御 +24 气血 +40',
+    tint: { robe: '#d8b040', robeDark: '#a88428', robeHi: '#f0d060' } },
 };
 
 // —— 靴子（主属性 spd；覆盖靴色）——
@@ -30,6 +34,8 @@ export const BOOTS = {
     tint: { boot: '#6e4e2e', bootHi: '#8e6a40' } },
   '风行靴': { price: 380, spd: 5, def: 2, desc: '踏风而行，敏捷 +5 防御 +2',
     tint: { boot: '#2e4a6e', bootHi: '#4e6e94' } },
+  '追云靴': { price: 850, spd: 8, def: 2, desc: '追云逐月，敏捷 +8 防御 +2',
+    tint: { boot: '#4a9ab8', bootHi: '#78c8e0' } },
 };
 
 // —— 佩饰（布庄出售；hp/mp/spd 增益；腰间垂穗变色）——
@@ -40,6 +46,8 @@ export const TRINKETS = {
     tint: { tassel: '#c9a227', tasselDark: '#8a6a18' } },
   '云纹玉佩': { price: 420, mp: 20, spd: 2, desc: '温润养气，法力 +20 敏捷 +2',
     tint: { tassel: '#5aa88a', tasselDark: '#3a7860' } },
+  '紫金葫芦': { price: 1000, hp: 50, mp: 20, desc: '装尽天地灵气，气血 +50 法力 +20',
+    tint: { tassel: '#e8b830' } },
 };
 
 // —— 武器（主属性 atk；迁移自 shop.js 统一入 gear 体系）——
@@ -47,6 +55,8 @@ export const WEAPONS = {
   '铁剑':  { price: 80,  atk: 6,  desc: '百炼铁剑，攻击 +6' },
   '青锋剑': { price: 260, atk: 14, desc: '寒光凛冽，攻击 +14' },
   '七星宝剑': { price: 700, atk: 26, desc: '剑气如虹，攻击 +26' },
+  '寒铁重剑': { price: 1200, atk: 38, desc: '花果山寒铁所铸，攻击 +38',
+    tint: { blade: '#b8c8d8', bladeDark: '#8a9ab0', sheath: '#3e4a58', sheathDark: '#2a3442', hiltGold: '#9ab0c4' } },
 };
 
 // 槽位注册表（kind → { table, slot }）

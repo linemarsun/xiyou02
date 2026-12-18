@@ -529,9 +529,95 @@ function buildEastSuburb() {
   };
 }
 
+
+
+/* ================= v0.17.0 花果山（东胜神洲·傲来国界） ================= */
+
+function buildHuaguo() {
+  const W = HUAGUO_W, H = HUAGUO_H;
+  const { tiles, blocked, setTile } = makeGrid(W, H);
+  const decors = [];
+
+  // 1) 山岩底
+  tiles.fill(T_ROCK);
+
+  // 2) 边界山岩墙（2 圈，全阻挡）
+  for (let x = 0; x < W; x++) {
+    for (const y of [0, 1, H - 2, H - 1]) setTile(x, y, T_ROCK, true);
+  }
+  for (let y = 2; y < H - 2; y++) {
+    for (const x of [0, 1, W - 2, W - 1]) setTile(x, y, T_ROCK, true);
+  }
+
+  // 3) 山径（黄土径，可通行）：西口 → 东行 → 北折上山 → 山顶平台
+  const trail = (x0, y0, x1, y1) => {
+    for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) {
+      for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) setTile(x, y, T_TRAIL);
+    }
+  };
+  trail(2, 24, 14, 25);      // 西口东行
+  trail(14, 20, 16, 25);     // 折北
+  trail(14, 20, 26, 21);     // 山腰横径
+  trail(26, 10, 27, 21);     // 主山道北上
+  trail(24, 8, 40, 9);       // 山顶平台横径
+  trail(24, 6, 40, 12);      // 山顶平台（水帘洞前）
+  trail(34, 13, 35, 16);     // 平台南下探路小径
+
+  // 4) 山腰草甸斑块（松林下的草地，可通行遇敌）
+  const meadow = [[6, 28, 16, 36], [20, 30, 34, 40], [38, 24, 54, 34], [10, 40, 26, 48], [30, 42, 50, 50]];
+  for (const [x0, y0, x1, y1] of meadow) {
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) setTile(x, y, T_GRASS);
+    }
+  }
+  // 草甸间散布裸岩（阻挡）
+  const rocks = [[18, 28], [19, 33], [25, 36], [36, 38], [44, 26], [48, 30], [8, 44], [14, 46], [33, 46], [46, 44], [40, 18], [46, 16], [30, 28]];
+  for (const [x, y] of rocks) { setTile(x, y, T_ROCK, true); decors.push({ kind: 'rockery', x, y }); }
+
+  // 5) 水帘洞（山顶北缘：洞口黑洞 + 两侧石壁，全阻挡，仅洞前平台可站）
+  for (let x = 30; x <= 39; x++) setTile(x, 5, T_ROCK, true);
+  for (let x = 31; x <= 38; x++) { setTile(x, 6, T_ROCK, true); decors.push({ kind: 'cave', x, y: 6 }); }
+  setTile(33, 7, T_ROCK, true); setTile(36, 7, T_ROCK, true);
+
+  // 6) 蟠桃林（平台两侧 + 山腰，阻挡）
+  const peach = [[22, 7], [25, 6], [28, 7], [42, 6], [44, 8], [41, 11], [20, 12], [18, 15], [47, 12], [49, 20], [12, 21], [22, 18]];
+  for (const [x, y] of peach) { setTile(x, y, T_ROCK, true); decors.push({ kind: 'tree', x, y, tree: 'peach' }); }
+
+  // 7) 松林（草甸内点缀，阻挡）
+  const pines = [[8, 30], [11, 34], [15, 31], [23, 33], [27, 38], [31, 44], [40, 28], [45, 32], [50, 26], [52, 33], [18, 43], [24, 47], [36, 30], [42, 46], [55, 30], [55, 40]];
+  for (const [x, y] of pines) { setTile(x, y, T_GRASS, true); decors.push({ kind: 'tree', x, y, tree: 'pine' }); }
+
+  // 8) 山泉（山腰小水潭，阻挡）
+  for (let x = 44; x <= 46; x++) for (let y = 40; y <= 41; y++) setTile(x, y, T_WATER, true);
+
+  // 9) 西侧入口（通傲来国东岙）：x0-1, y24-28 山径
+  for (let y = 24; y <= 28; y++) setTile(0, y, T_TRAIL), setTile(1, y, T_TRAIL);
+
+  // 10) NPC
+  const npcs = HUAGUO_NPCS.map(n => ({ ...n, x: n.x * TILE, y: n.y * TILE }));
+
+  // 装饰位兜底阻挡（桃树/松树/岩已设；cave 已阻挡）
+  return {
+    id: 'huaguo', name: '花果山',
+    w: W, h: H, tiles, blocked,
+    buildings: [], arena: null, decors,
+    groundDecors: [], gates: [],
+    exits: [
+      // 西口 → 傲来国东岙栈桥
+      { x0: 0, y0: 24, x1: 1, y1: 28, to: 'aolai', sx: 60.5 * TILE, sy: 26.5 * TILE, sdir: 'left' },
+    ],
+    npcs,
+    spawn: { x: 3.5 * TILE, y: 26.5 * TILE, dir: 'right' },
+    petSpawn: { x: 5 * TILE, y: 27.5 * TILE },
+    battleZones: [{ x0: 4, y0: 16, x1: 57, y1: 50 }],
+    monsterPool: HUAGUO_POOL,
+  };
+}
+
 export function buildWorld(mapId = 'changan') {
   if (mapId === 'east') return buildEastSuburb();
   if (mapId === 'aolai') return buildAolai();
+  if (mapId === 'huaguo') return buildHuaguo();
   return buildChangAn();
 }
 
@@ -593,6 +679,8 @@ export function worldMinimapColors(world) {
         case T_REDWALL: c = PAL.mapRedWall; break;
         case T_SAND: c = PAL.mapSand; break;
         case T_SANDROAD: c = PAL.mapRoad; break;
+        case T_ROCK: c = '#6e6252'; break;
+        case T_TRAIL: c = '#a08a62'; break;
         case T_WALL: case T_CROWN: case T_BASE: c = PAL.mapWall; break;
         case T_GRASS: default: c = PAL.mapBg;
       }
@@ -610,6 +698,30 @@ export function worldMinimapColors(world) {
 
 export const AOLAI_W = 64, AOLAI_H = 52;
 export const T_SAND = 12, T_SANDROAD = 13;
+export const HUAGUO_W = 64, HUAGUO_H = 56;
+export const T_ROCK = 14, T_TRAIL = 15;
+MAPS.aolai  = { id: 'aolai',  name: '傲来国', w: AOLAI_W,  h: AOLAI_H  };
+MAPS.huaguo = { id: 'huaguo', name: '花果山', w: HUAGUO_W, h: HUAGUO_H };
+
+export const HUAGUO_POOL = [
+  { id: 'monkey', w: 5, lv: 5 },
+  { id: 'stoneMonkey', w: 3, lv: 6 },
+  { id: 'shanxiao', w: 2, lv: 5 },
+  { id: 'spider', w: 2, lv: 6 },
+];
+
+// 花果山 NPC（猢狲伯开店；美猴王之影 BOSS 挑战）
+export const HUAGUO_NPCS = [
+  { name: '老猴贩·猢狲伯', skin: 'vendor', x: 14.5, y: 24.5, dir: 'down', shop: 'mountain',
+    dialog: ['哎呦客人！花果山的宝贝可多咧——猴王同款的紫金行头，识货的才配！',
+             '寒铁重剑、猴王战甲……都是美猴王当年用剩的，便宜卖你！'] },
+  { name: '猴群斥候·小溜', skin: 'escort', x: 30.5, y: 22.5, dir: 'down',
+    dialog: ['吱吱！山顶水帘洞有位大王的影子，可凶了！',
+             '没一身好行头千万别上去——俺们猴族的架，可不是好打的！'] },
+  { name: '美猴王之影', skin: 'guard', x: 34.5, y: 8.5, dir: 'down', boss: 'monkeyKing',
+    dialog: ['（一道金光人影盘坐洞前）吾乃花果山美猴王之影……',
+             '（睁眼）小小凡人，也敢窥我水帘洞？接俺老孙一棒！'] },
+]
 
 export const AOLAI_POOL = [
   { id: 'seaWorm', w: 5, lv: 2 },
@@ -732,6 +844,13 @@ function buildAolai() {
   const spawn = { x: 12.5 * TILE, y: 24.5 * TILE, dir: 'right' };
   const petSpawn = { x: 14.5 * TILE, y: 25.5 * TILE };
 
+  // 东岙栈桥（通花果山）：边界水 y24-28 改铺木桥并清除该处椰树
+  for (let y = 24; y <= 28; y++) { setTile(62, y, T_BRIDGE); setTile(63, y, T_BRIDGE); }
+  for (let i = decors.length - 1; i >= 0; i--) {
+    const d = decors[i];
+    if (d.x >= 61 && d.y >= 23 && d.y <= 29) decors.splice(i, 1);
+  }
+
   // 装饰位覆盖防踩（椰树/井/摊所在 tile 已在铺时设阻挡；再统一兜底）
   for (const d of decors) {
     if (d.kind === 'flower' || d.kind === 'rock') continue;
@@ -742,7 +861,11 @@ function buildAolai() {
     id: 'aolai', name: '傲来国',
     w: W, h: H, tiles, blocked,
     buildings: BUILDINGS_AO, arena: null, decors,
-    groundDecors: [], gates: [], exits: [],
+    groundDecors: [], gates: [],
+    exits: [
+      // 东岙栈桥 → 花果山（西侧山脚入口）
+      { x0: 62, y0: 24, x1: 63, y1: 28, to: 'huaguo', sx: 3.5 * TILE, sy: 26.5 * TILE, sdir: 'right' },
+    ],
     npcs: AO_LAI_NPCS.map(n => ({ ...n, x: n.x * TILE, y: n.y * TILE })),
     spawn, petSpawn,
     battleZones: [{ x0: 34, x1: 59, y0: 6, y1: 45 }],

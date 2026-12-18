@@ -24,7 +24,8 @@ function unitDrawSize(unit, S) {
   let cv;
   if (unit.side === 'ally') cv = unit.sprite === 'hero' ? S.hero['down0'] : S.pet['down0'];
   else cv = S.monsters[unit.sprite];
-  return { cv, w: cv.width * SCALE, h: cv.height * SCALE };
+  const sc = unit.boss ? 2.6 : 2;
+  return { cv, w: cv.width * sc, h: cv.height * sc };
 }
 
 // —— 底部命令菜单 ——

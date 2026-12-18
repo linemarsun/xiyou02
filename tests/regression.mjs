@@ -40,6 +40,9 @@ import { SHOPS, WEAPONS, buyItem, goodsLabel } from '../src/core/shop.js';
 import { makeGuardian, captureRate } from '../src/core/battle.js';
 import { QUESTS, makeQuestBook, questState, acceptQuest, onKills, deliverQuest, npcQuestAction, questRows } from '../src/core/quest.js';
 import { AOLAI_W, AOLAI_H, TRAVEL_ROUTES, routeForNpc, resolveTravel, AOLAI_POOL, EAST_POOL } from '../src/core/world.js';
+import { HUAGUO_W, HUAGUO_H, HUAGUO_POOL, HUAGUO_NPCS, T_ROCK, T_TRAIL } from '../src/core/world.js';
+import { paintMonkey, paintMonkeyKing } from '../src/core/art_monster.js';
+import { paintRockTile, paintTrailTile, paintCaveHole } from '../src/core/pixel.js';
 import { paintSeaWorm, paintToad } from '../src/core/art_monster.js';
 import { paintSandTile, paintPalmTree } from '../src/core/pixel.js';
 import { TRAVEL_BOX, TRAVEL_BTN } from '../src/render/ui.js';
@@ -635,7 +638,7 @@ section('长安东郊与多地图');
   ok(ca.npcs.length === 25 && ca.npcs.every(n => n.dialog && n.dialog.length >= 2), '长安 NPC 25 位、台词齐备');
   ok(ca.npcs.filter(n => n.shop).length === 3 && ['grocery', 'medicine', 'smith'].every(id => ca.npcs.some(n => n.shop === id)), '商店 NPC 开店关联（杂货/回春堂/铁匠）');
   ok(!inBattleZone(ca, 56, 30), '城内安全区不遇敌');
-  ok(Object.keys(MAPS).length === 2 && MAPS.changan.w === MAP_W, '地图注册表尺寸与常量一致');
+  ok(Object.keys(MAPS).length === 4 && MAPS.changan.w === MAP_W && MAPS.huaguo && MAPS.aolai, '地图注册表尺寸与常量一致（含傲来/花果山）');
 
   // 遇敌随机表
   const pool = east.monsterPool;
@@ -1021,6 +1024,61 @@ section('比武台与门楼 v2');
   const gt = paintGateTower();
   const golds = gt.filter(r => r.c === PAL.hiltGold).length;
   ok(golds >= 20, `门楼瓦当金钉与门钉齐备（金色块 ${golds}）`);
+}
+
+/* ================= v0.17.0 花果圣境：新地图 / 新守护 / BOSS / Tier4 装备 ================= */
+
+section('花果山地图');
+{
+  const hg = buildWorld('huaguo');
+  ok(hg.w === HUAGUO_W && hg.h === HUAGUO_H && hg.name === '花果山', '花果山规格注册');
+  const free = (px, py) => !isBlocked(hg, Math.floor(px / TILE), Math.floor(py / TILE));
+  ok(free(hg.spawn.x, hg.spawn.y), '出生点可通行');
+  ok(hg.npcs.every(n => free(n.x, n.y)), '花果山 NPC 站位全免阻挡');
+  ok(hg.npcs.some(n => n.boss === 'monkeyKing') && hg.npcs.some(n => n.shop === 'mountain'), 'BOSS 与老猴贩 NPC 就位');
+  ok(hg.exits.length === 1 && exitAt(hg, 0, 26) && exitAt(hg, 0, 26).to === 'aolai', '西口通傲来');
+  const ao = buildWorld('aolai');
+  ok(exitAt(ao, 62, 26) && exitAt(ao, 62, 26).to === 'huaguo' && !isBlocked(ao, 62, 26) && !isBlocked(ao, 63, 26), '傲来东岙栈桥通花果山');
+  ok(inBattleZone(hg, 20, 30) && !inBattleZone(hg, 34, 8), '遇敌区覆盖山腰且山顶平台安全');
+  const enc = rollEncounter(HUAGUO_POOL, () => 0.99);
+  ok(enc[0].id === 'spider' || enc[0].id === 'shanxiao', '花果山权重抽取合法');
+  let rockC = 0, trailC = 0;
+  for (let i = 0; i < hg.tiles.length; i++) { if (hg.tiles[i] === T_ROCK) rockC++; if (hg.tiles[i] === T_TRAIL) trailC++; }
+  ok(rockC > 2000 && trailC > 150, '山岩与山径铺装规模');
+}
+
+section('新守护与 BOSS（猕猴/石猴兵/美猴王）');
+{
+  ok(paintMonkey().length > 20 && paintMonkey().every(r => r.c && Number.isFinite(r.x + r.y + r.w + r.h)), '猕猴画师合法');
+  ok(paintMonkeyKing().length > 40 && paintMonkeyKing().every(r => r.c && Number.isFinite(r.x + r.y + r.w + r.h)), '美猴王画师合法');
+  ok(paintRockTile(3).length > 20 && paintTrailTile(5).length > 15 && paintCaveHole().length > 4, '山地 tile 与洞口画师合法');
+  const mk = monsterAt('monkeyKing', 3);
+  ok(mk.maxHp > 400 && mk.name === '美猴王', 'BOSS 数值缩放');
+  const mkUnit = { ...mk, boss: true };
+  const hb2 = startBattle(makeHeroState('挑战者'), null, [mkUnit], 7);
+  ok(hb2.units[1].boss === true && hb2.units[1].hp > 400, 'BOSS 编队携带标记');
+  ok(captureRate(monsterAt('monkey', 5)) > 0, '猕猴可捕捉');
+  ok(captureRate({ ...monsterAt('monkeyKing', 3), sprite: 'monkeyKing' }) === 0, '美猴王不可捕捉');
+  ok(captureRate({ ...monsterAt('stoneMonkey', 6), sprite: 'stoneMonkey' }) === 0, '石猴兵不可捕捉');
+}
+
+section('蟠桃与 Tier4 装备');
+{
+  const h7 = makeHeroState('蟠桃客');
+  h7.items['蟠桃'] = 1; h7.hp = 30; h7.mp = 10;
+  const r7 = useItem(h7, '蟠桃');
+  ok(r7.ok && h7.hp === h7.maxHp && h7.mp === h7.maxMp && h7.maxHp === 105, '蟠桃全恢复并永久 +5 气血上限');
+  const g7 = makeHeroState('猴王侠');
+  g7.gold = 99999; g7.gear = makeGear();
+  const seq = [['weapon', '寒铁重剑'], ['helmet', '紫金冠'], ['armor', '猴王战甲'], ['boots', '追云靴'], ['trinket', '紫金葫芦']];
+  ok(seq.every(([k, id]) => equipGear(g7, k, id).ok), 'Tier4 五件全可穿戴');
+  ok(g7.atk === 14 + 38 && g7.def === 6 + 20 + 24 + 2 && g7.spd === 10 + 8 && g7.maxHp === 100 + 40 + 50, 'Tier4 属性加成结算');
+  const tint = gearTintFor(g7);
+  ok(tint && tint.hair === '#a878c8' && tint.robe === '#d8b040' && tint.boot === '#4a9ab8' && tint.tassel === '#e8b830', 'Tier4 外观染色齐备');
+  ok(!equipGear(g7, 'weapon', '七星宝剑').ok, '降级穿戴被拒绝（只换更好）');
+  const fa = g7.atk;
+  ok(forgeItem(g7, 'weapon').ok && g7.atk === fa + 19, '寒铁重剑锻造 +1（38×50%）');
+  ok(SHOPS.mountain.goods.length === 6, '老猴贩货架六件');
 }
 
 console.log('');
