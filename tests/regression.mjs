@@ -26,7 +26,7 @@ import {
   paintGrassTile, paintStoneTile, paintPlazaTile, paintWallTile, paintBuilding, paintTree, paintLantern, paintWell, paintStall, paintArena, paintGateTower,
 } from '../src/core/pixel.js';
 
-import { NPC_SKINS } from '../src/render/game.js';
+import { NPC_SKINS, plaqueLayout } from '../src/render/game.js';
 import { ACTION_BAR, paintIcon, wrapText } from '../src/render/ui.js';
 import { paintTitleBackdrop, TITLE_BUTTONS, TITLE_BUTTONS_WITH_SAVE, NAME_BOX, NAME_BTN } from '../src/render/title.js';
 import { DIALOG_BOX, PERSON_PANEL, BAG_PANEL, bagItemRect } from '../src/render/ui.js';
@@ -1285,6 +1285,33 @@ section('自动寻路（A* 与跨地图连通）');
     }
   }
   ok(bTotal >= 45 && bOk === bTotal, `全部 ${bTotal} 座建筑点击均可寻路到正门前`);
+}
+
+/* ================= 建筑门牌（高分辨率字模排布） ================= */
+section('建筑门牌文字清晰度（高分辨率字模）');
+{
+  // 商号门牌：四字 / 五字均按内区自动定字号，字号足够大且逐字不越界
+  const l4 = plaqueLayout(44, 10, '杂货铺');
+  ok(!!l4 && l4.chars.join('') === '杂货铺' && l4.fs >= 7.5 && l4.fs <= l4.innerH * 1.16 + 1e-6,
+    `四字商号门牌字号 ${l4.fs.toFixed(1)}px 且不超高`);
+  const l5 = plaqueLayout(53, 10, '清音乐器行');
+  ok(!!l5 && l5.chars.length === 5 && l5.fs >= 7.5 && l5.fs <= l5.cellW * 1.04 + 1e-6,
+    `五字商号门牌自动缩字号且横向不越界（${l5.fs.toFixed(1)}px）`);
+  const lSpace = plaqueLayout(32, 12, '长 安');
+  ok(!!lSpace && lSpace.chars.join('') === '长安' && lSpace.fs >= 8, '牌匾文案去空格并逐字等距居中（长 安 → 长安）');
+  ok(plaqueLayout(44, 10, '   ') === null && plaqueLayout(0, 10, '花店') === null, '空文案 / 非法尺寸返回 null');
+  // 地标匾额：殿 / 门 / 客栈 / 寺 / 镖局 / 牌坊 / 比武台字号下限
+  const marks = [PALACE_PLAQUE, PALACE_GATE_PLAQUE, { ...INN_PLAQUE, text: '长安客栈' }, TEMPLE_PLAQUE, CHURCH_PLAQUE, YAMEN_PLAQUE, ARCH_PLAQUE, ARENA_PLAQUE].map(p => ({ ...p, w: p.w, h: p.h, text: p.text }));
+  const badMark = marks.filter(p => { const l = plaqueLayout(p.w, p.h, p.text); return !l || l.fs < 7.5 || l.fs > l.innerW + 1e-6; });
+  ok(badMark.length === 0, `8 块地标匾额字号均 ≥7.5px 且不溢出（最小 ${Math.min(...marks.map(p => plaqueLayout(p.w, p.h, p.text).fs)).toFixed(1)}px）`);
+  // 全部世界商号：按 buildingSignRect 实际几何验证字号可读、不越界
+  const allSigns = ['changan', 'aolai'].flatMap(id => buildWorld(id).buildings.filter(b => b.sign));
+  const badSign = allSigns.filter(b => {
+    const r = buildingSignRect({ w: b.bw * TILE, roofH: b.roofH, sign: b.sign, tiers: b.tiers });
+    const l = plaqueLayout(r.w, r.h, b.sign);
+    return !l || l.fs < 7.0 || l.fs > l.cellW * 1.04 + 1e-6;
+  });
+  ok(allSigns.length >= 30 && badSign.length === 0, `全部 ${allSigns.length} 块商号牌匾字号 ≥7px 且逐字不越界`);
 }
 
 console.log('');

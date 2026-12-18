@@ -154,23 +154,50 @@ export const NPC_SKINS = {
   },
 };
 
+// 匾额文字叠加：文字不直接画进 1× 像素精灵（9px 字在精灵里先糊成灰块，再被 1.5×/高分屏放大成马赛克），
+// 而是渲染到 PLAQUE_SS 倍的高分辨率离屏画布，挂在精灵 .plaque 上；绘制精灵时再平滑缩回牌匾尺寸。
+// 返回 { cv, x, y, w, h }：x/y/w/h 为相对精灵左上角的世界像素。
+const PLAQUE_SS = 6;
+const PLAQUE_FONT = '"KaiTi", "STKaiti", "Kaiti SC", "SimSun", "Songti SC", "Noto Serif CJK SC", serif';
+// 牌匾文字排布（世界像素；供 buildPlaque 与回归测试共用）：去空白、按牌匾内区等比定字号并逐字等距居中
+export function plaqueLayout(w, h, text) {
+  const chars = Array.from(String(text || '').replace(/\s+/g, ''));
+  if (!chars.length || w <= 0 || h <= 0) return null;
+  const padX = 3.2, padY = 1.6;
+  const innerW = w - padX * 2, innerH = h - padY * 2;
+  const cellW = innerW / chars.length;
+  const fs = Math.min(innerH * 1.16, cellW * 1.04);
+  return { chars, fs, padX, padY, cellW, innerW, innerH, cy: h / 2 + fs * 0.03 };
+}
+function buildPlaque(plq, color = '#2a1c0c') {
+  const lay = plaqueLayout(plq && plq.w, plq && plq.h, plq && plq.text);
+  if (!lay) return null;
+  const { chars, fs, padX, cellW, cy } = lay;
+  const SS = PLAQUE_SS;
+  const cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.round(plq.w * SS));
+  cv.height = Math.max(1, Math.round(plq.h * SS));
+  const c = cv.getContext('2d');
+  c.font = `700 ${fs * SS}px ${PLAQUE_FONT}`;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  const gold = color !== '#3a2c12' && color !== '#2a1c0c';
+  for (let i = 0; i < chars.length; i++) {
+    const cx = (padX + (i + 0.5) * cellW) * SS;
+    // 阳刻/阴刻描边：金字压暗影，墨字压高光
+    c.fillStyle = gold ? 'rgba(0,0,0,0.55)' : 'rgba(255,248,214,0.55)';
+    c.fillText(chars[i], cx, (cy + fs * 0.085) * SS);
+    c.fillStyle = color;
+    c.fillText(chars[i], cx, cy * SS);
+  }
+  return { cv, x: plq.x, y: plq.y, w: plq.w, h: plq.h };
+}
 // 匾额文字叠加（norm 为 normalize 产物；plq 为画师坐标）
-function addPlaque(cv, norm, W, H, plq, color = '#3a2c12') {
+function addPlaque(cv, norm, W, H, plq, color = '#2a1c0c') {
   if (!plq || !plq.text) return;
-  const c2 = cv.getContext('2d');
   const dx = norm.ax - W / 2, dy = norm.ay - H;
-  const cx = plq.x + dx + plq.w / 2, cy = plq.y + dy + plq.h / 2 + 0.6;
-  const font = plq.font || 10;
-  c2.font = `${font}px "KaiTi", "STKaiti", "SimSun", serif`;
-  c2.textAlign = 'center';
-  c2.textBaseline = 'middle';
-  // 高光描边（阳刻感）
-  c2.fillStyle = 'rgba(255,246,210,0.45)';
-  c2.fillText(plq.text, cx, cy + 1);
-  c2.fillStyle = color;
-  c2.fillText(plq.text, cx, cy);
-  c2.textBaseline = 'alphabetic';
-  c2.textAlign = 'left';
+  const pl = buildPlaque({ ...plq, x: plq.x + dx, y: plq.y + dy }, color);
+  if (pl) cv.plaque = pl;
 }
 
 // 全量精灵缓存（每个地图构建一次）
@@ -264,17 +291,8 @@ export function buildSprites(world, heroTint = null) {
       const sr = buildingSignRect(cfg);
       const sx = sr.x + (norm.ax - b.bw * TILE / 2);
       const sy = sr.y + (norm.ay - ayP);
-      const c2 = cv.getContext('2d');
-      const font = b.sign.length >= 5 ? 8 : 9;
-      c2.font = `${font}px "KaiTi", "STKaiti", "SimSun", serif`;
-      c2.textAlign = 'center';
-      c2.textBaseline = 'middle';
-      c2.fillStyle = 'rgba(255,246,210,0.4)';
-      c2.fillText(b.sign, sx + sr.w / 2, sy + sr.h / 2 + 1.2);
-      c2.fillStyle = '#3a2c12';
-      c2.fillText(b.sign, sx + sr.w / 2, sy + sr.h / 2 + 0.4);
-      c2.textBaseline = 'alphabetic';
-      c2.textAlign = 'left';
+      const pl = buildPlaque({ x: sx, y: sy, w: sr.w, h: sr.h, text: b.sign }, '#2a1c0c');
+      if (pl) cv.plaque = pl;
     }
     S.buildings[b.id] = cv;
   }
@@ -712,7 +730,16 @@ export function drawWorld(ctx, G) {
 function snapCam(v, cam) { const k = cam.k || 1; return Math.round(v * k) / k; }
 function drawAnchored(ctx, cv, ax, ay, cam) {
   if (!cv) return;
-  ctx.drawImage(cv, snapCam(ax - cv.width / 2 - cam.x, cam), snapCam(ay - cv.height - cam.y, cam));
+  const x = snapCam(ax - cv.width / 2 - cam.x, cam), y = snapCam(ay - cv.height - cam.y, cam);
+  ctx.drawImage(cv, x, y);
+  const pl = cv.plaque;
+  if (pl) {
+    // 仅牌匾文字这一小块开启平滑：高分辨率字模缩到屏幕尺寸保持清晰，建筑本体仍是像素硬边
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(pl.cv, snapCam(x + pl.x, cam), snapCam(y + pl.y, cam), pl.w, pl.h);
+    ctx.imageSmoothingEnabled = false;
+  }
 }
 // 场景人物 / 守护：按 CHAR_SCALE 缩小绘制（与屋舍高度保持 ~1:2.6 的比例）
 function drawActor(ctx, cv, ax, ay, cam) {
