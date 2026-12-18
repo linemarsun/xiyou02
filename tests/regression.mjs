@@ -39,7 +39,7 @@ import {
   WORLD_MAP_BOX, ATLAS_NODES, ATLAS_LINKS, GATE_GUIDE, atlasCard, mapBtnRect, minimapRect,
 } from '../src/core/atlas.js';
 import { paintTreant, paintWildDog, paintBandit, MONSTER_ART } from '../src/core/art_monster.js';
-import { BATTLE_MENU, hitEnemy, unitPos } from '../src/render/battle.js';
+import { BATTLE_MENU, hitEnemy, unitPos, unitSlot, BATTLE_STAGE, ENEMY_SLOTS, ALLY_SLOTS } from '../src/render/battle.js';
 import { SHOPS, WEAPONS, buyItem, goodsLabel } from '../src/core/shop.js';
 import { makeGuardian, captureRate } from '../src/core/battle.js';
 import { QUESTS, makeQuestBook, questState, acceptQuest, onKills, deliverQuest, npcQuestAction, questRows } from '../src/core/quest.js';
@@ -680,11 +680,23 @@ section('战斗界面与面板布局');
 {
   ok(BATTLE_MENU.btns.length === 6 && BATTLE_MENU.btns.some(b => b.id === 'capture') && BATTLE_MENU.y + BATTLE_MENU.h <= VIEW_H, '战斗命令菜单 6 键（含捕捉）完整且在视口内');
   const fakeS = { monsters: { treant: { width: 26, height: 36 }, wildDog: { width: 28, height: 18 }, bandit: { width: 22, height: 48 } } };
-  const hb = startBattle(makeHeroState(), null, [monsterAt('treant', 1)], 7);
-  ok(hitEnemy(hb, 372, 200, fakeS) === hb.units[1], '点击命中敌方单位');
-  ok(hitEnemy(hb, 100, 100, fakeS) === null, '点击空白不命中');
+  const hb = startBattle(makeHeroState(), null, [monsterAt('treant', 1), monsterAt('wildDog', 1)], 7);
+  const ep = unitPos(hb, hb.units[1]);
+  ok(ep.x < VIEW_W / 2, '怪物站位在左');
   const p0 = unitPos(hb, hb.units[0]);
-  ok(p0.x < VIEW_W / 2, '我方站位在左');
+  ok(p0.x > VIEW_W / 2, '我方站位在右');
+  ok(hitEnemy(hb, ep.x, ep.y - 20, fakeS) === hb.units[1], '点击命中左侧敌方单位');
+  ok(hitEnemy(hb, p0.x, p0.y - 20, fakeS) === null, '点击我方不命中敌人');
+  ok(hitEnemy(hb, 100, 290, fakeS) === null, '点击空白不命中');
+  // 斜俯视纵深：敌方在前/后排的站位有 y 差且 k 递减；所有站位落在战坪内、且在菜单上方
+  ok(ENEMY_SLOTS[0].y > ENEMY_SLOTS[1].y && ENEMY_SLOTS[1].y > ENEMY_SLOTS[2].y, '敌方三席纵深前后错落');
+  ok(ENEMY_SLOTS[0].k > ENEMY_SLOTS[1].k && ENEMY_SLOTS[1].k > ENEMY_SLOTS[2].k, '越靠前纵深比例越大');
+  ok(ALLY_SLOTS.every(s => s.y < BATTLE_MENU.y) && ENEMY_SLOTS.every(s => s.y < BATTLE_MENU.y), '双方站位均在命令菜单上方');
+  ok([...ENEMY_SLOTS, ...ALLY_SLOTS].every(s => {
+    const dx = (s.x - BATTLE_STAGE.x) / BATTLE_STAGE.rx, dy = (s.y - BATTLE_STAGE.y) / BATTLE_STAGE.ry;
+    return dx * dx + dy * dy < 1;
+  }), '全部站位落在夯土战坪椭圆内');
+  ok(unitSlot(hb, hb.units[1]).x < unitSlot(hb, hb.units[0]).x, '敌方整体位于我方左侧');
   const DIALOG_BOX_ = DIALOG_BOX;
   ok(DIALOG_BOX_.y + DIALOG_BOX_.h <= VIEW_H && PERSON_PANEL.y + PERSON_PANEL.h <= VIEW_H && BAG_PANEL.y + BAG_PANEL.h <= VIEW_H, '对话/人物/包裹面板在视口内');
   const r0 = bagItemRect(0);

@@ -783,7 +783,7 @@ function frame(now) {
     if (saveTimer > 8) { saveTimer = 0; saveGame(); }
   } else if (state === 'battle' && battle) {
     battleTick(battle, dt);
-    drawBattle(ctx, { battle, sprites, mouse: G.mouse, time: G.time, targeting: G.targeting, heroName: hero.name, items: hero.items });
+    drawBattle(ctx, { battle, sprites, mouse: G.mouse, time: G.time, targeting: G.targeting, heroName: hero.name, items: hero.items, zone: world.id });
   }
   // 转场黑幕（地图切换 / 进出战斗）
   if (fadePhase === 'out') {
@@ -940,7 +940,7 @@ if (qs.get('debug') === '1') {
   } else if (st === 'battle') {
     startGame('云飞扬', false);
     chat.length = 0;
-    switchMap('east');
+    switchMap(qs.get('zone') || 'east');
     enterBattle([
       { id: qs.get('e1') || 'treant', lv: parseInt(qs.get('lv1') || '1', 10) || 1, boss: qs.get('boss') === '1' },
       { id: qs.get('e2') || 'wildDog', lv: 1 },
@@ -954,6 +954,7 @@ if (qs.get('debug') === '1') {
       else if (fx === 'slash' && tgt) { battle.units[0].act = { kind: 'skill', to: ei, t: 0.2, dur: 0.44 }; battle.fx.push({ kind: 'slash', from: 0, to: ei, t: 0.2, dur: 0.4 }); }
       else if (fx === 'rope' && tgt) battle.fx.push({ kind: 'rope', from: 0, to: ei, t: 0.27, dur: 0.55 });
     }
+    if (qs.get('phase') && battle) battle.phase = qs.get('phase');
   }
 }
 
