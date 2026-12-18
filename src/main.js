@@ -10,6 +10,7 @@ import {
 import { SHOPS, goodsLabel, buyItem } from './core/shop.js';
 import { makeQuestBook, onKills, npcQuestAction, deliverQuest, acceptQuest } from './core/quest.js';
 import { routeForNpc, resolveTravel } from './core/world.js';
+import { findPath, pathToNpc, pathToExit, pathToBuilding } from './core/pathfind.js';
 import { DAY_CYCLE } from './core/daycycle.js';
 import { drawQuestPanel, drawTravelConfirm, TRAVEL_BTN, SHOP_PAGE, forgeBtnRect, FORGE_SLOTS, shopPageCount } from './render/ui.js';
 import { gearTintFor, makeGear } from './core/gear.js';
@@ -86,7 +87,10 @@ const G = {
   cam: { x: 0, y: 0 },
   keys: new Set(),
   mouse: { x: 0, y: 0, inside: false },
-  moveTo: null,
+  path: null,           // 自动寻路路点 [{x,y}...]
+  pathGoal: null,       // 寻路目的地 {x,y,kind:'ground'|'npc'|'exit'}
+  pathStuck: 0,         // 寻路卡住累计时间（秒）
+  pathRetry: 0,         // 卡住重算次数
   heroName: '剑侠客',
   time: 0,
   hoverBtn: null,
@@ -126,11 +130,27 @@ function switchMap(mapId, sx, sy, sdir) {
   hero.dir = sdir || world.spawn.dir || 'down';
   pet.x = hero.x + 26; pet.y = hero.y + 10;
   trail.length = 0;
-  G.moveTo = null;
+  clearPath();
   G.dialog = null;
-  G.pendingTalk = null;
   G.panel = null;
   centerCam(true);
+}
+
+/* ---------- 自动寻路 ---------- */
+function clearPath() {
+  G.path = null;
+  G.pathGoal = null;
+  G.pendingTalk = null;
+  G.pathStuck = 0;
+  G.pathRetry = 0;
+}
+function applyPath(res, meta) {
+  if (!res || !res.path || !res.path.length) { clearPath(); return false; }
+  G.path = res.path;
+  G.pathGoal = { x: res.target.x, y: res.target.y, ...meta };
+  G.pathStuck = 0;
+  G.pathRetry = 0;
+  return true;
 }
 
 function centerCam(snap = false) {
@@ -226,7 +246,8 @@ function startGame(name, fromSave) {
   pushMsg('【系统】欢迎来到「' + (world.name || '长安城') + '」，' + hero.name + '（Lv.' + hero.lv + '）！', '#f4df9a');
   if (!fromSave) {
     pushMsg('【系统】守护·猴精 已随行。出东门历练，战斗中可捕捉妖物扩充守护栏！', '#8ae08a');
-    pushMsg('【系统】WASD/方向键移动，或鼠标点击地面；点击 NPC 可交谈与购物。', '#d8ccb0');
+    pushMsg('【系统】WASD/方向键移动，点击地面或 NPC 自动寻路。', '#d8ccb0');
+    pushMsg('【系统】出东门去长安东郊；西市车夫可乘车去傲来国，再走东栈桥到花果山。', '#d8ccb0');
   }
 }
 
@@ -240,6 +261,7 @@ function confirmCreate() {
 
 /* ---------- 战斗流程 ---------- */
 function enterBattle(enemyDefs, forcedRng) {
+  clearPath();
   const enemies = enemyDefs.map(d => ({ ...monsterAt(d.id, d.lv), boss: !!d.boss }));
   fadeTo(() => {
     battle = startBattle(hero, pet, enemies, (Date.now() % 100000) | 0);
@@ -308,8 +330,7 @@ function tryEncounter(dt) {
 /* ---------- 对话 ---------- */
 function openDialog(npc) {
   G.dialog = { npc, idx: 0 };
-  G.moveTo = null;
-  G.pendingTalk = null;
+  clearPath();
 }
 function advanceDialog() {
   if (!G.dialog) return;
@@ -433,6 +454,7 @@ window.addEventListener('keydown', e => {
     if (G.travelConfirm) { G.travelConfirm = null; return; }
     if (G.dialog) { G.dialog = null; return; }
     if (G.panel) { G.panel = null; return; }
+    if (G.path) { clearPath(); return; }
   }
   if (e.code === 'KeyE') {
     if (G.dialog) { advanceDialog(); return; }
@@ -446,7 +468,11 @@ window.addEventListener('keydown', e => {
     if (best) openDialog(best);
     return;
   }
-  if (MOVE_KEYS[e.code]) { G.keys.add(MOVE_KEYS[e.code]); e.preventDefault(); }
+  if (MOVE_KEYS[e.code]) {
+    if (G.path) clearPath(); // 手动操作打断自动寻路
+    G.keys.add(MOVE_KEYS[e.code]);
+    e.preventDefault();
+  }
 });
 window.addEventListener('keyup', e => {
   if (MOVE_KEYS[e.code]) G.keys.delete(MOVE_KEYS[e.code]);
@@ -589,21 +615,64 @@ canvas.addEventListener('mousedown', e => {
     if (tips[id]) pushMsg(tips[id], '#9a8a60');
     return;
   }
-  // 点击 NPC → 走过去交谈
+  // 世界坐标（与 drawWorld 的镜头缩放一致）
+  const wx = p.x / WORLD_ZOOM + G.cam.x, wy = p.y / WORLD_ZOOM + G.cam.y;
+  // 点击 NPC → 自动寻路走到身边并交谈
   for (const n of npcs) {
-    const nx = p.x / WORLD_ZOOM + G.cam.x, ny = p.y / WORLD_ZOOM + G.cam.y;
-    if (Math.abs(nx - n.x) < 18 && ny > n.y - 56 && ny < n.y + 8) {
+    if (Math.abs(wx - n.x) < 18 && wy > n.y - 56 && wy < n.y + 8) {
       const d = Math.hypot(n.x - hero.x, n.y - hero.y);
-      if (d < 52) openDialog(n);
-      else { G.moveTo = { x: n.x, y: n.y + 6, t: 6 }; G.pendingTalk = n; }
+      if (d < 52) { openDialog(n); return; }
+      const res = pathToNpc(world, n, hero.x, hero.y);
+      if (applyPath(res, { kind: 'npc', name: n.name })) {
+        G.pendingTalk = n;
+      } else {
+        clearPath();
+        pushMsg('【寻路】走不到' + n.name + '身边。', '#9a8a60');
+      }
       return;
     }
   }
-  // 点击地面 → 行走
-  const wx = p.x / WORLD_ZOOM + G.cam.x, wy = p.y / WORLD_ZOOM + G.cam.y;
+  // 点击城门洞 / 栈桥传送口 → 自动寻路到出口中心，踏入即切换地图
+  const ex = exitAt(world, Math.floor(wx / TILE), Math.floor(wy / TILE));
+  if (ex) {
+    const res = pathToExit(world, ex, hero.x, hero.y);
+    if (applyPath(res, { kind: 'exit', to: ex.to })) {
+      const name = { east: '长安东郊', changan: '长安城', aolai: '傲来国', huaguo: '花果山' }[ex.to] || '下一处';
+      pushMsg('【寻路】前往' + name + '……', '#d8ccb0');
+    } else {
+      clearPath();
+      pushMsg('【寻路】那边走不过去。', '#9a8a60');
+    }
+    return;
+  }
+  // 点击建筑（含屋檐/匾额）→ 自动寻路到正门前
+  {
+    const blds = (world.buildings || []).concat(world.arena ? [world.arena] : []);
+    let best = null, bestAy = -Infinity;
+    for (const b of blds) {
+      const cv = sprites.buildings[b.id];
+      if (!cv) continue;
+      const ax = (b.bx + b.bw / 2) * TILE, ay = (b.by + b.bh) * TILE;
+      if (wx >= ax - cv.width / 2 && wx <= ax + cv.width / 2 && wy >= ay - cv.height && wy <= ay + 6 && ay > bestAy) {
+        best = b; bestAy = ay;
+      }
+    }
+    if (best) {
+      const res = pathToBuilding(world, best, hero.x, hero.y);
+      if (!applyPath(res, { kind: 'ground', building: best.name || '' })) {
+        clearPath();
+        pushMsg('【寻路】走不到' + (best.name || '那里') + '门前。', '#9a8a60');
+      }
+      return;
+    }
+  }
+  // 点击地面 → A* 自动寻路（点中建筑/障碍时自动吸附到最近可走格）
   if (wx >= 0 && wy >= 0 && wx < world.w * TILE && wy < world.h * TILE) {
-    G.moveTo = { x: wx, y: wy, t: 6 };
-    G.pendingTalk = null;
+    const res = findPath(world, hero.x, hero.y, wx, wy);
+    if (!applyPath(res, { kind: 'ground' })) {
+      clearPath();
+      pushMsg('【寻路】那边走不过去。', '#9a8a60');
+    }
   }
 });
 
@@ -694,27 +763,59 @@ function frame(now) {
 }
 
 function updateGame(dt) {
-  // 输入向量（键盘优先，其次点击目标）
+  // 输入向量（键盘优先；自动寻路次之）
   let vx = 0, vy = 0;
   if (G.keys.has('left')) vx -= 1;
   if (G.keys.has('right')) vx += 1;
   if (G.keys.has('up')) vy -= 1;
   if (G.keys.has('down')) vy += 1;
-  if (vx === 0 && vy === 0 && G.moveTo) {
-    const sv = seekVector(hero, G.moveTo.x, G.moveTo.y, 3);
+  if (vx !== 0 || vy !== 0) {
+    if (G.path) clearPath(); // 方向键接管移动，打断自动寻路
+  } else if (G.path && G.path.length) {
+    // 沿 A* 路点逐段行走；贴近当前路点即切换下一段
+    const wp = G.path[0];
+    const sv = seekVector(hero, wp.x, wp.y, 2);
     vx = sv.vx; vy = sv.vy;
     if (vx === 0 && vy === 0) {
-      // 到达目标：附近 NPC 则交谈
-      if (G.pendingTalk) {
-        const d = Math.hypot(G.pendingTalk.x - hero.x, G.pendingTalk.y - hero.y);
-        if (d < 56) { openDialog(G.pendingTalk); return updateWorldTick(dt); }
+      G.path.shift();
+      G.pathRetry = 0;
+      G.pathStuck = 0;
+      if (!G.path.length) {
+        const n = G.pendingTalk;
+        clearPath();
+        // 到达 NPC 身边：进入交谈
+        if (n && Math.hypot(n.x - hero.x, n.y - hero.y) < 56) {
+          openDialog(n);
+          updateWorldTick(dt);
+          return;
+        }
       }
-      G.moveTo = null;
     }
   }
+  const bx = hero.x, by = hero.y;
   const moved = moveActor(hero, vx, vy, world, dt);
   if (moved && Math.floor(hero.animT * 30) % 2 === 0) trail.push({ x: hero.x, y: hero.y });
   if (trail.length > 160) trail.splice(0, trail.length - 160);
+
+  // 寻路防卡死：有路径却几乎原地不动时重算一次路径；连续仍受阻则停下
+  if (G.path && G.path.length) {
+    if (Math.hypot(hero.x - bx, hero.y - by) < 0.15) {
+      G.pathStuck += dt;
+      if (G.pathStuck > 0.5) {
+        G.pathStuck = 0;
+        const goal = G.pathGoal;
+        const res = goal ? findPath(world, hero.x, hero.y, goal.x, goal.y) : null;
+        if (res && res.path && res.path.length && G.pathRetry < 2) {
+          G.path = res.path;
+          G.pathRetry += 1;
+        } else {
+          clearPath();
+        }
+      }
+    } else {
+      G.pathStuck = 0;
+    }
+  }
   updateWorldTick(dt);
   if (moved) tryEncounter(dt);
 }
@@ -722,7 +823,6 @@ function updateGame(dt) {
 function updateWorldTick(dt) {
   updateFollower(pet, trail, dt);
   for (const n of npcs) n.animT += dt;
-  if (G.moveTo) { G.moveTo.t -= dt; if (G.moveTo.t <= 0) G.moveTo = null; }
   // 转场中冻结世界（防重复触发/镜头漂移）
   if (fadePhase) return;
   // 传送门

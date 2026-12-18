@@ -643,51 +643,52 @@ export function roofPoly(out, pts, tones, opt = {}) {
   }
 }
 
-// 三角形侧坡（pA 脊端 / pB 后檐角 / pF 前檐角）：逐行填充 + 由脊端向下缘扇形展开的瓦垄。
-export function roofHipFace(out, pA, pB, pF, tones, opt = {}) {
-  const pitch = opt.pitch || 6;
+// 三角侧坡（歇山 / 庑殿的东山面）：apex 为脊端，b1 / b2 为檐口前后两角。
+// 逐行扫描填充（凸包 min/max，任意朝向皆可）；瓦垄自脊端向檐边扇形展开；
+// 行内靠前坡一侧多铺 ov px，由后画的前坡 / 垂脊压住，转折处不露底。
+export function roofHipFace(out, apex, b1, b2, tones, opt = {}) {
   const course = opt.course || 5;
   const deep = tintHex(tones.dark, 0.78);
-  const yMin = Math.ceil(pB.y), yMax = Math.round(pF.y);
   const N = Math.max(2, opt.ribs || 3);
-  const prev = new Array(N).fill(null);
+  const ov = opt.ov != null ? opt.ov : 3;
+  const ys = [apex.y, b1.y, b2.y];
+  const yMin = Math.ceil(Math.min(...ys)), yMax = Math.round(Math.max(...ys));
+  const edges = [[apex, b1], [apex, b2], [b1, b2]];
+  const ribs = [];
+  for (let k = 1; k < N; k++) {
+    const t = k / N;
+    ribs.push({ q: { x: b1.x + (b2.x - b1.x) * t, y: b1.y + (b2.y - b1.y) * t }, prev: null });
+  }
   for (let y = yMin; y < yMax; y++) {
-    let lx;
-    if (y <= pA.y) {
-      const t = (y - pB.y) / Math.max(1, pA.y - pB.y);
-      lx = pB.x + (pA.x - pB.x) * t;
-    } else {
-      const t = (y - pA.y) / Math.max(1, pF.y - pA.y);
-      lx = pA.x + (pF.x - pA.x) * t;
+    const yy = y + 0.5;
+    let L = Infinity, R2 = -Infinity;
+    for (const [p, q] of edges) {
+      if ((p.y <= yy && q.y > yy) || (q.y <= yy && p.y > yy)) {
+        const x = p.x + (q.x - p.x) * (yy - p.y) / (q.y - p.y);
+        if (x < L) L = x;
+        if (x > R2) R2 = x;
+      }
     }
-    const tr = (y - pB.y) / Math.max(1, pF.y - pB.y);
-    const rx = pB.x + (pF.x - pB.x) * tr;
-    // 靠脊一侧多铺 ov 像素，被后画的前坡 / 垂脊压住，避免转折处露底
-    const ov = opt.ov != null ? opt.ov : 4;
-    const lxi = lx + (lx < rx ? -ov : ov);
-    const x0 = Math.round(Math.min(lxi, rx)), x1 = Math.round(Math.max(lxi, rx));
+    if (!isFinite(L) || !isFinite(R2)) continue;
+    const x0 = Math.round(L) - ov, x1 = Math.round(R2);
     const rw = x1 - x0;
     if (rw <= 0) continue;
     const i = y - yMin;
     const lip = course > 1 && i > 1 && i % course === course - 1;
     out.push(R(x0, y, rw, 1, lip ? tones.dark : tones.tile));
-    if (y > pA.y + 1 && y < yMax - 2) {
-      for (let k = 1; k < N; k++) {
-        const qx = pB.x + (pF.x - pB.x) * (k / N);
-        const qy = pB.y + (pF.y - pB.y) * (k / N);
-        if (qy <= pA.y + 2) continue;
-        const s = (y - pA.y) / (qy - pA.y);
-        if (s >= 0.97) continue;
-        const gx = Math.round(pA.x + (qx - pA.x) * s);
-        if (gx > x0 + 1 && gx < x1 - 2) {
-          // 逐行把上一行的垄沟连过来，避免斜向瓦垄断成散点
-          const pv = prev[k];
-          const a = pv != null && Math.abs(gx - pv) <= 3 ? Math.min(pv, gx) : gx;
-          const b = Math.max(pv != null && Math.abs(gx - pv) <= 3 ? pv : gx, gx);
-          out.push(R(a, y, b - a + 1, 1, deep));
-          prev[k] = gx;
-        } else prev[k] = null;
-      }
+    // 瓦垄：由脊端 apex 射向檐边等分点（沿坡向），逐行连线不断点
+    for (const rb of ribs) {
+      const { q } = rb;
+      const s = (yy - apex.y) / (q.y - apex.y);
+      if (y <= apex.y + 1 || s >= 0.96 || !isFinite(s)) { rb.prev = null; continue; }
+      const gx = Math.round(apex.x + (q.x - apex.x) * s);
+      if (gx > x0 + 1 && gx < x1 - 2) {
+        const pv = rb.prev;
+        const join = pv != null && Math.abs(gx - pv) <= 3;
+        const a = join ? Math.min(pv, gx) : gx, b = join ? Math.max(pv, gx) : gx;
+        out.push(R(a, y, b - a + 1, 1, deep));
+        rb.prev = gx;
+      } else rb.prev = null;
     }
   }
 }
@@ -850,8 +851,6 @@ export function paintBuilding(cfg) {
   const mir = (x, ww) => w - x - ww;
   // 斜俯视明暗：右侧坡面偏暗、后坡最暗
   const RF_SIDE = { tile: tintHex(RF.tile, 0.76), hi: tintHex(RF.hi, 0.72), dark: tintHex(RF.dark, 0.82) };
-  const RF_LEFT = { tile: tintHex(RF.tile, 0.93), hi: tintHex(RF.hi, 0.9), dark: tintHex(RF.dark, 0.95) };
-  const RF_BACK = { tile: tintHex(RF.tile, 0.6), hi: tintHex(RF.hi, 0.56), dark: tintHex(RF.dark, 0.72) };
 
   // 前檐带：瓦当滴水 + 檐下暗影 + 檐椽 + 两端翘角；返回檐口下沿
   function eaveBand(eX, eaveY, eW, big) {
@@ -888,54 +887,37 @@ export function paintBuilding(cfg) {
     return eaveY + 5;
   }
 
-  // 右侧退檐（保留旧接口名，内部走统一的 roofSideEave；yB 为后檐角高度）
-  function sideEaveBand(xR, eaveY, yB) {
-    roofSideEave(out, xR, eaveY, xR + S, yB, RF);
-  }
-
-  // 主屋顶（斜俯视）：后檐带 + 后坡 + 右侧坡 + 前坡 + 垂脊 + 正脊鸱吻/宝顶 + 前檐带 + 侧檐带
+  // 主屋顶（斜俯视 · 平行斜投影：正脊即屋顶最高轮廓线，只见前坡 + 右山面）
+  // 深度方向统一向右上退 (S, -D)，与右侧墙一致；后坡与左山面被遮挡不画。
   function roofMain(topY, rW, eW, rh, big) {
     const eX = Math.round((w - eW) / 2);
     const xR = eX + eW;
     const ridgeX0 = Math.round(cx - rW / 2) + sR;
     const ridgeX1 = ridgeX0 + rW;
-    const yEB = topY + 2;                       // 后檐线
-    const ridgeY = yEB + backH;
+    const ridgeY = topY + 8;                    // 正脊顶（上留 8px 给鸱吻 / 宝顶）
     const slopeTop = ridgeY + 4;
     const eaveYF = slopeTop + rh;
 
-    // 1) 后檐带（最远端：压暗瓦当 + 檐影）
-    out.push(R(eX + S, topY, eW, 2, RF.ridge));
-    for (let dx = eX + S + 1; dx < xR + S - 2; dx += 4) {
-      out.push(R(dx, topY, 2, 2, RF_BACK.tile), R(dx, topY, 2, 1, RF_BACK.hi), R(dx + 1, topY + 1, 1, 1, RF_BACK.dark));
-    }
-    // 2) 后坡（与右侧坡共用同一条斜边公式，衔接处不露底）
-    const bt = (y) => (y - yEB) / Math.max(1, ridgeY - yEB);
-    roofSlopeFace(out, yEB, ridgeY,
-      y => (eX + S) + (ridgeX0 - (eX + S)) * bt(y),
-      y => (xR + S) + (ridgeX1 - (xR + S)) * bt(y),
-      RF_BACK, { noRibs: true, course: 0 });
+    // 1) 右山面（三角侧坡）：脊端 → 前檐角 → 后檐角
+    // 屋顶侧向深度只取墙身的一半左右（Sr/Dr 远小于 S/D），后角落在正脊之下、紧贴屋顶右缘，
+    // 不会在屋檐右上角再挑起一大片“多余的屋顶”。
+    const Sr = Math.max(3, Math.round(S * 0.45)), Dr = Math.max(4, Math.round(D * 0.375));
+    const pA = { x: ridgeX1, y: ridgeY }, pF = { x: xR, y: eaveYF }, pB = { x: xR + Sr, y: eaveYF - Dr };
+    roofHipFace(out, pA, pF, pB, RF_SIDE, { pitch: 6, course: 5 });
+    roofRidgeBand(out, pA.x, pA.y, pB.x, pB.y, RF, { w: 4, dx: -2 });   // 后斜脊（脊端 → 后檐角）
+    roofSideEave(out, xR, eaveYF, xR + Sr, eaveYF - Dr, RF);            // 右侧檐带
 
-    // 3) 左侧坡（脊左端 → 后檐左角 → 前檐左角）+ 后斜脊
-    const qA = { x: ridgeX0, y: ridgeY }, qB = { x: eX + S, y: yEB }, qF = { x: eX, y: eaveYF };
-    roofHipFace(out, qA, qB, qF, RF_LEFT, { pitch: 6, course: 5 });
-    roofRidgeBand(out, qA.x, qA.y, qB.x, qB.y, RF, { w: 4, dx: -2 });
-    // 3b) 右侧坡（脊右端 → 后檐右角 → 前檐右角）+ 后斜脊
-    const pA = { x: ridgeX1, y: ridgeY }, pB = { x: xR + S, y: yEB }, pF = { x: xR, y: eaveYF };
-    roofHipFace(out, pA, pB, pF, RF_SIDE, { pitch: 6, course: 5 });
-    roofRidgeBand(out, pA.x, pA.y, pB.x, pB.y, RF, { w: 4, dx: -2 });
-
-    // 4) 前坡（梯形瓦坡，举折曲线）
+    // 2) 前坡（梯形瓦坡，举折收分：檐口宽、正脊窄，正脊右移 sR 与右山面衔接）
     const spread = (i) => 1 - Math.pow(1 - Math.min(1, (i + 1) / rh), 1.35);
     const rowL = (i) => ridgeX0 + (eX - ridgeX0) * spread(i);
     const rowR = (i) => ridgeX1 + (xR - ridgeX1) * spread(i);
     roofSlopeFace(out, slopeTop, eaveYF, y => rowL(y - slopeTop), y => rowR(y - slopeTop), RF, { pitch: 7, course: 6 });
 
-    // 5) 垂脊（前坡两缘，粗脊带 + 脊兽）
+    // 3) 垂脊（前坡两缘）：左缘即屋顶左轮廓，右缘压住与前坡的接缝
     roofRidgeBand(out, rowL(0), slopeTop, rowL(rh - 1), eaveYF - 1, RF, { w: 4, dx: 0, knobs: 6, outSide: -1 });
     roofRidgeBand(out, rowR(0), slopeTop, rowR(rh - 1), eaveYF - 1, RF, { w: 4, dx: -4, knobs: 6, outSide: 1 });
 
-    // 6) 正脊 + 筒瓦 + 鸱吻/宝顶
+    // 4) 正脊 + 筒瓦 + 鸱吻/宝顶（正面轮廓线）
     out.push(R(ridgeX0 - 2, ridgeY, rW + 4, 4, RF.ridge));
     out.push(R(ridgeX0 - 2, ridgeY, rW + 4, 1, RF.hi));
     out.push(R(ridgeX0 - 2, ridgeY + 3, rW + 4, 1, '#141a1e'));
@@ -961,11 +943,8 @@ export function paintBuilding(cfg) {
         out.push(R(bx + 1, ridgeY + 1, 2, 2, RF.tile));
       }
     }
-    // 7) 前檐带 + 左右侧檐带
-    const bot = eaveBand(eX, eaveYF, eW, big);
-    roofSideEave(out, xR, eaveYF, xR + S, yEB, RF);
-    roofSideEave(out, eX, eaveYF, eX + S, yEB, RF, { mirror: true });
-    return bot;
+    // 5) 前檐带（最后画：翘角压住侧檐转角）
+    return eaveBand(eX, eaveYF, eW, big);
   }
 
   // 右侧厚度面（单层 / 二层底层共用）：墙身 + 墙裙 + 侧窗 + 后台柱 + 台基侧面
@@ -1069,15 +1048,15 @@ export function paintBuilding(cfg) {
 
   // 腰檐（两层建筑的下层披檐）：右侧披檐坡面 + 正面瓦坡 + 檐口带 + 侧檐带
   function skirtRoof(topY, rh) {
-    out.push(R(-1, topY, w + 2, 2, RF.ridge), R(-1, topY, w + 2, 1, RF.hi));
+    out.push(R(-2, topY, w + 4, 2, RF.ridge), R(-2, topY, w + 4, 1, RF.hi));
     const slopeTop = topY + 2;
     const eaveY = slopeTop + rh;
     const eW2 = w + 14, eX = Math.round((w - eW2) / 2), xR = eX + eW2;
     const topW = w + 4;
     // 右侧披檐坡面（先画，正面瓦坡压住右缘；披檐较浅，深度偏移也收小）
-    const S2 = Math.max(4, S - 4), D2 = Math.max(6, D - 6);
+    const S2 = Math.max(3, Math.round(S * 0.45)), D2 = Math.max(4, Math.round(D * 0.375));
     roofPoly(out, [
-      { x: w + 1, y: slopeTop }, { x: w + 1 + S2, y: slopeTop - D2 },
+      { x: w + 2, y: slopeTop }, { x: w + 2 + S2, y: slopeTop - D2 },
       { x: xR + S2, y: eaveY - D2 }, { x: xR, y: eaveY },
     ], RF_SIDE, { pitch: 5, course: 4, gx0: w + 2 });
     // 正面瓦坡
@@ -1085,9 +1064,9 @@ export function paintBuilding(cfg) {
       y => (w - topW) / 2 + (eX - (w - topW) / 2) * ((y - slopeTop + 1) / rh),
       y => (w + topW) / 2 + (xR - (w + topW) / 2) * ((y - slopeTop + 1) / rh),
       RF, { pitch: 7, course: 4, refY: eaveY - 1 });
-    // 檐口带 + 侧檐带
-    const bot = eaveBand(eX, eaveY, eW2, false);
+    // 檐口带 + 侧檐带（侧檐先画，翘角压住转角）
     roofSideEave(out, xR, eaveY, xR + S2, eaveY - D2, RF);
+    const bot = eaveBand(eX, eaveY, eW2, false);
     return bot;
   }
 
@@ -1307,10 +1286,11 @@ export function paintBuilding(cfg) {
     out.push(R(-2, wallBottom + 3, w + 4, 1, '#8e8678'));
     out.push(R(-2, wallBottom + 4, w + 4, 1, '#6c6456'));
     for (let bx = 2; bx < w - 2; bx += 9) out.push(R(bx, wallBottom + 1, 1, 2, '#9a9284'));
+    // 贴地阴影先铺（4 行：台基下方不留缝，踏跺再压在阴影上）
+    out.push(R(-4, wallBottom + 5, w + 8, 4, 'rgba(0,0,0,0.30)'));
     out.push(R(doorX - 4, wallBottom + 3, doorW + 8, 2, '#c6beae'), R(doorX - 4, wallBottom + 3, doorW + 8, 1, '#e2dacc'));
     out.push(R(doorX - 6, wallBottom + 5, doorW + 12, 2, '#b2aa9a'), R(doorX - 6, wallBottom + 5, doorW + 12, 1, '#d0c8b8'));
     out.push(R(doorX - 6, wallBottom + 6, doorW + 12, 1, '#7a7264'));
-    out.push(R(-4, wallBottom + 7, w + 8, 2, 'rgba(0,0,0,0.30)'));
     for (let i = 0; i < S + 2; i++) {
       const y = wallBottom + 6 - Math.round(D * (i / (S + 1)));
       out.push(R(w + 1 + i, y, 1, 2, 'rgba(0,0,0,0.26)'));

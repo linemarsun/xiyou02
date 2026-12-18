@@ -436,13 +436,20 @@ function pickTile(S, world, tx, ty, time = 0) {
 }
 
 /* ===================== 主场景绘制 ===================== */
-/** G: {world, hero, pet, npcs, sprites, cam, moveTo, time} */
+/** G: {world, hero, pet, npcs, sprites, cam, path, pathGoal, time} */
 export function drawWorld(ctx, G) {
   const { world, hero, pet, npcs, sprites: S } = G;
-  // 相机取整：所有像素元素都落在整数世界像素上，高分屏放大后颗粒均匀不抖动
-  const cam = { x: Math.round(G.cam.x), y: Math.round(G.cam.y) };
   // 镜头缩放：世界层按 WORLD_ZOOM 绘制（HUD 仍在 512×384 逻辑空间，保持小图标不抢戏）
   const Z = WORLD_ZOOM;
+  // 相机对齐到「后备缓冲物理像素」而非整数世界像素：1 世界像素 = Z×HI 后备像素（如 3px），
+  // 若按世界像素取整，移动时整屏会以 3px 为步长一顿一顿地跳（1.5× 缩放下最明显）。
+  // 对齐到物理像素后，相机每帧可平滑移动 1 物理像素，瓦片/精灵仍落在完整像素上不糊不抖。
+  const HI = (ctx.getTransform && ctx.getTransform().a) || 1;
+  const k = Z * HI;
+  const q = v => Math.round(v * k) / k;
+  const cam = { x: q(G.cam.x), y: q(G.cam.y), k };
+  const wx = v => Math.round((v - cam.x) * k) / k;   // 世界 x → 对齐物理像素后的世界坐标
+  const wy = v => Math.round((v - cam.y) * k) / k;
   const viewW = VIEW_W / Z, viewH = VIEW_H / Z;
   ctx.save();
   ctx.scale(Z, Z);
@@ -451,14 +458,14 @@ export function drawWorld(ctx, G) {
   const x1 = Math.min(world.w - 1, Math.ceil((cam.x + viewW) / TILE)), y1 = Math.min(world.h - 1, Math.ceil((cam.y + viewH) / TILE));
   for (let ty = y0; ty <= y1; ty++) {
     for (let tx = x0; tx <= x1; tx++) {
-      ctx.drawImage(pickTile(S, world, tx, ty, G.time || 0), tx * TILE - cam.x, ty * TILE - cam.y);
+      ctx.drawImage(pickTile(S, world, tx, ty, G.time || 0), q(tx * TILE) - cam.x, q(ty * TILE) - cam.y);
     }
   }
 
   // 1.5) 地饰平铺层（广场罗盘等）
   for (const gd of world.groundDecors || []) {
     const cv = S.ground && S.ground[gd.kind];
-    if (cv) ctx.drawImage(cv, Math.round(gd.x - cv.width / 2 - cam.x), Math.round(gd.y - cv.height / 2 - cam.y));
+    if (cv) ctx.drawImage(cv, wx(gd.x - cv.width / 2), wy(gd.y - cv.height / 2));
   }
 
   // 1.8) 前置建筑层：城门楼 / 朱雀门 / 朱雀牌坊（角色始终绘制其上，可从门洞牌坊下穿行）
@@ -504,7 +511,7 @@ export function drawWorld(ctx, G) {
         ents.push({ y: py - 2, draw: () => {
           const cv = S.decor.boulder[(d.x * 7 + d.y * 13) % 3];
           drawShadow(ctx, px - cam.x, py - cam.y, 7, 0.26);
-          ctx.drawImage(cv, d.x * TILE + 2 - cam.x, d.y * TILE + 4 - cam.y);
+          ctx.drawImage(cv, wx(d.x * TILE + 2), wy(d.y * TILE + 4));
         } });
         break;
       case 'cave':
@@ -578,14 +585,14 @@ export function drawWorld(ctx, G) {
         ents.push({ y: py - 4, draw: () => {
           const seed = d.seed != null ? d.seed : (d.x * 57 + d.y * 131);
           const cv = S.decor.flower[seed % 4];
-          ctx.drawImage(cv, d.x * TILE + 4 - cam.x, d.y * TILE + 6 - cam.y);
+          ctx.drawImage(cv, wx(d.x * TILE + 4), wy(d.y * TILE + 6));
         } });
         break;
       case 'rock':
         ents.push({ y: py - 3, draw: () => {
           const seed = d.seed != null ? d.seed : (d.x * 61 + d.y * 97);
           const cv = S.decor.rock[seed % 2];
-          ctx.drawImage(cv, d.x * TILE + 2 - cam.x, d.y * TILE + 5 - cam.y);
+          ctx.drawImage(cv, wx(d.x * TILE + 2), wy(d.y * TILE + 5));
         } });
         break;
     }
@@ -599,7 +606,7 @@ export function drawWorld(ctx, G) {
       draw: () => {
         drawShadow(ctx, n.x - cam.x, n.y - cam.y, 5);
         drawActor(ctx, cv, n.x, n.y, cam);
-        drawNameTag(ctx, n.x - cam.x, n.y - cam.y - actorH(cv) - 7, n.name, '#f0d27a');
+        drawNameTag(ctx, wx(n.x), wy(n.y - actorH(cv) - 7), n.name, '#f0d27a');
       },
     });
   }
@@ -613,7 +620,7 @@ export function drawWorld(ctx, G) {
       draw: () => {
         drawShadow(ctx, pet.x - cam.x, pet.y - cam.y, isMonster ? Math.max(4, Math.round(cv.width * 0.35 * CHAR_SCALE)) : 5);
         drawActor(ctx, cv, pet.x, pet.y, cam);
-        drawNameTag(ctx, pet.x - cam.x, pet.y - cam.y - actorH(cv) - 6, pet.name || '守护', '#9af09a');
+        drawNameTag(ctx, wx(pet.x), wy(pet.y - actorH(cv) - 6), pet.name || '守护', '#9af09a');
       },
     });
   }
@@ -626,7 +633,7 @@ export function drawWorld(ctx, G) {
       draw: () => {
         drawShadow(ctx, hero.x - cam.x, hero.y - cam.y, 5);
         drawActor(ctx, cv, hero.x, hero.y, cam);
-        if (hero.name) drawNameTag(ctx, hero.x - cam.x, hero.y - cam.y - actorH(cv) - 7, hero.name, '#f4df9a');
+        if (hero.name) drawNameTag(ctx, wx(hero.x), wy(hero.y - actorH(cv) - 7), hero.name, '#f4df9a');
       },
     });
   }
@@ -651,17 +658,37 @@ export function drawWorld(ctx, G) {
   }
   ctx.restore();
 
-  // 3) 点击移动目标标记
-  if (G.moveTo && G.moveTo.t > 0) {
-    const mx = G.moveTo.x - cam.x, my = G.moveTo.y - cam.y;
-    const r = 2.5 + Math.floor((G.moveTo.t * 4) % 3);
-    ctx.lineWidth = 0.8;
-    ctx.strokeStyle = 'rgba(240,220,150,0.9)';
+  // 3) 自动寻路指示：淡色路点引导 + 目的地脉动标记（地面金 / NPC 绿 / 传送口青）
+  if (G.path && G.path.length) {
+    // 沿剩余路线每隔约 20px 点一颗淡色小点（贴地不抢戏）
+    ctx.fillStyle = 'rgba(244,223,154,0.34)';
+    let prev = { x: hero.x, y: hero.y };
+    for (const wp of G.path) {
+      const dx = wp.x - prev.x, dy = wp.y - prev.y;
+      const len = Math.hypot(dx, dy);
+      for (let d = 18; d < len - 4; d += 20) {
+        const sx = prev.x + dx * (d / len) - cam.x, sy = prev.y + dy * (d / len) - cam.y;
+        if (sx < -2 || sx > viewW + 2 || sy < -2 || sy > viewH + 2) continue;
+        ctx.fillRect(sx - 1, sy - 1, 2, 2);
+      }
+      prev = wp;
+    }
+  }
+  if (G.pathGoal) {
+    const mx = G.pathGoal.x - cam.x, my = G.pathGoal.y - cam.y;
+    const pulse = 0.5 + 0.5 * Math.sin((G.time || 0) * 5.2);
+    const col = G.pathGoal.kind === 'exit' ? 'rgba(150,225,250,'
+      : G.pathGoal.kind === 'npc' ? 'rgba(150,235,160,' : 'rgba(244,223,154,';
+    ctx.strokeStyle = col + (0.55 + 0.35 * pulse).toFixed(3) + ')';
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(mx, my, r + 2.5, 0, Math.PI * 2);
+    ctx.arc(mx, my, 5 + pulse * 2.5, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = 'rgba(240,220,150,0.5)';
-    ctx.fillRect(mx - 1, my - 1, 2, 2);
+    ctx.fillStyle = col + '0.78)';
+    ctx.beginPath();
+    ctx.moveTo(mx, my - 3); ctx.lineTo(mx + 3, my); ctx.lineTo(mx, my + 3); ctx.lineTo(mx - 3, my);
+    ctx.closePath();
+    ctx.fill();
     ctx.lineWidth = 1;
   }
   ctx.restore();
@@ -681,21 +708,23 @@ export function drawWorld(ctx, G) {
   drawVignette(ctx);
 }
 
+// 锚点绘制：按相机粒度 k（每个世界像素的后备物理像素数）对齐，避免世界像素取整造成的整屏跳格
+function snapCam(v, cam) { const k = cam.k || 1; return Math.round(v * k) / k; }
 function drawAnchored(ctx, cv, ax, ay, cam) {
   if (!cv) return;
-  ctx.drawImage(cv, Math.round(ax - cv.width / 2 - cam.x), Math.round(ay - cv.height - cam.y));
+  ctx.drawImage(cv, snapCam(ax - cv.width / 2 - cam.x, cam), snapCam(ay - cv.height - cam.y, cam));
 }
 // 场景人物 / 守护：按 CHAR_SCALE 缩小绘制（与屋舍高度保持 ~1:2.6 的比例）
 function drawActor(ctx, cv, ax, ay, cam) {
   if (!cv) return;
   const dw = actorW(cv), dh = actorH(cv);
-  ctx.drawImage(cv, Math.round(ax - dw / 2 - cam.x), Math.round(ay - dh - cam.y), dw, dh);
+  ctx.drawImage(cv, snapCam(ax - dw / 2 - cam.x, cam), snapCam(ay - dh - cam.y, cam), dw, dh);
 }
 function actorW(cv) { return Math.max(1, Math.round(cv.width * CHAR_SCALE)); }
 function actorH(cv) { return Math.max(1, Math.round(cv.height * CHAR_SCALE)); }
 function drawAnchoredFlip(ctx, cv, ax, ay, cam) {
   if (!cv) return;
-  const x = Math.round(ax - cv.width / 2 - cam.x), y = Math.round(ay - cv.height - cam.y);
+  const x = snapCam(ax - cv.width / 2 - cam.x, cam), y = snapCam(ay - cv.height - cam.y, cam);
   ctx.save();
   ctx.translate(x + cv.width, y);
   ctx.scale(-1, 1);

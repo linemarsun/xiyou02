@@ -167,6 +167,12 @@ export function drawHUD(ctx, G) {
     ctx.fillStyle = PAL.mapNpc;
     ctx.fillRect(mapX(n.x) - 0.5, mapY(n.y) - 0.5, 1.5, 1.5);
   }
+  // 传送口（城门洞 / 栈桥）：青色小标记，便于找到换地图入口
+  for (const ex of world.exits || []) {
+    const ecx = ((ex.x0 + ex.x1 + 1) / 2) * TILE, ecy = ((ex.y0 + ex.y1 + 1) / 2) * TILE;
+    ctx.fillStyle = '#5fd0ea';
+    ctx.fillRect(mapX(ecx) - 1, mapY(ecy) - 1, 2, 2);
+  }
   // 守护绿点
   ctx.fillStyle = PAL.mapPet;
   ctx.fillRect(mapX(pet.x) - 0.5, mapY(pet.y) - 0.5, 1.5, 1.5);

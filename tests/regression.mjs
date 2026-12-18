@@ -48,6 +48,9 @@ import { paintSeaWorm, paintToad } from '../src/core/art_monster.js';
 import { paintSandTile, paintPalmTree, paintDriftwood } from '../src/core/pixel.js';
 import { TRAVEL_BOX, TRAVEL_BTN } from '../src/render/ui.js';
 import { SHOP_PANEL, GUARD_PANEL, shopRowRect, guardRowRect } from '../src/render/ui.js';
+import {
+  findPath, pathToNpc, pathToExit, pathToBuilding, canStandAt, nearestWalkable, lineWalkable, exitCenter,
+} from '../src/core/pathfind.js';
 
 let pass = 0, fail = 0;
 const failures = [];
@@ -276,7 +279,8 @@ section('长安专属画师（地标 / 新地砖 / 市井装饰）');
   ];
   for (const [name, fn, W, H] of landmarks) {
     const rs = fn();
-    const inBox = rs.every(r => r.x >= 0 && r.y >= 0 && r.x + r.w <= W && r.y + r.h <= H);
+    // 飞檐翘角可向左外挑至多 10px（超出正面檐口），仍须在图高内、右界内
+    const inBox = rs.every(r => r.x >= -10 && r.y >= 0 && r.x + r.w <= W && r.y + r.h <= H);
     ok(rs.length > 60 && inBox, `${name}（${W}×${H}）构件丰富且不越界`);
   }
   const decorsArt = [paintLion, paintCenser, paintStoneLamp, paintPeonyBed, paintRockery, paintBamboo, paintNotice,
@@ -1098,9 +1102,10 @@ section('风物志打磨');
   ok(dws.length === 3 && dws.every(d => Number.isFinite(d.x + d.y) && ao19.tiles[d.y * ao19.w + d.x] === 12), '傲来漂木自动择址三处且均在沙地');
 }
 
-/* ================= 屋顶 v6：瓦垄收敛 / 对称侧坡 / 贴檐翘角 ================= */
 
-section('屋顶 v6（瓦垄收敛与斜脊）');
+/* ================= 屋顶 v6：斜投影（正脊为顶 / 只见前坡 + 右山面）================= */
+
+section('屋顶 v6（瓦垄收敛与单侧山面）');
 {
   const tones = { tile: PAL.roofTile, hi: PAL.roofTileHi, dark: PAL.roofTileDark, ridge: PAL.roofRidge };
   const deep = tintHex(PAL.roofTileDark, 0.78);
@@ -1129,36 +1134,157 @@ section('屋顶 v6（瓦垄收敛与斜脊）');
     return xs.length >= 2 ? xs[1] - xs[0] : 0;
   };
   ok(gapAt(15) > gapAt(1) && gapAt(1) > 0, `瓦垄随坡面收窄（顶距 ${gapAt(1)}px < 腰距 ${gapAt(15)}px）`);
-  // 后坡：纯渐变不画碎瓦垄
+  // 后坡纯渐变（保留能力，供远景 / 特殊屋顶使用）
   const back = [];
   roofSlopeFace(back, 0, 12, y => 30 + y * 0.5, y => 70 - y * 0.5, tones, { noRibs: true, course: 0 });
-  ok(back.length > 0 && back.every(r => r.c !== tones.hi && r.c !== deep), '后坡纯渐变（无碎瓦垄噪点）');
-  // 三角侧坡：逐行填满 + 沿坡向瓦垄沟
+  ok(back.length > 0 && back.every(r => r.c !== tones.hi && r.c !== deep), '纯渐变瓦坡（noRibs 不画瓦垄）');
+  // 右山面三角侧坡（脊端 apex → 檐口 b1/b2）：逐行填满 + 沿坡向瓦垄沟 + 檐边比脊端更宽
   const hip = [];
-  roofHipFace(hip, { x: 44, y: 14 }, { x: 70, y: 0 }, { x: 60, y: 28 }, tones, { ribs: 3, course: 5 });
+  roofHipFace(hip, { x: 50, y: 9 }, { x: 72, y: 35 }, { x: 82, y: 19 }, tones, { ribs: 4, course: 5 });
   const hm = rowsOf(hip);
-  ok(Object.keys(hm).length === 28 && contiguous(hm), '三角侧坡逐行填满无空洞');
-  ok(hip.some(r => r.c === deep), '三角侧坡有沿坡向展开的瓦垄沟');
-  // 左右侧檐带（含镜像）与后角翘角金尖
+  ok(Object.keys(hm).length === 26 && contiguous(hm), '三角山面 26 行逐行填满无空洞');
+  ok(hip.some(r => r.c === deep), '三角山面有沿坡向展开的瓦垄沟');
+  const hipTop = hm[10], hipBot = hm[24];
+  ok(Math.max(...hipBot) - Math.min(...hipBot) > Math.max(...hipTop) - Math.min(...hipTop) + 8, '山面自脊端向檐口展开（檐侧更宽）');
+  // 侧檐带（沿深度向上右退）+ 后角翘角金尖；镜像只翻转翘角方向
   const sr = [], sl = [];
   roofSideEave(sr, 70, 20, 80, 8, tones, {});
   roofSideEave(sl, 20, 20, 30, 8, tones, { mirror: true });
-  ok(sr.some(r => r.c === '#1a130c') && sl.some(r => r.c === '#1a130c'), '左右侧檐带均有檐影（双侧收檐）');
+  ok(sr.some(r => r.c === '#1a130c') && sl.some(r => r.c === '#1a130c'), '侧檐带含瓦当 / 檐影 / 檐椽');
   const goldR = sr.find(r => r.c === PAL.hiltGold), goldL = sl.find(r => r.c === PAL.hiltGold);
-  ok(goldR && goldL && goldR.x > 80 && goldL.x < 30, '左右后角翘角金尖各自朝外挑出（镜像正确）');
-  // 屋舍整体：两侧出檐、构件细密
+  ok(goldR && goldL && goldR.x > 80 && goldL.x < 30, '后角翘角金尖朝外挑出（mirror 反向正确）');
+  // 屋舍：正脊为最高轮廓，只见前坡 + 右山面（右山面越过正面檐口右缘）
   const shop = paintBuilding({ w: 96, h: 44, roofH: 10, sign: '杂货铺', id: 'grocery' });
   const bank = paintBuilding({ w: 96, h: 44, roofH: 10, sign: '长安钱庄', id: 'bank', tiers: 2 });
-  ok(shop.length >= 1800, `V6 屋舍构件更细密（${shop.length} 块）`);
+  ok(shop.length >= 1650, `V6 屋舍构件细密（${shop.length} 块）`);
   ok(bank.length > shop.length, '两层重檐楼构件多于单层');
   const minX = Math.min(...shop.map(r => r.x)), maxX = Math.max(...shop.map(r => r.x + r.w));
-  ok(minX <= -10 && maxX >= 96 + 10, `屋顶两侧均出檐（${minX}..${maxX}）`);
+  ok(minX <= -10 && maxX >= 96 + 10 + 2, `屋顶两侧出檐、右侧山面后角外挑（${minX}..${maxX}）`);
   ok(shop.some(r => r.w === 1 && r.h === 1) && bank.some(r => r.w === 1 && r.h === 1), '斜檐 / 瓦垄以 1px 竖列勾勒');
   const house = paintBuilding({ w: 80, h: 44, roofH: 10, sign: '', id: 'house_h' });
   ok(house.filter(r => r.c === PAL.roofTileHi).length > 100, '民居屋顶受光瓦垄像素丰富');
+  ok(house.some(r => r.x >= 80 + 9 && r.y >= 14 && r.y <= 40), '民居右山面在正面檐口右缘外可见（侧坡绕到右侧）');
+  // 屋顶最高处只应是正脊 / 鸱吻（旧版后坡+后檐带已移除）
+  const houseTopY = Math.min(...house.map(r => r.y));
+  const topBand = house.filter(r => r.y <= houseTopY + 5);
+  ok(topBand.every(r => r.x >= 0 - 2 && r.x <= 80 + 24), '屋顶顶部为窄脊线（无旧版整宽后檐带）');
   for (const [name, rs] of [['客栈', paintInn()], ['慈恩寺', paintTempleHall()], ['镖局', paintYamen()]]) {
     ok(rs.filter(r => r.w === 1 && r.h === 1).length > 700, `${name}屋顶瓦垄 / 斜脊细节齐备`);
   }
+}
+
+/* ================= 自动寻路（A* / 吸附 / 拉绳平滑 / NPC / 传送口 / 跨图连通） ================= */
+
+section('自动寻路（A* 与跨地图连通）');
+{
+  // 模拟真实按键行走：沿路点逐帧 moveActor，验证不会卡在墙角
+  const simWalk = (w, res, sx, sy, cap = 12000) => {
+    const a = makeActor(sx, sy, 'down');
+    let idx = 0, steps = 0, stuck = 0;
+    while (idx < res.path.length && steps < cap) {
+      const wp = res.path[idx];
+      const v = seekVector(a, wp.x, wp.y, 2);
+      if (v.vx === 0 && v.vy === 0) { idx++; continue; }
+      const bx = a.x, by = a.y;
+      moveActor(a, v.vx, v.vy, w, 1 / 60);
+      if (Math.hypot(a.x - bx, a.y - by) < 0.05) { if (++stuck > 60) break; } else stuck = 0;
+      steps++;
+    }
+    return { reached: idx >= res.path.length, steps, x: a.x, y: a.y };
+  };
+  const pathValid = (w, res) => {
+    if (!res || !res.path || !res.path.length) return false;
+    let px = res.path[0] && null;
+    for (let i = 0; i < res.path.length; i++) {
+      const p = res.path[i];
+      if (!canStandAt(w, p.x, p.y)) return false;
+      if (i > 0 && !lineWalkable(w, res.path[i - 1].x, res.path[i - 1].y, p.x, p.y)) return false;
+    }
+    return true;
+  };
+
+  const ca = buildWorld('changan');
+  ok(nearestWalkable(ca, 7, 9) && !isBlocked(ca, nearestWalkable(ca, 7, 9).tx, nearestWalkable(ca, 7, 9).ty), 'nearestWalkable：阻挡格吸附到最近可走格');
+  ok(nearestWalkable(ca, 56, 80) && nearestWalkable(ca, 56, 80).tx === 56 && nearestWalkable(ca, 56, 80).ty === 80, 'nearestWalkable：可走格原样返回');
+
+  // 1) 直道拉绳：同一直线上无障碍只留 1 个路点
+  const straight = findPath(ca, 56 * TILE + 8, 80 * TILE, 56 * TILE + 8, 82 * TILE);
+  ok(straight && straight.path.length === 1 && !straight.snapped, '直线可达时拉绳平滑为单个目标点');
+
+  // 2) 点击建筑内部（阻挡格）：吸附到建筑周边可站格并绕到该处
+  const blockedTarget = findPath(ca, ca.spawn.x, ca.spawn.y, 7 * TILE, 9 * TILE);
+  ok(blockedTarget && blockedTarget.snapped && pathValid(ca, blockedTarget), '点击阻挡建筑：吸附最近可走格且路径合法');
+  ok(blockedTarget.path.every(p => !(p.x >= 4 * TILE && p.x < 11 * TILE && p.y >= 7 * TILE && p.y < 11 * TILE)), '绕开建筑 footprint 不穿墙');
+  const simBlocked = simWalk(ca, blockedTarget, ca.spawn.x, ca.spawn.y);
+  ok(simBlocked.reached, `穿城走到建筑前沿路点实际可走通（${simBlocked.steps} 帧）`);
+
+  // 3) 绕障碍物（东市杂货铺两侧）：多路点平滑 + 模拟行走到达
+  const sx0 = 74 * TILE + 8, sy0 = 13 * TILE, gx0 = 74 * TILE + 8, gy0 = 5 * TILE + 8;
+  const detour = findPath(ca, sx0, sy0, gx0, gy0);
+  ok(detour && detour.path.length >= 2 && pathValid(ca, detour), '绕建筑寻路：多路点 + 每段直线可达');
+  ok(detour.path.every(p => !(p.x >= 72 * TILE && p.x < 78 * TILE && p.y >= 7 * TILE && p.y < 11 * TILE)), '绕行路点不落在建筑格内');
+  const simDetour = simWalk(ca, detour, sx0, sy0);
+  ok(simDetour.reached && Math.hypot(simDetour.x - gx0, simDetour.y - gy0) < 6, '绕行实际模拟行走抵达目标');
+
+  // 4) 长安 NPC / 东门传送口
+  const npc0 = ca.npcs.find(n => n.name === '车夫·赵长运');
+  const toNpc = pathToNpc(ca, npc0, ca.spawn.x, ca.spawn.y);
+  ok(toNpc && pathValid(ca, toNpc), 'pathToNpc：生成到车夫身边的合法路径');
+  const simNpc = simWalk(ca, toNpc, ca.spawn.x, ca.spawn.y);
+  ok(simNpc.reached && Math.hypot(simNpc.x - npc0.x, simNpc.y - npc0.y) < 56, '走到车夫可触发对话范围内');
+  const exEast = ca.exits.find(e => e.to === 'east');
+  const toExit = pathToExit(ca, exEast, ca.spawn.x, ca.spawn.y);
+  ok(toExit && pathValid(ca, toExit) && Math.abs(toExit.target.x - exitCenter(exEast).x) < 0.01, 'pathToExit：目标为城门洞中心');
+  const simExit = simWalk(ca, toExit, ca.spawn.x, ca.spawn.y);
+  ok(simExit.reached && exitAt(ca, Math.floor(simExit.x / TILE), Math.floor(simExit.y / TILE))?.to === 'east', '沿寻路走到春明门洞内触发传送区');
+
+  // 5) 傲来国东岙栈桥引道（修复椰林阻挡格后）→ 花果山
+  const ao = buildWorld('aolai');
+  ok(!isBlocked(ao, 60, 26) && !isBlocked(ao, 61, 26) && !isBlocked(ao, 62, 26), '东岙栈桥引道（x60-61）与桥面连通');
+  const exHg = ao.exits.find(e => e.to === 'huaguo');
+  const toHg = pathToExit(ao, exHg, ao.spawn.x, ao.spawn.y);
+  ok(toHg && pathValid(ao, toHg), '傲来国渡口 → 东岙栈桥：合法寻路路径');
+  const simHg = simWalk(ao, toHg, ao.spawn.x, ao.spawn.y);
+  ok(simHg.reached && exitAt(ao, Math.floor(simHg.x / TILE), Math.floor(simHg.y / TILE))?.to === 'huaguo', '沿寻路走东岙栈桥进入花果山传送区');
+
+  // 6) 花果山：从西口一路寻路上山到达美猴王之影
+  const hg = buildWorld('huaguo');
+  const boss = hg.npcs.find(n => n.boss);
+  const toBoss = pathToNpc(hg, boss, hg.spawn.x, hg.spawn.y);
+  ok(toBoss && pathValid(hg, toBoss), '花果山西口 → 水帘洞美猴王之影：合法路径');
+  const simBoss = simWalk(hg, toBoss, hg.spawn.x, hg.spawn.y);
+  ok(simBoss.reached && Math.hypot(simBoss.x - boss.x, simBoss.y - boss.y) < 56, '沿山道寻路可走到美猴王之影身前');
+  const exBack = hg.exits.find(e => e.to === 'aolai');
+  const back = pathToExit(hg, exBack, hg.spawn.x, hg.spawn.y);
+  ok(back && pathValid(hg, back) && simWalk(hg, back, hg.spawn.x, hg.spawn.y).reached, '花果山西口栈桥可寻路走回傲来国');
+
+  // 7) 全部地图 × 全部 NPC：从出生点出发都能寻路走到对话范围
+  let npcTotal = 0, npcOk = 0;
+  for (const id of ['changan', 'east', 'aolai', 'huaguo']) {
+    const w = buildWorld(id);
+    for (const n of w.npcs) {
+      npcTotal++;
+      const res = pathToNpc(w, n, w.spawn.x, w.spawn.y);
+      if (!res || !pathValid(w, res)) continue;
+      const sim = simWalk(w, res, w.spawn.x, w.spawn.y);
+      if (sim.reached && Math.hypot(sim.x - n.x, sim.y - n.y) < 56) npcOk++;
+    }
+  }
+  ok(npcTotal >= 28 && npcOk === npcTotal, `四张地图全部 ${npcTotal} 位可达 NPC 均可从出生点自动寻路走近对话`);
+
+  // 8) 点击建筑 → 走到正门前（不落在阻挡格 / 不到屋后）
+  let bTotal = 0, bOk = 0;
+  for (const id of ['changan', 'aolai']) {
+    const w = buildWorld(id);
+    const list = (w.buildings || []).concat(w.arena ? [w.arena] : []);
+    for (const b of list) {
+      bTotal++;
+      const res = pathToBuilding(w, b, w.spawn.x, w.spawn.y);
+      if (!res || !pathValid(w, res)) continue;
+      if (res.target.y >= (b.by + b.bh) * TILE - 1 && canStandAt(w, res.target.x, res.target.y)) bOk++;
+    }
+  }
+  ok(bTotal >= 45 && bOk === bTotal, `全部 ${bTotal} 座建筑点击均可寻路到正门前`);
 }
 
 console.log('');

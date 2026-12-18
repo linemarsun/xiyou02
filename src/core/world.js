@@ -853,9 +853,11 @@ function buildAolai() {
 
   // 东岙栈桥（通花果山）：边界水 y24-28 改铺木桥并清除该处椰树
   for (let y = 24; y <= 28; y++) { setTile(62, y, T_BRIDGE); setTile(63, y, T_BRIDGE); }
+  // 栈桥西侧引道：清开椰林边圈（x60-61 原为加密椰树阻挡格），从村东沙地一路接上桥头
+  for (let y = 23; y <= 29; y++) { setTile(60, y, T_SANDROAD); setTile(61, y, T_SANDROAD); }
   for (let i = decors.length - 1; i >= 0; i--) {
     const d = decors[i];
-    if (d.x >= 61 && d.y >= 23 && d.y <= 29) decors.splice(i, 1);
+    if (d.x >= 60 && d.y >= 23 && d.y <= 29) decors.splice(i, 1);
   }
 
   // 装饰位覆盖防踩（椰树/井/摊所在 tile 已在铺时设阻挡；再统一兜底）
