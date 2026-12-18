@@ -1,5 +1,5 @@
 // 回合制战斗场景渲染 —— 大话式横版对峙：怪物在左（面朝右迎敌），我方在右（面朝左）：
-// 3/4 斜俯视视角：远景天空 / 群山城郭 → 斜俯视草地上夯土战坪 → 纵深站位 + 落地软影 → 战场 UI。
+// 斜俯视草地战场：远景天空 / 群山城郭 → 空旷草地上的纵深阵型（每方 6 席，人多自动压缩）→ 战场 UI。
 // 与 core/battle.js 的状态机配合：命令菜单 / 目标选择命中区导出给 main.js。
 
 import { VIEW_W, VIEW_H } from '../core/constants.js';
@@ -11,28 +11,38 @@ const TAU = Math.PI * 2;
 const HZ = 150;                                          // 地平线
 const FONT = '"KaiTi", "STKaiti", "FangSong", "SimSun", "Noto Serif CJK SC", serif';
 
-// 夯土战坪（斜俯视：横向长椭圆，透视压扁）
-export const BATTLE_STAGE = { x: VIEW_W / 2, y: 262, rx: 212, ry: 70 };
-
-// 站位：敌方在左（面朝右），我方在右（面朝左）。y 越大越靠前（离镜头越近），k 为纵深比例。
-export const ENEMY_SLOTS = [
-  { x: 160, y: 296, k: 1.00 },   // 前排
-  { x: 98, y: 262, k: 0.90 },    // 侧后
-  { x: 130, y: 234, k: 0.82 },   // 远后
-];
-export const ALLY_SLOTS = [
-  { x: 400, y: 296, k: 1.00 },   // 主角（右前）
-  { x: 344, y: 272, k: 0.92 },   // 守护（左后，略靠前迎敌）
-];
+// 各人数阵型（右半场为我方基准，左半场镜像）；数组下标 = 该方单位次序。
+// 1~2 人斜列对角，3~4 人 1-2 楔形，5 人 1-2-2，6 人 3+3 两排；y 越大越靠前，k 为纵深比例。
+const ALLY_FORMATIONS = {
+  1: [{ x: 392, y: 302, k: 1.00 }],
+  2: [{ x: 392, y: 302, k: 1.00 }, { x: 448, y: 264, k: 0.90 }],
+  3: [{ x: 392, y: 302, k: 1.00 }, { x: 448, y: 264, k: 0.90 }, { x: 336, y: 264, k: 0.88 }],
+  4: [{ x: 392, y: 302, k: 1.00 }, { x: 448, y: 264, k: 0.90 }, { x: 336, y: 264, k: 0.88 }, { x: 392, y: 226, k: 0.84 }],
+  5: [{ x: 392, y: 302, k: 1.00 }, { x: 448, y: 264, k: 0.90 }, { x: 336, y: 264, k: 0.88 }, { x: 416, y: 222, k: 0.84 }, { x: 368, y: 222, k: 0.84 }],
+  6: [{ x: 392, y: 302, k: 1.00 }, { x: 440, y: 302, k: 0.97 }, { x: 344, y: 302, k: 0.97 }, { x: 392, y: 224, k: 0.86 }, { x: 440, y: 224, k: 0.84 }, { x: 344, y: 224, k: 0.84 }],
+};
+const ENEMY_FORMATIONS = {};
+for (const n of Object.keys(ALLY_FORMATIONS)) ENEMY_FORMATIONS[n] = ALLY_FORMATIONS[n].map(s => ({ x: VIEW_W - s.x, y: s.y, k: s.k }));
+export const ALLY_SLOTS = ALLY_FORMATIONS[6];
+export const ENEMY_SLOTS = ENEMY_FORMATIONS[6];
+export function formationFor(side, count) {
+  const n = Math.max(1, Math.min(6, count || 1));
+  return side === 'ally' ? ALLY_FORMATIONS[n] : ENEMY_FORMATIONS[n];
+}
 
 export function unitSlot(B, unit) {
   const same = B.units.filter(u => u.side === unit.side);
   const idx = Math.max(0, same.indexOf(unit));
-  if (unit.side === 'ally') {
-    return ALLY_SLOTS[Math.min(idx, ALLY_SLOTS.length - 1)];
-  }
-  if (idx < ENEMY_SLOTS.length) return ENEMY_SLOTS[idx];
-  return { x: 92 + ((idx * 29) % 66), y: 240 + ((idx * 23) % 36), k: 0.8 };
+  const slots = formationFor(unit.side, same.length);
+  if (idx < slots.length) return slots[idx];
+  // 超过 6 人：在后方按三列补位（继续上抬并降低纵深比例），仍保证不越界
+  const extra = idx - slots.length;
+  const col = extra % 3, row = Math.floor(extra / 3);
+  const cx = unit.side === 'ally' ? 392 : VIEW_W - 392;
+  const dir = unit.side === 'ally' ? 1 : -1;
+  const x = Math.max(34, Math.min(VIEW_W - 34, cx + (col - 1) * 48 * dir));
+  const y = Math.max(202, 206 - row * 14 - (col % 2) * 6);
+  return { x, y, k: Math.max(0.72, 0.8 - row * 0.04) };
 }
 
 // 单位站位（战斗画面坐标，绘制锚点 = 脚底中心）
@@ -41,11 +51,11 @@ export function unitPos(B, unit) {
   return { x: s.x, y: s.y };
 }
 
-// 各单位基准显示高度（逻辑像素）：按原画体型语义定标（替代一刀切 2×），再乘纵深比例
+// 各单位基准显示高度（逻辑像素）：按原画体型语义定标，再乘纵深比例与队伍密度
 const UNIT_H = {
-  hero: 84, pet: 56,
-  treant: 94, wildDog: 44, bandit: 84, seaWorm: 42, toad: 50,
-  shanxiao: 76, spider: 46, turtle: 44, monkey: 56, stoneMonkey: 88, monkeyKing: 118,
+  hero: 60, pet: 40,
+  treant: 68, wildDog: 32, bandit: 60, seaWorm: 30, toad: 36,
+  shanxiao: 54, spider: 32, turtle: 32, monkey: 40, stoneMonkey: 62, monkeyKing: 84,
 };
 // 原画头朝左的怪：镜像后朝右迎敌
 const MONSTER_MIRROR = { wildDog: true };
@@ -63,12 +73,15 @@ function unitSprite(unit, S, time = 0) {
   return (S.monsters && (S.monsters[unit.sprite] || S.monsters.treant)) || null;
 }
 
-// 单位绘制尺寸（按体型身高 × 纵深比例，等比）
-function unitDrawSize(B, unit, S) {
+// 单位绘制尺寸（按体型身高 × 纵深比例 × 队伍密度压缩，等比）
+export function unitDrawSize(B, unit, S) {
   const cv = unitSprite(unit, S, 0);
   const k = unitSlot(B, unit).k;
-  const baseH = UNIT_H[unit.sprite] || (unit.side === 'ally' ? 64 : 70);
-  const h = Math.round((unit.boss ? baseH * 1.1 : baseH) * k);
+  const n = B.units.filter(u => u.side === unit.side).length;
+  // 队伍人数多时整体再收一档：5 人 0.93 / 6 人 0.86 / 7 人 0.79 / 8 人起 0.76
+  const density = n >= 5 ? Math.max(0.76, 1 - (n - 4) * 0.07) : 1;
+  const baseH = UNIT_H[unit.sprite] || (unit.side === 'ally' ? 44 : 52);
+  const h = Math.round((unit.boss ? baseH * 1.1 : baseH) * k * density);
   const w = Math.max(1, Math.round(cv.width * (h / cv.height)));
   return { cv, w, h };
 }
@@ -130,7 +143,7 @@ export const BATTLE_MENU = { x: VIEW_W / 2 - 238, y: VIEW_H - 66, w: 476, h: 60,
   });
 }
 
-/* ===================== 场景主题（按地图切换远景 / 地面 / 战坪配色） ===================== */
+/* ===================== 场景主题（按地图切换远景 / 地面配色） ===================== */
 
 const THEMES = {
   // 东郊 / 长安：暮色城郊，远山 + 长安城郭与宝塔剪影
@@ -142,9 +155,6 @@ const THEMES = {
     mist: '246,178,126',
     ground: ['#7a8c54', '#5d7442', '#475f32', '#334c28'],
     tuft: ['#8aa65a', '#3e5a2c', '#6a8646'],
-    arena: ['#bca678', '#98825a', '#7c6a4c'],
-    arenaRim: ['#86a052', '#46622e'],
-    pebble: '#d2be92',
     wall: '#28324e',
     mote: '255,232,170',
   },
@@ -157,9 +167,6 @@ const THEMES = {
     mist: '250,196,148',
     ground: ['#d8c69a', '#c8b488', '#b8a276', '#a08e66'],
     tuft: ['#7ea460', '#3e6a3c', '#5e8a50'],
-    arena: ['#e6d4a6', '#ceb98b', '#b29e74'],
-    arenaRim: ['#7ea460', '#3e6a3c'],
-    pebble: '#f4e6c4',
     wall: '#2c4558',
     mote: '255,238,190',
   },
@@ -172,9 +179,6 @@ const THEMES = {
     mist: '236,206,168',
     ground: ['#6e8c54', '#507242', '#3c5c34', '#2c4a28'],
     tuft: ['#8aac5e', '#3a5a2e', '#6a8c48'],
-    arena: ['#a6a07a', '#84805e', '#666248'],
-    arenaRim: ['#8aac5e', '#3a5a2e'],
-    pebble: '#d6cfa8',
     wall: '#2c4a40',
     mote: '255,226,196',
   },
@@ -200,9 +204,8 @@ export function drawBattle(ctx, G) {
   const geo = new Map();
   for (const u of B.units) geo.set(u, unitGeometry(B, u, S, time));
 
-  // 3) 悬停目标与脚下光环（先于单位）
+  // 3) 悬停目标（命中区随新阵型自动重算）
   const hoverEnemy = (G.targeting && mouse && mouse.inside) ? hitEnemy(B, mouse.x, mouse.y, S) : null;
-  drawRings(ctx, B, geo, hoverEnemy, time);
 
   // 4) 单位（按 y 排序：远 → 近）
   const sorted = B.units.filter(u => u.alive).sort((a, b) => unitPos(B, a).y - unitPos(B, b).y);
@@ -234,7 +237,6 @@ function drawBackdrop(ctx, time, T, zone) {
   drawHorizon(ctx, zone, T);
   drawGround(ctx, time, T, zone);
   drawMidTrees(ctx, zone);
-  drawArena(ctx, T);
 }
 
 // 中景小树（地平线前的过渡层，给斜俯视地面补纵深）
@@ -545,12 +547,7 @@ function drawHorizonHuaguo(ctx, T) {
   ctx.fillRect(0, HZ - 18, VIEW_W, 18);
 }
 
-/* ===================== 地面与战坪 ===================== */
-
-function inArena(x, y, pad = 0) {
-  const dx = (x - BATTLE_STAGE.x) / (BATTLE_STAGE.rx + pad), dy = (y - BATTLE_STAGE.y) / (BATTLE_STAGE.ry + pad);
-  return dx * dx + dy * dy < 1;
-}
+/* ===================== 地面 ===================== */
 
 function drawTuft(ctx, x, y, s, hi, dark, mid) {
   ctx.fillStyle = dark;
@@ -591,96 +588,14 @@ function drawGround(ctx, time, T, zone) {
 
   // 草丛 / 野花（避开战坪）
   const rnd = seeded(1207);
-  for (let i = 0; i < 104; i++) {
+  for (let i = 0; i < 86; i++) {
     const x = Math.round(rnd() * VIEW_W), y = Math.round(HZ + 8 + rnd() * (VIEW_H - HZ - 12));
-    if (inArena(x, y, 8)) continue;
     const t = (y - HZ) / (VIEW_H - HZ);
     const s = Math.max(1, Math.round(1 + t * 3));
     drawTuft(ctx, x, y, s, T.tuft[0], T.tuft[1], T.tuft[2]);
     if (rnd() < 0.14) {
       ctx.fillStyle = zone === 'huaguo' ? 'rgba(244,196,204,0.9)' : 'rgba(250,228,150,0.85)';
       ctx.fillRect(x + 2, y - s * 2, 1, 1);
-    }
-  }
-}
-
-function drawArena(ctx, T) {
-  const { x, y, rx, ry } = BATTLE_STAGE;
-  // 夯土场：中心偏右受光、边缘压暗
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(1, ry / rx);
-  const rg = ctx.createRadialGradient(18, -20, 10, 0, 0, rx);
-  rg.addColorStop(0, T.arena[0]);
-  rg.addColorStop(0.62, T.arena[1]);
-  rg.addColorStop(1, T.arena[2]);
-  ctx.fillStyle = rg;
-  ctx.beginPath(); ctx.arc(0, 0, rx, 0, TAU); ctx.fill();
-  // 内缘落影
-  const rg2 = ctx.createRadialGradient(0, 0, rx * 0.7, 0, 0, rx);
-  rg2.addColorStop(0, 'rgba(30,20,10,0)');
-  rg2.addColorStop(1, 'rgba(24,16,8,0.42)');
-  ctx.fillStyle = rg2;
-  ctx.beginPath(); ctx.arc(0, 0, rx, 0, TAU); ctx.fill();
-  ctx.restore();
-
-  // 场内纹理：碎石 / 浅坑 / 裂痕 / 草芽
-  const rnd = seeded(20261218);
-  for (let i = 0; i < 130; i++) {
-    const a = rnd() * TAU, r = Math.sqrt(rnd());
-    const px = Math.round(x + Math.cos(a) * rx * r * 0.95);
-    const py = Math.round(y + Math.sin(a) * ry * r * 0.95);
-    const q = rnd();
-    if (q < 0.4) {
-      ctx.fillStyle = 'rgba(232,214,176,0.34)';
-      ctx.fillRect(px, py, 2 + (rnd() > 0.7 ? 1 : 0), 1);
-      ctx.fillStyle = 'rgba(70,54,34,0.30)';
-      ctx.fillRect(px, py + 1, 2, 1);
-    } else if (q < 0.68) {
-      ctx.fillStyle = 'rgba(74,58,36,0.24)';
-      ctx.fillRect(px, py, 3, 1);
-    } else if (q < 0.85) {
-      ctx.strokeStyle = 'rgba(70,54,36,0.22)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(px, py);
-      ctx.lineTo(px + 4 + rnd() * 6, py + Math.round((rnd() - 0.5) * 2));
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = 'rgba(96,130,70,0.55)';
-      ctx.fillRect(px, py - 2, 1, 3);
-      ctx.fillRect(px + 2, py - 1, 1, 2);
-    }
-  }
-
-  // 场缘：上缘受光、下缘落影
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(1, ry / rx);
-  ctx.strokeStyle = 'rgba(255,236,190,0.16)';
-  ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(0, 0, rx - 2, Math.PI * 1.02, Math.PI * 1.98); ctx.stroke();
-  ctx.strokeStyle = 'rgba(24,18,10,0.34)';
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(0, 0, rx + 1, Math.PI * 0.05, Math.PI * 0.95); ctx.stroke();
-  ctx.restore();
-
-  // 环缘草簇 / 压边石
-  const rnd2 = seeded(733);
-  const N = 66;
-  for (let i = 0; i < N; i++) {
-    const a = (i / N) * TAU;
-    const px = x + Math.cos(a) * (rx - 2);
-    const py = y + Math.sin(a) * (ry - 1);
-    if (py > 314) continue;                    // 菜单遮挡区不画
-    if (i % 2 === 0) {
-      const s = py > 250 ? 4 : 3;
-      drawTuft(ctx, Math.round(px), Math.round(py), s, T.arenaRim[0], T.arenaRim[1], T.arenaRim[1]);
-    } else if (rnd2() < 0.62) {
-      ctx.fillStyle = 'rgba(58,48,34,0.5)';
-      ctx.fillRect(Math.round(px) - 2, Math.round(py), 5, 3);
-      ctx.fillStyle = T.pebble;
-      ctx.fillRect(Math.round(px) - 2, Math.round(py), 4, 1);
     }
   }
 }
@@ -770,29 +685,6 @@ function drawSprite(ctx, cv, dx, dy, w, h, mirror, alpha = 1) {
   ctx.restore();
 }
 
-function drawRing(ctx, x, y, rx, time, rgb) {
-  const pulse = 0.5 + 0.5 * Math.sin(time * 4);
-  ctx.save();
-  ctx.strokeStyle = `rgba(${rgb},${(0.34 + pulse * 0.32).toFixed(2)})`;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.ellipse(x, y, rx, rx * 0.32, 0, 0, TAU); ctx.stroke();
-  ctx.strokeStyle = `rgba(${rgb},${(0.16 + pulse * 0.14).toFixed(2)})`;
-  ctx.lineWidth = 3.5;
-  ctx.beginPath(); ctx.ellipse(x, y, rx * 0.86, rx * 0.27, 0, 0, TAU); ctx.stroke();
-  ctx.restore();
-}
-
-function drawRings(ctx, B, geo, hoverEnemy, time) {
-  if (B.phase === 'command' && B.units[0] && geo.has(B.units[0])) {
-    const g = geo.get(B.units[0]);
-    drawRing(ctx, g.p.x, g.p.y + 2, g.w * 0.66, time, '255,214,120');
-  }
-  if (hoverEnemy && geo.has(hoverEnemy)) {
-    const g = geo.get(hoverEnemy);
-    drawRing(ctx, g.p.x, g.p.y + 2, g.w * 0.72, time, '255,150,90');
-  }
-}
-
 function drawUnit(ctx, B, u, time, g, activeU, hoverU) {
   if (!g) return;
   const enemy = u.side === 'enemy';
@@ -822,10 +714,14 @@ function drawUnit(ctx, B, u, time, g, activeU, hoverU) {
   }
   // 目标悬停：四角金框
   if (hoverU === u) drawTargetBrackets(ctx, g, time);
-  // 名牌 + 血条
-  drawPlate(ctx, u, g);
+  // 名牌 + 血条（队伍 ≥4 人时自动收紧为小巧名牌，避免多行互相遮挡）
+  const sideCount = B.units.filter(x => x.side === u.side).length;
+  const many = sideCount >= 4;
+  const active = activeU === u && B.phase === 'command';
+  const dense = sideCount >= 6;              // 6 人满编：头顶位置被后排占用，改用名牌金菱标记
+  drawPlate(ctx, u, g, many, active && dense);
   // 行动箭头（主角回合）
-  if (activeU === u && B.phase === 'command') drawActionArrow(ctx, g, time);
+  if (active && !dense) drawActionArrow(ctx, g, time);
 }
 
 function drawTargetBrackets(ctx, g, time) {
@@ -847,23 +743,28 @@ function drawTargetBrackets(ctx, g, time) {
   ctx.restore();
 }
 
-function drawPlate(ctx, u, g) {
+function drawPlate(ctx, u, g, compact = false, active = false) {
   const enemy = u.side === 'enemy';
   const cx = Math.round(g.p.x + (g.ox || 0) * 0.55);
-  const bw = u.boss ? 64 : 46, bh = 5;
-  const by = Math.round(g.dy - 10);
+  const bw = compact ? (u.boss ? 46 : 32) : (u.boss ? 58 : 44), bh = compact ? 4 : 5;
+  const by = Math.round(g.dy - (compact ? 7 : 10));
   const bx = Math.round(cx - bw / 2);
-  const label = `${u.name} Lv.${u.lv}`;
+  const label = compact ? u.name : `${u.name} Lv.${u.lv}`;
   ctx.save();
   // 名牌文字：深色描边 + 亮色填充
-  ctx.font = `bold 10px ${FONT}`;
+  ctx.font = `bold ${compact ? 9 : 10}px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.lineJoin = 'round';
-  ctx.lineWidth = 3;
+  ctx.lineWidth = compact ? 2.5 : 3;
   ctx.strokeStyle = 'rgba(10,7,4,0.88)';
-  ctx.strokeText(label, cx, by - 4);
-  ctx.fillStyle = enemy ? '#ffb4a2' : '#f6e6b0';
-  ctx.fillText(label, cx, by - 4);
+  ctx.strokeText(label, cx, by - (compact ? 3 : 4));
+  if (active) {
+    ctx.shadowColor = 'rgba(255,200,80,0.9)';
+    ctx.shadowBlur = 5;
+  }
+  ctx.fillStyle = active ? '#ffe9a0' : enemy ? '#ffb4a2' : '#f6e6b0';
+  ctx.fillText(label, cx, by - (compact ? 3 : 4));
+  ctx.shadowBlur = 0;
   // 血条框
   ctx.fillStyle = 'rgba(10,7,5,0.82)';
   ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
@@ -880,9 +781,14 @@ function drawPlate(ctx, u, g) {
     ctx.fillStyle = 'rgba(255,255,255,0.26)';
     ctx.fillRect(bx + 1, by + 1, fw, 1);
   }
-  ctx.strokeStyle = enemy ? 'rgba(226,168,100,0.6)' : 'rgba(238,206,124,0.68)';
-  ctx.lineWidth = 1;
+  ctx.strokeStyle = active ? '#ffe9a0' : enemy ? 'rgba(226,168,100,0.6)' : 'rgba(238,206,124,0.68)';
+  ctx.lineWidth = active ? 1.5 : 1;
   ctx.strokeRect(bx - 0.5, by - 0.5, bw + 1, bh + 1);
+  if (active) {
+    // 六人满编时头顶会被后排挡住，行动标记改为名牌左侧金菱
+    diamond(ctx, bx - 7, by + bh / 2, 3, '#ffdc78');
+    diamond(ctx, bx - 7, by + bh / 2, 1.4, 'rgba(255,255,255,0.85)');
+  }
   ctx.restore();
 }
 
