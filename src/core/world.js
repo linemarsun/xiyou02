@@ -864,6 +864,23 @@ function buildAolai() {
     if (tiles[d.y * W + d.x] === T_SAND) setTile(d.x, d.y, T_SAND, true);
   }
 
+  // 漂木×3：靠岸沙地自动择址（确定性扫描，避让已有装饰与路面）
+  {
+    const tid = (tx, ty) => tiles[ty * W + tx];
+    const taken = new Set(decors.map(d => d.x + ',' + d.y));
+    const cands = [];
+    for (let y = 3; y < H - 3; y++) for (let x = 2; x < W - 3; x++) {
+      if (tid(x, y) === T_SAND && !blocked[y * W + x] && !taken.has(x + ',' + y)) {
+        const nearWater = [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]].some(([dx, dy]) => tid(x + dx, y + dy) === T_WATER);
+        if (nearWater) cands.push([x, y]);
+      }
+    }
+    [0.12, 0.45, 0.8].forEach((f, i) => {
+      const c = cands[Math.floor(cands.length * f)];
+      if (c) decors.push({ kind: 'driftwood', x: c[0], y: c[1], v: i });
+    });
+  }
+
   return {
     id: 'aolai', name: '傲来国',
     w: W, h: H, tiles, blocked,

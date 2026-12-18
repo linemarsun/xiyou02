@@ -9,7 +9,7 @@ import {
   paintGrassTile, paintStoneTile, paintPlazaTile, paintWallTile, paintBuilding, buildingSignRect,
   paintTree, paintLantern, paintWell, paintStall, paintGateTower, paintCompass, paintBarrel, paintCrate,
   paintBanner, paintFlower, paintRock, paintSandTile, paintSandRoadTile, paintPalmTree, paintAnvil,
-  paintRockTile, paintTrailTile, paintCaveHole, paintBoulder } from '../core/pixel.js';
+  paintRockTile, paintTrailTile, paintCaveHole, paintBoulder, paintDriftwood } from '../core/pixel.js';
 import {
   paintMarketTile, paintWaterTile, paintBridgeTile, paintImperialTile, paintRedWallTile,
   paintPalaceHall, PALACE_PLAQUE, paintPalaceGate, PALACE_GATE_PLAQUE,
@@ -252,7 +252,7 @@ export function buildSprites(world, heroTint = null) {
       continue;
     }
     const wallH = b.bh * TILE - 20;
-    const cfg = { w: b.bw * TILE, h: wallH, roofH: b.roofH, sign: b.sign, id: b.id, tiers: b.tiers };
+    const cfg = { w: b.bw * TILE, h: wallH, roofH: b.roofH, sign: b.sign, id: b.id, tiers: b.tiers, seed: b.bx * 31 + b.by * 17 };
     const rs = paintBuilding(cfg);
     // 建筑底边（含贴地阴影）对齐地块底边：以画师实际最低点作为锚点 y
     let maxY = 0;
@@ -318,6 +318,7 @@ export function buildSprites(world, heroTint = null) {
   S.decor.stall = makeSprite(normalize(paintStall(13), 15, 26));
   S.decor.palm = makeSprite(normalize(paintPalmTree(5), 9, 46));
   S.decor.anvil = makeSprite(normalize(paintAnvil(), 9, 14));
+  S.decor.driftwood = [0, 1, 2].map(i => makeSprite(normalize(paintDriftwood(41 + i * 29), 7, 8)));
   S.decor.banner = makeSprite(normalize(paintBanner(), 3, 40));
   S.decor.barrel = makeSprite(normalize(paintBarrel(), 5, 11));
   S.decor.crate = makeSprite(normalize(paintCrate(), 6, 9));
@@ -497,7 +498,7 @@ export function drawWorld(ctx, G) {
     const px = d.x * TILE + 8, py = (d.y + 1) * TILE;
     switch (d.kind) {
       case 'tree':
-        ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 13, 0.26); drawAnchored(ctx, S.decor.tree[d.tree] || S.decor.tree.locust, px, py, cam); } });
+        ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 13, 0.26); const sw = Math.round(Math.sin((G.time || 0) * 0.8 + px * 0.13) * 1.2); drawAnchored(ctx, S.decor.tree[d.tree] || S.decor.tree.locust, px + sw, py, cam); } });
         break;
       case 'boulder':
         ents.push({ y: py - 2, draw: () => {
@@ -510,7 +511,10 @@ export function drawWorld(ctx, G) {
         ents.push({ y: py, draw: () => drawAnchored(ctx, S.decor.cave, px, py, cam) });
         break;
       case 'palm':
-        ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 12, 0.26); drawAnchored(ctx, S.decor.palm, px, py, cam); } });
+        ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 12, 0.26); const sw = Math.round(Math.sin((G.time || 0) * 0.7 + px * 0.11) * 1.6); drawAnchored(ctx, S.decor.palm, px + sw, py, cam); } });
+        break;
+      case 'driftwood':
+        ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 8, 0.22); drawAnchored(ctx, S.decor.driftwood[d.v || 0], px, py, cam); } });
         break;
       case 'anvil':
         ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 8, 0.3); drawAnchored(ctx, S.decor.anvil, px, py, cam); } });
@@ -738,6 +742,17 @@ function drawAmbient(ctx, G, vw, vh) {
         ctx.fillStyle = `rgba(214,244,255,${(0.5 * tw).toFixed(2)})`;
         ctx.fillRect(Math.round(px), Math.round(py), 2, 1);
       }
+    }
+  } else if (G.world.id === 'huaguo') {
+    // 落叶 + 桃花瓣：9 枚，缓落 + 摆动 + 翻面
+    for (let i = 0; i < 9; i++) {
+      const petal = i % 3 === 0;
+      const sway = Math.sin(t * 0.7 + i * 2.1) * 16;
+      const px = ((i * 167 + sway + t * 6) % (vw + 40)) - 20;
+      const py = ((i * 131 + t * (10 + (i % 3) * 4)) % (vh + 40)) - 20;
+      const wdt = Math.sin(t * 2 + i) > 0 ? 3 : 2;
+      ctx.fillStyle = petal ? 'rgba(232,176,192,0.72)' : (i % 2 ? 'rgba(168,152,74,0.58)' : 'rgba(120,110,52,0.52)');
+      ctx.fillRect(Math.round(px), Math.round(py), wdt, 2);
     }
   } else {
     // 柳絮 / 落瓣：8 枚，斜落 + 横向摇摆

@@ -642,7 +642,7 @@ let last = performance.now();
 let saveTimer = 0;
 
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); // 钳非负：防虚拟时间/休眠回拨产生负 dt
   last = now;
   G.time += dt;
   // 每帧重置变换：逻辑坐标 512×384 → 后备缓冲物理像素

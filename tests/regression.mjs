@@ -44,7 +44,7 @@ import { HUAGUO_W, HUAGUO_H, HUAGUO_POOL, HUAGUO_NPCS, T_ROCK, T_TRAIL } from '.
 import { paintMonkey, paintMonkeyKing } from '../src/core/art_monster.js';
 import { paintRockTile, paintTrailTile, paintCaveHole } from '../src/core/pixel.js';
 import { paintSeaWorm, paintToad } from '../src/core/art_monster.js';
-import { paintSandTile, paintPalmTree } from '../src/core/pixel.js';
+import { paintSandTile, paintPalmTree, paintDriftwood } from '../src/core/pixel.js';
 import { TRAVEL_BOX, TRAVEL_BTN } from '../src/render/ui.js';
 import { SHOP_PANEL, GUARD_PANEL, shopRowRect, guardRowRect } from '../src/render/ui.js';
 
@@ -210,7 +210,7 @@ ok(['guard', 'vendor', 'doctor', 'smith', 'scholar', 'taoist', 'boatman', 'merch
 // 装饰：阻挡型不压主干道 / 水域 / 桥 / 门洞 / 宫墙；水生装饰只落在水面
 {
   const AQUATIC = new Set(['lotus', 'reed', 'boat']);
-  const NON_BLOCKING = new Set(['flower', 'rock', 'lotus', 'reed', 'boat']);
+  const NON_BLOCKING = new Set(['flower', 'rock', 'lotus', 'reed', 'boat', 'driftwood']);
   const badDecor = world.decors.filter(d => {
     const t = tileAt(d.x, d.y);
     if (t === T_WATER) return !AQUATIC.has(d.kind);
@@ -1079,6 +1079,22 @@ section('蟠桃与 Tier4 装备');
   const fa = g7.atk;
   ok(forgeItem(g7, 'weapon').ok && g7.atk === fa + 19, '寒铁重剑锻造 +1（38×50%）');
   ok(SHOPS.mountain.goods.length === 6, '老猴贩货架六件');
+}
+
+/* ================= v0.19.0 风物志：摇曳树影 / 建筑风化 / 漂木 ================= */
+
+section('风物志打磨');
+{
+  const bwA = paintBuilding({ w: 96, h: 60, roofH: 12, sign: '客栈', id: 'inn', seed: 7 });
+  const bwB = paintBuilding({ w: 96, h: 60, roofH: 12, sign: '客栈', id: 'inn', seed: 7, weather: false });
+  ok(bwA.length > bwB.length, '建筑风化层生效（苔藓/水渍/泥痕）');
+  ok(bwA.every(r => r && Number.isFinite(r.x + r.y)), '风化层坐标合法');
+  ok(paintTree('willow', 5).length >= 90 && paintTree('locust', 7).length >= 85, '树木含落叶铺地细节');
+  ok(paintPalmTree(5).length >= 42, '椰树含落地老叶与椰果高光');
+  ok([41, 70, 99].every(sx => paintDriftwood(sx).length >= 6), '漂木画师合法多变体');
+  const ao19 = buildWorld('aolai');
+  const dws = ao19.decors.filter(d => d.kind === 'driftwood');
+  ok(dws.length === 3 && dws.every(d => Number.isFinite(d.x + d.y) && ao19.tiles[d.y * ao19.w + d.x] === 12), '傲来漂木自动择址三处且均在沙地');
 }
 
 console.log('');

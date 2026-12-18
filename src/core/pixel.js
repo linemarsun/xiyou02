@@ -247,6 +247,8 @@ export function paintTree(kind, seed) {
   out.push(R(15, ty, 1, th, PAL.trunkHi));
   out.push(R(12, ty + th - 2, 3, 2, trunkDark), R(19, ty + th - 2, 3, 2, trunkDark)); // 根
   out.push(R(16, ty + 2, 1, 3, trunkDark)); // 皮纹
+  // 落叶铺地（冠色，散在根周）
+  out.push(R(10, ty + th - 1, 2, 1, crownDark), R(21, ty + th - 1, 2, 1, crownDark), R(16, ty + th - 2, 1, 1, crownHi));
   // 贴地阴影
   out.push(R(9, ty + th, 17, 1, 'rgba(0,0,0,0.28)'));
   return out;
@@ -626,7 +628,7 @@ export function buildingSignRect(cfg) {
 export function paintBuilding(cfg) {
   const { w, h, roofH = 12, sign = '', signBg = PAL.signGold, banner = false, id = '' } = cfg;
   const out = [];
-  const rnd = seeded(strSeed(sign + '|' + id + '|' + w + '|' + h));
+  const rnd = seeded(strSeed(sign + '|' + id + '|' + w + '|' + h + '|' + (cfg.seed || 0)));
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
   const shop = !!sign;
   const G = bldgGeom(cfg);
@@ -1299,6 +1301,29 @@ export function paintBuilding(cfg) {
     lowerStory(G.wallTop);
     roofMain(0, ridgeW, eaveW, G.R, roofStyle === 0);
   }
+
+  // —— 风化层（确定性）：屋顶苔藓 / 檐下水渍 / 墙根泥痕 ——
+  if (cfg.weather !== false) {
+    const mossN = 3 + Math.floor(rnd() * 3);
+    for (let i = 0; i < mossN; i++) {
+      const mx = 4 + Math.floor(rnd() * Math.max(4, w - 10));
+      const my = 4 + Math.floor(rnd() * Math.max(2, roofH - 6));
+      out.push(R(mx, my, 2 + Math.floor(rnd() * 3), 1, rnd() > 0.5 ? '#5a7a48' : '#49663c'));
+      if (rnd() > 0.6) out.push(R(mx + 1, my + 1, 2, 1, '#41603a'));
+    }
+    const streakN = 1 + Math.floor(rnd() * 3);
+    for (let i = 0; i < streakN; i++) {
+      const sx2 = 6 + Math.floor(rnd() * Math.max(4, w - 14));
+      const sy2 = roofH + 8 + Math.floor(rnd() * 4);
+      const ln = 5 + Math.floor(rnd() * 8);
+      out.push(R(sx2, sy2, 1, ln, 'rgba(58,48,34,0.28)'));
+      if (rnd() > 0.5) out.push(R(sx2 + 1, sy2 + 2, 1, Math.max(2, ln - 4), 'rgba(58,48,34,0.18)'));
+    }
+    for (let i = 0; i < 4; i++) {
+      const bx2 = Math.floor(rnd() * Math.max(4, w - 8));
+      out.push(R(bx2, h - 3 + Math.floor(rnd() * 2), 4 + Math.floor(rnd() * 5), 2, 'rgba(84,72,52,0.30)'));
+    }
+  }
   return out.filter(Boolean);
 }
 
@@ -1378,27 +1403,22 @@ export function paintTrailTile(seed, edges) {
 
 // 沙洲 tile（16×16）：暖沙底 + 风蚀波纹 + 贝壳小石
 export function paintSandTile(seed) {
+  // 沙洲 v2：大面积纯沙底 + 细碎沙点（远观干净暖面），稀疏短划波纹 + 罕见贝壳
   const out = [R(0, 0, 16, 16, PAL.sand)];
   const rnd = seeded(seed);
-  // 深浅色斑（jagged）
-  for (let i = 0; i < 3; i++) {
-    const bx = Math.floor(rnd() * 12), by = Math.floor(rnd() * 12);
-    const bw = 3 + Math.floor(rnd() * 4), bh = 2 + Math.floor(rnd() * 3);
-    out.push(R(bx, by, bw, bh, rnd() > 0.5 ? PAL.sandDark : PAL.sandHi));
-    out.push(R(bx + 1, by + 1, Math.max(1, bw - 2), Math.max(1, bh - 2), PAL.sand));
+  // 细沙噪声点（小而稀，双色）
+  noise(out, 0, 0, 16, 16, [PAL.sandDark, PAL.sandHi], 9, seed + 2);
+  // 风蚀短划（1-2 道，3-4px 细线，位置随机）
+  const n = 1 + Math.floor(rnd() * 2);
+  for (let i = 0; i < n; i++) {
+    const wx = Math.floor(rnd() * 12), wy = 2 + Math.floor(rnd() * 12);
+    out.push(R(wx, wy, 3 + Math.floor(rnd() * 2), 1, rnd() > 0.5 ? PAL.sandHi : PAL.sandDark));
   }
-  // 风蚀波纹（两道横向浅弧线）
-  const wy = 4 + Math.floor(rnd() * 3);
-  out.push(R(2, wy, 12, 1, PAL.sandHi), R(3, wy + 4, 10, 1, PAL.sandDark));
-  // 贝壳/小石（稀疏）
-  if (rnd() > 0.4) {
+  // 贝壳/小石（约 1/6 格）
+  if (rnd() > 0.83) {
     const sx = 2 + Math.floor(rnd() * 11), sy = 2 + Math.floor(rnd() * 11);
-    out.push(R(sx, sy, 2, 2, '#e8e0d0'));
-    out.push(R(sx + 1, sy + 1, 1, 1, '#c8bca8'));
-  }
-  if (rnd() > 0.6) {
-    const gx = 1 + Math.floor(rnd() * 13), gy = 1 + Math.floor(rnd() * 13);
-    out.push(R(gx, gy, 2, 1, '#9a8c74'));
+    out.push(R(sx, sy, 1, 1, rnd() > 0.5 ? '#d8c8a8' : '#a8927a'));
+    if (rnd() > 0.5) out.push(R(sx + 1, sy, 1, 1, '#c8b490'));
   }
   return out;
 }
@@ -1435,6 +1455,9 @@ export function paintPalmTree(seed) {
   frond(cx + 3, 13, 5, 2, Ld, L);         // 右下垂
   // 椰果两三颗
   out.push(R(cx - 1, 10, 2, 2, PAL.coconut), R(cx + 2, 10, 2, 2, PAL.coconut), R(cx + 1, 12, 2, 2, PAL.coconut));
+  // 椰果高光 + 落地老叶
+  out.push(R(cx - 1, 10, 1, 1, Lh), R(cx + 2, 10, 1, 1, Lh));
+  out.push(R(2 + Math.floor(rnd() * 3), 45, 6, 1, Ld), R(1 + Math.floor(rnd() * 3), 46, 3, 1, Ld));
   return out;
 }
 
@@ -1548,5 +1571,21 @@ export function paintBoulder(seed) {
   out.push(R(bx + 3 + Math.floor(rnd() * 2), by + 3, 1, 2, PAL.rockCrack));
   if (rnd() > 0.3) out.push(R(bx + 2, by + bh - 2, 3, 1, '#4e6832'));
   out.push(R(bx + 1, by + bh, bw, 1, 'rgba(0,0,0,0.25)'));
+  return out;
+}
+
+// 漂木（傲来沙滩）：风化浮木半埋沙中（14×8，锚点底部中心）
+export function paintDriftwood(seed) {
+  const rnd = seeded(seed);
+  const W1 = '#8a6e4e', W2 = '#6e5638', W3 = '#a8865e';
+  const out = [];
+  const dir = rnd() > 0.5 ? 1 : -1;
+  out.push(R(1, 3, 9, 3, W1));
+  out.push(R(9, 2, 5, 3, W2));
+  out.push(R(1, 3, 9, 1, W3));
+  out.push(R(9, 2, 5, 1, '#b89a70'));
+  out.push(R(4 + (dir > 0 ? 0 : 1), 3, 1, 3, W2), R(11, 2, 1, 3, '#5c4830'));
+  if (dir > 0) out.push(R(3, 1, 3, 2, W2)); else out.push(R(8, 1, 3, 2, W2));
+  out.push(R(1, 6, 13, 1, 'rgba(90,74,50,0.35)'));
   return out;
 }
