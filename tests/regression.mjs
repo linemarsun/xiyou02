@@ -39,7 +39,7 @@ import {
   WORLD_MAP_BOX, ATLAS_NODES, ATLAS_LINKS, GATE_GUIDE, atlasCard, mapBtnRect, minimapRect,
 } from '../src/core/atlas.js';
 import { paintTreant, paintWildDog, paintBandit, MONSTER_ART } from '../src/core/art_monster.js';
-import { BATTLE_MENU, hitEnemy, unitPos, unitSlot, unitDrawSize, ENEMY_SLOTS, ALLY_SLOTS } from '../src/render/battle.js';
+import { BATTLE_MENU, hitEnemy, unitPos, unitSlot, unitDrawSize, unitRole, ENEMY_SLOTS, ALLY_SLOTS, ALLY_CHAR_SLOTS, ALLY_PET_SLOTS } from '../src/render/battle.js';
 import { SHOPS, WEAPONS, buyItem, goodsLabel } from '../src/core/shop.js';
 import { makeGuardian, captureRate } from '../src/core/battle.js';
 import { QUESTS, makeQuestBook, questState, acceptQuest, onKills, deliverQuest, npcQuestAction, questRows } from '../src/core/quest.js';
@@ -692,44 +692,86 @@ section('战斗界面与面板布局');
   ok(hitEnemy(hb, ep.x, ep.y - 20, fakeS) === hb.units[1], '点击命中左侧敌方单位');
   ok(hitEnemy(hb, p0.x, p0.y - 20, fakeS) === null, '点击我方不命中敌人');
   ok(hitEnemy(hb, VIEW_W / 2, 240, fakeS) === null, '中腹留白处点击不命中');
-  // 新阵型：每方 6 席、左右镜像、全员在菜单上方且不出界
-  ok(ALLY_SLOTS.length === 6 && ENEMY_SLOTS.length === 6, '双方各 6 席阵型');
+
+  // 十席双排阵型：每方 5 人物席（后排）+ 5 宠物席（前排），左右镜像，全员在菜单上方且不出界
+  ok(ALLY_SLOTS.length === 10 && ENEMY_SLOTS.length === 10, '双方各 10 席阵型');
+  ok(ALLY_CHAR_SLOTS.length === 5 && ALLY_PET_SLOTS.length === 5, '每方 5 人物席 + 5 宠物席');
   ok(ALLY_SLOTS.every((s, i) => s.x + ENEMY_SLOTS[i].x === VIEW_W && s.y === ENEMY_SLOTS[i].y && s.k === ENEMY_SLOTS[i].k), '敌方阵型为我方镜像');
   const BATTLE_HZ = 150;
   const allSlots = [...ENEMY_SLOTS, ...ALLY_SLOTS];
   ok(allSlots.every(s => s.y < BATTLE_MENU.y - 2 && s.y > BATTLE_HZ + 40 && s.x > 24 && s.x < VIEW_W - 24), '双方站位均在菜单上方、地平线下方且不出界');
-  ok(Math.max(...ENEMY_SLOTS.map(s => s.x)) + 90 < Math.min(...ALLY_SLOTS.map(s => s.x)), '中央留出至少 90px 空地');
-  ok(Math.max(...ALLY_SLOTS.map(s => s.y)) - Math.min(...ALLY_SLOTS.map(s => s.y)) >= 60, '六人阵型有前后纵深（前低后高）');
-  ok(ALLY_SLOTS.every(s => s.k >= 0.82 && s.k <= 1.0) && ALLY_SLOTS[0].k === 1.0, '越靠前纵深比例越大');
+  ok(Math.max(...ENEMY_SLOTS.map(s => s.x)) + 60 < Math.min(...ALLY_SLOTS.map(s => s.x)), '中央留出至少 60px 空地');
+  ok(ALLY_PET_SLOTS.every((s, i) => s.x < ALLY_CHAR_SLOTS[i].x && s.y > ALLY_CHAR_SLOTS[i].y), '宠物排站在人物排前侧（更靠中、更靠下）');
+  ok(ALLY_CHAR_SLOTS.every((s, i) => i === 0 || (s.x > ALLY_CHAR_SLOTS[i - 1].x && s.y > ALLY_CHAR_SLOTS[i - 1].y && s.k > ALLY_CHAR_SLOTS[i - 1].k)), '人物排斜列纵深错落（右下更近）');
+  ok(ALLY_PET_SLOTS.every((s, i) => i === 0 || (s.x > ALLY_PET_SLOTS[i - 1].x && s.y > ALLY_PET_SLOTS[i - 1].y && s.k > ALLY_PET_SLOTS[i - 1].k)), '宠物排斜列纵深错落');
   ok(unitSlot(hb, hb.units[1]).x < unitSlot(hb, hb.units[0]).x, '敌方整体位于我方左侧');
+
+  // 角色站位判定：我方主角/队友→人物排，宠物→宠物排；敌方人形怪→人物排，兽类→宠物排
+  ok(unitRole({ side: 'ally', sprite: 'hero' }) === 'char' && unitRole({ side: 'ally', sprite: 'pet' }) === 'pet' && unitRole({ side: 'ally', sprite: 'shanxiao' }) === 'char', '我方角色站位角色判定');
+  ok(unitRole({ side: 'enemy', sprite: 'bandit' }) === 'char' && unitRole({ side: 'enemy', sprite: 'monkeyKing' }) === 'char' && unitRole({ side: 'enemy', sprite: 'wildDog' }) === 'pet' && unitRole({ side: 'enemy', sprite: 'treant' }) === 'pet', '敌方人形怪与兽类分排站位');
+  ok(unitRole({ side: 'enemy', sprite: 'wildDog', role: 'char' }) === 'char', '显式 role 可覆盖默认站位');
+
   // 体型缩小：主角不再顶天立地，给画面留白
   const heroSz = unitDrawSize(hb, hb.units[0], fakeS);
   ok(heroSz.h >= 52 && heroSz.h <= 64, `主角战斗身高已收小（${heroSz.h}px）`);
   const trSz = unitDrawSize(hb, hb.units[1], fakeS);
   ok(trSz.h > heroSz.h && trSz.h <= 74, `树妖等大体型按语义定标（${trSz.h}px，高于主角但不夸张）`);
-  // 组队扩容：5 人 / 6 人阵型各席不重叠，且随人数自动收一档
-  const team = (n) => {
-    const b = startBattle(makeHeroState(), makePetState(), [monsterAt('wildDog', 1)], 7);
-    for (let i = b.units.filter(u => u.side === 'ally').length; i < n; i++) {
+
+  // 组队扩容：1 人物 + 若干人物/宠物都能居中成阵，满编 5 人物 + 5 宠物 = 10 席
+  const squad = (nc, np) => {
+    const b = startBattle(makeHeroState(), null, [monsterAt('wildDog', 1)], 7);
+    const mkAlly = (role, sprite, name) => {
       const m = monsterAt('shanxiao', 1);
-      b.units.push({ side: 'ally', name: '山魈', lv: 1, sprite: 'shanxiao', hp: m.maxHp, maxHp: m.maxHp, mp: 10, maxMp: 10, atk: m.atk, def: m.def, spd: m.spd, alive: true, flash: 0, guarding: false });
-    }
+      return { side: 'ally', role, name, lv: 1, sprite, hp: m.maxHp, maxHp: m.maxHp, mp: 10, maxMp: 10, atk: m.atk, def: m.def, spd: m.spd, alive: true, flash: 0, guarding: false };
+    };
+    const mates = [['shanxiao', '山魈'], ['treant', '树妖'], ['bandit', '山贼'], ['toad', '蛤蟆精']];
+    for (let i = 1; i < nc; i++) b.units.push(mkAlly('char', mates[(i - 1) % 4][0], mates[(i - 1) % 4][1]));
+    for (let i = 0; i < np; i++) b.units.push(mkAlly('pet', i ? 'wildDog' : 'pet', i ? '野狗' : '猴精'));
     return b;
   };
-  for (const n of [2, 3, 4, 5, 6]) {
-    const b = team(n);
+  for (const [nc, np] of [[1, 0], [1, 1], [3, 2], [5, 0], [5, 5]]) {
+    const b = squad(nc, np);
     const allies = b.units.filter(u => u.side === 'ally');
     const ps = allies.map(u => unitSlot(b, u));
     let minD = Infinity;
     for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) minD = Math.min(minD, Math.hypot(ps[i].x - ps[j].x, ps[i].y - ps[j].y));
-    ok(new Set(ps.map(s => `${s.x},${s.y}`)).size === n && minD >= 34, `${n} 人队阵型各占其位（最近席距 ${Math.round(minD)}px）`);
-    ok(ps.every(s => s.x > VIEW_W / 2 + 20 && s.x < VIEW_W - 24 && s.y < BATTLE_MENU.y - 2), `${n} 人队全员留在右半场且不压菜单`);
+    ok(allies.length === nc + np && new Set(ps.map(s => `${s.x},${s.y}`)).size === nc + np && minD >= 33, `${nc} 人物 + ${np} 宠物各占其位（最近席距 ${Math.round(minD)}px）`);
+    ok(ps.every(s => s.x > VIEW_W / 2 + 20 && s.x < VIEW_W - 24 && s.y > BATTLE_HZ + 40 && s.y < BATTLE_MENU.y - 2), `${nc} 人物 + ${np} 宠物全员留在右半场且不压菜单`);
+    ok(allies[0] && unitSlot(b, allies[0]).x === ALLY_CHAR_SLOTS[2].x && unitSlot(b, allies[0]).y === ALLY_CHAR_SLOTS[2].y, '主角始终站人物排中央席');
   }
-  const five = team(5), six = team(6);
-  const h5 = unitDrawSize(five, five.units[0], fakeS).h, h6 = unitDrawSize(six, six.units[0], fakeS).h;
-  ok(h5 < heroSz.h && h6 < h5, '5/6 人队整体自动再收一档');
-  const many = team(8);
-  ok(many.units.filter(u => u.side === 'ally').every(u => { const s = unitSlot(many, u); return s.x > 24 && s.x < VIEW_W - 24 && s.y > BATTLE_HZ + 30 && s.y < BATTLE_MENU.y - 2; }), '超过 6 人自动后排补位且不越界');
+  const one = squad(1, 0), duo = squad(1, 1);
+  ok(unitSlot(duo, duo.units.find(u => u.side === 'ally' && unitRole(u) === 'pet')).x === ALLY_PET_SLOTS[2].x && unitSlot(duo, duo.units.find(u => u.side === 'ally' && unitRole(u) === 'pet')).y === ALLY_PET_SLOTS[2].y, '首发宠物站宠物排中央席（主角正前侧）');
+  const pet0 = unitPos(duo, duo.units.find(u => u.side === 'ally' && unitRole(u) === 'pet'));
+  const hero0 = unitPos(duo, duo.units[0]);
+  ok(pet0.x < hero0.x && pet0.y > hero0.y, '宠物位于主角前下方，人与宠错位不重叠');
+
+  const full = squad(5, 5);
+  const allies10 = full.units.filter(u => u.side === 'ally');
+  const fullPs = allies10.map(u => unitSlot(full, u));
+  ok(allies10.length === 10 && allies10.filter(u => unitRole(u) === 'char').length === 5 && allies10.filter(u => unitRole(u) === 'pet').length === 5, '我方满编：5 人物 + 5 宠物 = 10 席');
+  ok(ALLY_CHAR_SLOTS.every(s => fullPs.some(p => p.x === s.x && p.y === s.y)) && ALLY_PET_SLOTS.every(s => fullPs.some(p => p.x === s.x && p.y === s.y)), '十席全部占满（人物排 5 + 宠物排 5）');
+  const foes10 = startBattle(makeHeroState(), null, Array.from({ length: 10 }, (_, i) => monsterAt(i % 2 ? 'bandit' : 'wildDog', 1)), 7);
+  const enemies10 = foes10.units.filter(u => u.side === 'enemy');
+  const eps = enemies10.map(u => unitSlot(foes10, u));
+  ok(enemies10.length === 10 && enemies10.filter(u => unitRole(u) === 'char').length === 5 && enemies10.filter(u => unitRole(u) === 'pet').length === 5, '敌方也可 5 人物 + 5 宠物满编');
+  ok(eps.every(p => p.x < VIEW_W / 2 - 20 && p.y < BATTLE_MENU.y - 2 && p.y > BATTLE_HZ + 40), '敌方 10 席全部在左半场且不压菜单');
+  ok(eps.every(p => ALLY_SLOTS.some(a => a.x + p.x === VIEW_W && a.y === p.y && a.k === p.k)), '敌方十席均为我方席位的左右镜像');
+
+  // 满编自动收一档：单人 56 → 5 人 → 6 人 → 10 人
+  const squad5 = squad(5, 0), squad6 = squad(5, 1);
+  const h5 = unitDrawSize(squad5, squad5.units[0], fakeS).h;
+  const h6 = unitDrawSize(squad6, squad6.units[0], fakeS).h;
+  const hFull = unitDrawSize(full, full.units[0], fakeS).h;
+  ok(hFull < h6 && h6 < h5 && h5 < heroSz.h, `满编 10 人自动收档（单人 ${heroSz.h} → 5 人 ${h5} → 6 人 ${h6} → 10 人 ${hFull}px）`);
+
+  // 超过 10 席：自动在排后补位且不与既有席位重叠
+  const over = squad(5, 5);
+  const mm = monsterAt('shanxiao', 1);
+  const extraU = { side: 'ally', role: 'char', name: '山魈', lv: 1, sprite: 'shanxiao', hp: mm.maxHp, maxHp: mm.maxHp, mp: 10, maxMp: 10, atk: mm.atk, def: mm.def, spd: mm.spd, alive: true, flash: 0, guarding: false };
+  over.units.push(extraU);
+  const ls = unitSlot(over, extraU);
+  ok(!fullPs.some(p => p.x === ls.x && p.y === ls.y) && ls.x > 24 && ls.x < VIEW_W - 24 && ls.y > BATTLE_HZ + 30 && ls.y < BATTLE_MENU.y - 2, '超出 10 席上限时自动补位且不与既有席位重叠');
+
   const DIALOG_BOX_ = DIALOG_BOX;
   ok(DIALOG_BOX_.y + DIALOG_BOX_.h <= VIEW_H && PERSON_PANEL.y + PERSON_PANEL.h <= VIEW_H && BAG_PANEL.y + BAG_PANEL.h <= VIEW_H, '对话/人物/包裹面板在视口内');
   const r0 = bagItemRect(0);

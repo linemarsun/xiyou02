@@ -264,16 +264,17 @@ function confirmCreate() {
 }
 
 /* ---------- 战斗流程 ---------- */
-function enterBattle(enemyDefs, forcedRng) {
+function enterBattle(enemyDefs, forcedRng, direct = false) {
   clearPath();
   const enemies = enemyDefs.map(d => ({ ...monsterAt(d.id, d.lv), boss: !!d.boss }));
-  fadeTo(() => {
+  const begin = () => {
     battle = startBattle(hero, pet, enemies, (Date.now() % 100000) | 0);
     if (forcedRng) battle.rng = forcedRng;
     G.targeting = null;
     state = 'battle';
     pushMsg('【战斗】遭遇 ' + enemies.map(e => `${e.name} Lv.${e.lv}`).join('、') + '！', '#ff9a8a');
-  });
+  };
+  if (direct) begin(); else fadeTo(begin);
 }
 
 function finishBattle() {
@@ -944,19 +945,27 @@ if (qs.get('debug') === '1') {
     enterBattle([
       { id: qs.get('e1') || 'treant', lv: parseInt(qs.get('lv1') || '1', 10) || 1, boss: qs.get('boss') === '1' },
       { id: qs.get('e2') || 'wildDog', lv: 1 },
-    ], (() => { let i = 0; const seq = [0.2, 0.9, 0.5, 0.3, 0.8, 0.4]; return () => seq[i++ % seq.length]; })());
-    // 调试：team=N 预置额外我方队员 / foes=N 预置额外敌人（验证多人阵型排版）
+    ], (() => { let i = 0; const seq = [0.2, 0.9, 0.5, 0.3, 0.8, 0.4]; return () => seq[i++ % seq.length]; })(), true);
+    // 调试：team=N / pets=N 预置额外我方人物、宠物（最多各 4，凑满 5 人物 + 5 宠物）；foes=N 预置额外敌人（最多 8）
     if (battle) {
-      const mkUnit = (side, id, lv, name) => {
+      const mkUnit = (side, id, lv, name, role) => {
         const m = monsterAt(id, lv);
-        return { side, name: name || m.name, lv, sprite: id, hp: m.maxHp, maxHp: m.maxHp, mp: 10, maxMp: 10, atk: m.atk, def: m.def, spd: m.spd, alive: true, flash: 0, guarding: false };
+        return { side, role, name: name || m.name, lv, sprite: id, hp: m.maxHp, maxHp: m.maxHp, mp: 10, maxMp: 10, atk: m.atk, def: m.def, spd: m.spd, alive: true, flash: 0, guarding: false };
       };
-      const team = parseInt(qs.get('team') || '0', 10) || 0;
-      const mates = [['shanxiao', '山魈'], ['treant', '树妖'], ['toad', '蛤蟆精'], ['monkey', '猕猴']];
-      for (let i = 0; i < Math.min(4, team); i++) battle.units.push(mkUnit('ally', mates[i % mates.length][0], 2, mates[i % mates.length][1]));
-      const foes = parseInt(qs.get('foes') || '0', 10) || 0;
-      const wild = ['wildDog', 'seaWorm', 'toad', 'monkey', 'spider', 'turtle'];
-      for (let i = 0; i < Math.min(4, foes); i++) battle.units.push(mkUnit('enemy', wild[i % wild.length], 1));
+      const team = Math.min(4, parseInt(qs.get('team') || '0', 10) || 0);
+      const mates = [['shanxiao', '山魈'], ['treant', '树妖'], ['bandit', '山贼'], ['toad', '蛤蟆精']];
+      for (let i = 0; i < team; i++) battle.units.push(mkUnit('ally', mates[i][0], 2, mates[i][1], 'char'));
+      const pets = Math.min(4, parseInt(qs.get('pets') || '0', 10) || 0);
+      const petList = [['monkey', '猴精'], ['wildDog', '野狗'], ['toad', '蛤蟆精'], ['turtle', '海龟']];
+      for (let i = 0; i < pets; i++) battle.units.push(mkUnit('ally', petList[i][0], 1, petList[i][1], 'pet'));
+      const foes = Math.min(8, parseInt(qs.get('foes') || '0', 10) || 0);
+      // 人形怪 → 人物排 / 兽类 → 宠物排（与 core defaultRole 一致）
+      const wild = ['seaWorm', 'shanxiao', 'toad', 'bandit', 'monkeyKing', 'spider', 'stoneMonkey', 'bandit'];
+      const charIds = { bandit: 1, shanxiao: 1, stoneMonkey: 1, monkeyKing: 1 };
+      for (let i = 0; i < foes; i++) {
+        const id = wild[i % wild.length];
+        battle.units.push(mkUnit('enemy', id, 1, null, charIds[id] ? 'char' : 'pet'));
+      }
     }
     // 动作特效预置（截图验证用）：attack=突进 / slash=斩光 / rope=捕捉绳索
     const fx = qs.get('fx');

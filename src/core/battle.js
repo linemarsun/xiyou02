@@ -80,6 +80,14 @@ export function makeGuardian(id = 'monkey', name = '猴精', lv = 1) {
 }
 export function makePetState() { return makeGuardian('monkey', '猴精', 1); }
 
+// —— 战斗站位角色：每方 10 席 = 5 人物席（后排）+ 5 宠物席（前排），参考大话/梦幻双排阵型 ——
+// 敌方按物种区分：人形怪（山贼/山魈/石猴兵/美猴王）走人物排，其余兽类走宠物排；也可用 unit.role 显式覆盖
+export const ENEMY_CHARACTERS = { bandit: true, shanxiao: true, stoneMonkey: true, monkeyKing: true };
+export function defaultRole(side, sprite) {
+  if (side === 'ally') return sprite === 'pet' ? 'pet' : 'char';
+  return ENEMY_CHARACTERS[sprite] ? 'char' : 'pet';
+}
+
 // 升级：xp 累计，need = lv*80；升级全恢复并提升属性
 export function gainXp(state, xp, isPet = false) {
   state.xp += xp;
@@ -139,14 +147,14 @@ export function startBattle(hero, pet, enemies, seed = 20260101) {
     rewards: { xp: 0, gold: 0 },
     hint: '',
   };
-  const mkUnit = (u, side, name, lv, st, sprite) => {
-    const unit = { side, name, lv, sprite, ...st, alive: true, flash: 0, guarding: false };
+  const mkUnit = (u, side, name, lv, st, sprite, role) => {
+    const unit = { side, name, lv, sprite, role: role || defaultRole(side, sprite), ...st, alive: true, flash: 0, guarding: false };
     unit.maxHp = st.maxHp; unit.maxMp = st.maxMp || 1;
     B.units.push(unit);
     return unit;
   };
-  mkUnit(null, 'ally', hero.name, hero.lv, { hp: hero.hp, maxHp: hero.maxHp, mp: hero.mp, maxMp: hero.maxMp, atk: hero.atk, def: hero.def, spd: hero.spd }, 'hero');
-  if (pet && pet.hp > 0) mkUnit(null, 'ally', pet.name, pet.lv, { hp: pet.hp, maxHp: pet.maxHp, mp: pet.mp, maxMp: pet.maxMp, atk: pet.atk, def: pet.def, spd: pet.spd }, pet.monsterId || 'pet');
+  mkUnit(null, 'ally', hero.name, hero.lv, { hp: hero.hp, maxHp: hero.maxHp, mp: hero.mp, maxMp: hero.maxMp, atk: hero.atk, def: hero.def, spd: hero.spd }, 'hero', 'char');
+  if (pet && pet.hp > 0) mkUnit(null, 'ally', pet.name, pet.lv, { hp: pet.hp, maxHp: pet.maxHp, mp: pet.mp, maxMp: pet.maxMp, atk: pet.atk, def: pet.def, spd: pet.spd }, pet.monsterId || 'pet', 'pet');
   for (const e of enemies) {
     mkUnit(null, 'enemy', e.name, e.lv, { hp: e.maxHp, maxHp: e.maxHp, mp: 10, maxMp: 10, atk: e.atk, def: e.def, spd: e.spd, boss: !!e.boss }, e.id);
     B.rewards.xp += e.xp; B.rewards.gold += e.gold;

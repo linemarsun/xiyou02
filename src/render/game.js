@@ -523,7 +523,8 @@ export function drawWorld(ctx, G) {
     const px = d.x * TILE + 8, py = (d.y + 1) * TILE;
     switch (d.kind) {
       case 'tree':
-        ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 13, 0.26); const sw = Math.round(Math.sin((G.time || 0) * 0.8 + px * 0.13) * 1.2); drawAnchored(ctx, S.decor.tree[d.tree] || S.decor.tree.locust, px + sw, py, cam); } });
+        // 树保持静止（旧版按整像素 Math.round 左右摆，缩放后像抖动，已去掉）
+        ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 13, 0.26); drawAnchored(ctx, S.decor.tree[d.tree] || S.decor.tree.locust, px, py, cam); } });
         break;
       case 'boulder':
         ents.push({ y: py - 2, draw: () => {
@@ -536,7 +537,7 @@ export function drawWorld(ctx, G) {
         ents.push({ y: py, draw: () => drawAnchored(ctx, S.decor.cave, px, py, cam) });
         break;
       case 'palm':
-        ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 12, 0.26); const sw = Math.round(Math.sin((G.time || 0) * 0.7 + px * 0.11) * 1.6); drawAnchored(ctx, S.decor.palm, px + sw, py, cam); } });
+        ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 12, 0.26); drawAnchored(ctx, S.decor.palm, px, py, cam); } });
         break;
       case 'driftwood':
         ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 8, 0.22); drawAnchored(ctx, S.decor.driftwood[d.v || 0], px, py, cam); } });

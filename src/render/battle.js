@@ -1,9 +1,9 @@
 // 回合制战斗场景渲染 —— 大话式横版对峙：怪物在左（面朝右迎敌），我方在右（面朝左）：
-// 斜俯视草地战场：远景天空 / 群山城郭 → 空旷草地上的纵深阵型（每方 6 席，人多自动压缩）→ 战场 UI。
+// 斜俯视草地战场：远景天空 / 群山城郭 → 空旷草地上的双排阵型（每方 10 席：5 人物后排 + 5 宠物前排）→ 战场 UI。
 // 与 core/battle.js 的状态机配合：命令菜单 / 目标选择命中区导出给 main.js。
 
 import { VIEW_W, VIEW_H } from '../core/constants.js';
-import { SKILL } from '../core/battle.js';
+import { SKILL, defaultRole } from '../core/battle.js';
 import { seeded } from '../core/pixel.js';
 import { drawVignette } from './game.js';
 
@@ -11,38 +11,40 @@ const TAU = Math.PI * 2;
 const HZ = 150;                                          // 地平线
 const FONT = '"KaiTi", "STKaiti", "FangSong", "SimSun", "Noto Serif CJK SC", serif';
 
-// 各人数阵型（右半场为我方基准，左半场镜像）；数组下标 = 该方单位次序。
-// 1~2 人斜列对角，3~4 人 1-2 楔形，5 人 1-2-2，6 人 3+3 两排；y 越大越靠前，k 为纵深比例。
-const ALLY_FORMATIONS = {
-  1: [{ x: 392, y: 302, k: 1.00 }],
-  2: [{ x: 392, y: 302, k: 1.00 }, { x: 448, y: 264, k: 0.90 }],
-  3: [{ x: 392, y: 302, k: 1.00 }, { x: 448, y: 264, k: 0.90 }, { x: 336, y: 264, k: 0.88 }],
-  4: [{ x: 392, y: 302, k: 1.00 }, { x: 448, y: 264, k: 0.90 }, { x: 336, y: 264, k: 0.88 }, { x: 392, y: 226, k: 0.84 }],
-  5: [{ x: 392, y: 302, k: 1.00 }, { x: 448, y: 264, k: 0.90 }, { x: 336, y: 264, k: 0.88 }, { x: 416, y: 222, k: 0.84 }, { x: 368, y: 222, k: 0.84 }],
-  6: [{ x: 392, y: 302, k: 1.00 }, { x: 440, y: 302, k: 0.97 }, { x: 344, y: 302, k: 0.97 }, { x: 392, y: 224, k: 0.86 }, { x: 440, y: 224, k: 0.84 }, { x: 344, y: 224, k: 0.84 }],
-};
-const ENEMY_FORMATIONS = {};
-for (const n of Object.keys(ALLY_FORMATIONS)) ENEMY_FORMATIONS[n] = ALLY_FORMATIONS[n].map(s => ({ x: VIEW_W - s.x, y: s.y, k: s.k }));
-export const ALLY_SLOTS = ALLY_FORMATIONS[6];
-export const ENEMY_SLOTS = ENEMY_FORMATIONS[6];
-export function formationFor(side, count) {
-  const n = Math.max(1, Math.min(6, count || 1));
-  return side === 'ally' ? ALLY_FORMATIONS[n] : ENEMY_FORMATIONS[n];
+// —— 阵型（参考大话西游 / 梦幻西游的双排站位）——
+// 每方 10 席 = 人物 5 席（后排，靠外靠上）+ 宠物 5 席（前排，靠中靠下、各错开半席站在人物前侧）。
+// 每排 5 席斜列（右下更近 → y 更大、k 更大）；单排不足 5 席时从中央席 [2] 向两侧补位，人数少也居中成阵。
+// 右半场为我方基准，敌方按中轴 x → VIEW_W - x 镜像。y 为脚底，k 为纵深比例。
+export const ALLY_CHAR_SLOTS = Array.from({ length: 5 }, (_, i) => ({ x: 326 + i * 38, y: 238 + i * 10, k: 0.88 + i * 0.03 }));
+export const ALLY_PET_SLOTS = Array.from({ length: 5 }, (_, i) => ({ x: 292 + i * 38, y: 262 + i * 10, k: 0.87 + i * 0.03 }));
+export const ENEMY_CHAR_SLOTS = ALLY_CHAR_SLOTS.map(s => ({ x: VIEW_W - s.x, y: s.y, k: s.k }));
+export const ENEMY_PET_SLOTS = ALLY_PET_SLOTS.map(s => ({ x: VIEW_W - s.x, y: s.y, k: s.k }));
+// 双方各 10 席总表（前 5 人物席、后 5 宠物席）
+export const ALLY_SLOTS = [...ALLY_CHAR_SLOTS, ...ALLY_PET_SLOTS];
+export const ENEMY_SLOTS = [...ENEMY_CHAR_SLOTS, ...ENEMY_PET_SLOTS];
+// 补位次序：中央席先站，再向左右展开
+const ROW_ORDER = [2, 1, 3, 0, 4];
+export function unitRole(unit) {
+  return (unit.role === 'char' || unit.role === 'pet') ? unit.role : defaultRole(unit.side, unit.sprite);
+}
+export function formationFor(side, role) {
+  if (role === 'pet') return side === 'ally' ? ALLY_PET_SLOTS : ENEMY_PET_SLOTS;
+  return side === 'ally' ? ALLY_CHAR_SLOTS : ENEMY_CHAR_SLOTS;
 }
 
 export function unitSlot(B, unit) {
-  const same = B.units.filter(u => u.side === unit.side);
+  const role = unitRole(unit);
+  const same = B.units.filter(u => u.side === unit.side && unitRole(u) === role);
   const idx = Math.max(0, same.indexOf(unit));
-  const slots = formationFor(unit.side, same.length);
-  if (idx < slots.length) return slots[idx];
-  // 超过 6 人：在后方按三列补位（继续上抬并降低纵深比例），仍保证不越界
-  const extra = idx - slots.length;
-  const col = extra % 3, row = Math.floor(extra / 3);
-  const cx = unit.side === 'ally' ? 392 : VIEW_W - 392;
-  const dir = unit.side === 'ally' ? 1 : -1;
-  const x = Math.max(34, Math.min(VIEW_W - 34, cx + (col - 1) * 48 * dir));
-  const y = Math.max(202, 206 - row * 14 - (col % 2) * 6);
-  return { x, y, k: Math.max(0.72, 0.8 - row * 0.04) };
+  const row = formationFor(unit.side, role);
+  if (idx < row.length) return row[ROW_ORDER[idx]];
+  // 超过 5 席（超出 5 人物 / 5 宠物上限）：在本排后上方补位并继续缩小，仍保证不越界
+  const extra = idx - row.length;
+  const line = Math.floor(extra / 3), col = extra % 3;
+  const x0 = (role === 'pet' ? 292 : 326) + col * 38 + 6 + line * 8;
+  const y = Math.max(198, (role === 'pet' ? 238 : 226) - line * 14);
+  const x = Math.max(34, Math.min(VIEW_W - 34, unit.side === 'ally' ? x0 : VIEW_W - x0));
+  return { x, y, k: Math.max(0.72, 0.84 - line * 0.05) };
 }
 
 // 单位站位（战斗画面坐标，绘制锚点 = 脚底中心）
@@ -60,13 +62,15 @@ const UNIT_H = {
 // 原画头朝左的怪：镜像后朝右迎敌
 const MONSTER_MIRROR = { wildDog: true };
 
-// 精灵选取：我方主角 / 守护用侧面朝左（0/1 帧呼吸），敌方用怪物单帧
+// 精灵选取：我方主角用侧面朝左（0/1 帧呼吸），宠物 / 队友用各自怪物原画（绘制时镜像朝左），
+// 敌方用怪物单帧（wildDog 原画朝左，绘制时镜像朝右）
 function unitSprite(unit, S, time = 0) {
   if (unit.side === 'ally') {
     if (unit.sprite === 'hero') {
       const fr = Math.floor(time * 2.4) % 2;
       return (S.hero && (S.hero['side' + fr] || S.hero.side0 || S.hero.down0)) || null;
     }
+    if (S.monsters && S.monsters[unit.sprite] && unit.sprite !== 'pet') return S.monsters[unit.sprite];
     const fr = Math.floor(time * 2.6 + 1) % 2;
     return (S.pet && (S.pet['side' + fr] || S.pet.side0 || S.pet.down0)) || null;
   }
@@ -78,8 +82,8 @@ export function unitDrawSize(B, unit, S) {
   const cv = unitSprite(unit, S, 0);
   const k = unitSlot(B, unit).k;
   const n = B.units.filter(u => u.side === unit.side).length;
-  // 队伍人数多时整体再收一档：5 人 0.93 / 6 人 0.86 / 7 人 0.79 / 8 人起 0.76
-  const density = n >= 5 ? Math.max(0.76, 1 - (n - 4) * 0.07) : 1;
+  // 队伍人数多时整体再收一档：5 人 0.93 / 6 人 0.86 / 7 0.82 / 8 0.77 / 9 0.73 / 10 人满编 0.70
+  const density = n <= 4 ? 1 : n === 5 ? 0.93 : n === 6 ? 0.86 : Math.max(0.70, 0.86 - (n - 6) * 0.045);
   const baseH = UNIT_H[unit.sprite] || (unit.side === 'ally' ? 44 : 52);
   const h = Math.round((unit.boss ? baseH * 1.1 : baseH) * k * density);
   const w = Math.max(1, Math.round(cv.width * (h / cv.height)));
@@ -688,7 +692,8 @@ function drawSprite(ctx, cv, dx, dy, w, h, mirror, alpha = 1) {
 function drawUnit(ctx, B, u, time, g, activeU, hoverU) {
   if (!g) return;
   const enemy = u.side === 'enemy';
-  const mirror = enemy && MONSTER_MIRROR[u.sprite];
+  // 敌方仅原画朝左的 wildDog 需镜像朝右；我方宠物 / 队友的怪物原画朝右，需镜像朝左迎敌
+  const mirror = enemy ? !!MONSTER_MIRROR[u.sprite] : !!(u.sprite !== 'hero' && u.sprite !== 'pet');
 
   // 地面软影（径向渐变椭圆，随出招略偏移）
   const sw = Math.max(14, g.w * 0.5);
@@ -718,10 +723,9 @@ function drawUnit(ctx, B, u, time, g, activeU, hoverU) {
   const sideCount = B.units.filter(x => x.side === u.side).length;
   const many = sideCount >= 4;
   const active = activeU === u && B.phase === 'command';
-  const dense = sideCount >= 6;              // 6 人满编：头顶位置被后排占用，改用名牌金菱标记
-  drawPlate(ctx, u, g, many, active && dense);
-  // 行动箭头（主角回合）
-  if (active && !dense) drawActionArrow(ctx, g, time);
+  drawPlate(ctx, u, g, many, active);
+  // 行动箭头（主角回合；人物在后排，头顶始终无遮挡）
+  if (active) drawActionArrow(ctx, g, time);
 }
 
 function drawTargetBrackets(ctx, g, time) {
@@ -784,11 +788,6 @@ function drawPlate(ctx, u, g, compact = false, active = false) {
   ctx.strokeStyle = active ? '#ffe9a0' : enemy ? 'rgba(226,168,100,0.6)' : 'rgba(238,206,124,0.68)';
   ctx.lineWidth = active ? 1.5 : 1;
   ctx.strokeRect(bx - 0.5, by - 0.5, bw + 1, bh + 1);
-  if (active) {
-    // 六人满编时头顶会被后排挡住，行动标记改为名牌左侧金菱
-    diamond(ctx, bx - 7, by + bh / 2, 3, '#ffdc78');
-    diamond(ctx, bx - 7, by + bh / 2, 1.4, 'rgba(255,255,255,0.85)');
-  }
   ctx.restore();
 }
 
