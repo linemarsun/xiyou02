@@ -17,6 +17,7 @@ import {
 } from '../src/core/art_changan.js';
 import {
   makeActor, makeFollower, moveActor, seekVector, updateFollower, phaseFor, dirOf, mirrored,
+  PET_FRAME_T, WALK_FRAME_T, FOLLOW_IDLE_HOLD,
 } from '../src/core/actors.js';
 import { paintHero, HERO_DIRS, HERO_PHASES, HERO_W, HERO_H } from '../src/core/art_hero.js';
 import { paintPet, PET_DIRS, PET_PHASES, PET_W, PET_H } from '../src/core/art_pet.js';
@@ -488,6 +489,40 @@ section('行为逻辑（移动/碰撞/跟随/动画）');
   const d0 = Math.hypot(tgt.x - pet.x, tgt.y - pet.y);
   ok(d0 < 12, `守护延迟跟随收敛（距离 ${d0.toFixed(1)}px）`);
   ok(pet.state === 'walk' || pet.state === 'idle', '守护状态合法');
+}
+{
+  // 主角行走时猴精抽动修复：状态去抖（不再 walk/idle 每几帧来回切）+ 守护步频放慢
+  const pet = makeFollower(0, 0);
+  const trail = [];
+  const dt = 1 / 60;
+  let flips = 0, midFlips = 0, last = pet.state, notWalk = 0, changes = 0, lastPh = -1;
+  const seen = new Set();
+  for (let i = 0; i < 900; i++) {          // 15s：前 12s 主角匀速走，后 3s 停下
+    const t = (i + 1) * dt;
+    const moving = t < 12;
+    const hx = moving ? 96 * t : 96 * 12, hy = 100;
+    if (moving && Math.floor(t * 30) % 2 === 0) trail.push({ x: hx, y: hy });
+    if (trail.length > 160) trail.splice(0, trail.length - 160);
+    updateFollower(pet, trail, dt);
+    if (pet.state !== last) { flips++; if (t > 2 && t < 12) midFlips++; last = pet.state; }
+    if (t > 2 && moving) {
+      if (pet.state !== 'walk') notWalk++;
+      const ph = phaseFor(pet);
+      seen.add(ph);
+      if (lastPh !== -1 && ph !== lastPh) changes++;
+      lastPh = ph;
+    }
+  }
+  ok(midFlips === 0 && flips <= 4, `守护跟随状态去抖（匀速行走段 ${midFlips} 次切换；全程仅起步/停步 ${flips} 次，旧版约 27 次/秒）`);
+  ok(notWalk === 0, '主角行走期间守护全程保持 walk，不再抽回 idle 帧');
+  ok([2, 3, 4, 5].every(p => seen.has(p)), '守护行走帧 [2,3,4,5] 仍正常轮播');
+  ok(changes >= 42 && changes <= 56, `守护步频放慢到约 5 帧/秒（10s 内 ${changes} 次换帧，旧 0.13s 约 77 次）`);
+  ok(PET_FRAME_T > WALK_FRAME_T && FOLLOW_IDLE_HOLD >= 0.2 && makeFollower(0, 0).frameT === PET_FRAME_T, '守护步频与停稳去抖阈值生效');
+  ok(pet.state === 'idle', '主角停下后守护回到 idle 待机');
+  const wp = makeActor(0, 0, 'down'); wp.state = 'walk'; wp.animT = 0.21;
+  ok(phaseFor(wp) === 3, '主角步频不变（0.13s/帧）');
+  const pp = { state: 'walk', animT: 0.21, frameT: PET_FRAME_T };
+  ok(phaseFor(pp) === 3 && phaseFor({ state: 'walk', animT: 0.15, frameT: PET_FRAME_T }) === 2, '守护按 0.2s/帧取行走帧');
 }
 {
   const a = makeActor(0, 0, 'down');

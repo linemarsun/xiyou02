@@ -3,6 +3,12 @@
 import { TILE, WALK_SPEED } from './constants.js';
 import { isBlocked } from './world.js';
 
+// 动画节奏常量：主角行走每帧 0.13s；守护步频略放慢，肢体/尾巴 1px 起伏不显抽动
+export const WALK_FRAME_T = 0.13;
+export const PET_FRAME_T = 0.2;
+// 守护停稳去抖：短暂追上延迟目标时保持行走状态（避免 walk/idle 每几帧来回切，精灵帧乱跳像抽动）
+export const FOLLOW_IDLE_HOLD = 0.26; // s，连续静止超过此时长才切回 idle
+
 export function makeActor(x, y, dir = 'down') {
   return { x, y, dir, state: 'idle', animT: 0 };
 }
@@ -50,7 +56,7 @@ export function seekVector(a, tx, ty, dead = 2) {
 
 /** 守护跟随：主角轨迹延迟跟随（端游守护随行手感） */
 export function makeFollower(x, y) {
-  return { x, y, dir: 'down', state: 'idle', animT: 0 };
+  return { x, y, dir: 'down', state: 'idle', animT: 0, restT: 0, frameT: PET_FRAME_T };
 }
 
 export function updateFollower(pet, trail, dt) {
@@ -64,12 +70,18 @@ export function updateFollower(pet, trail, dt) {
     const step = Math.min(d, FOLLOW_SPEED * dt);
     pet.x += (dx / d) * step;
     pet.y += (dy / d) * step;
-    pet.state = d > 3 ? 'walk' : 'idle';
+    pet.state = 'walk';
+    pet.restT = 0;
     if (Math.abs(dx) > Math.abs(dy)) pet.dir = dx < 0 ? 'left' : 'right';
     else pet.dir = dy < 0 ? 'up' : 'down';
   } else {
-    pet.state = 'idle';
-    pet.dir = pet.dir; // 保持
+    // 停稳判定：主角仍在走时延迟目标会继续推进，restT 不断被打断，守护保持行走动画连续播放；
+    // 主角真正停下后满 HOLD 才切 idle，并从呼吸相位 0 重新开始
+    pet.restT = (pet.restT || 0) + dt;
+    if (pet.state === 'walk' && pet.restT >= FOLLOW_IDLE_HOLD) {
+      pet.state = 'idle';
+      pet.animT = 0;
+    }
   }
   pet.animT += dt;
 }
@@ -79,7 +91,8 @@ const WALK_SEQ = [2, 3, 4, 5];
 
 export function phaseFor(a) {
   if (a.state === 'walk') {
-    return WALK_SEQ[Math.floor(a.animT / 0.13) % 4];
+    const step = a.frameT || WALK_FRAME_T;
+    return WALK_SEQ[Math.floor(a.animT / step) % 4];
   }
   return (a.animT % 1.6) < 0.8 ? 0 : 1;
 }

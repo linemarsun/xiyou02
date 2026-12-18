@@ -2,7 +2,7 @@
 
 import { VIEW_W, VIEW_H, TILE, VERSION, WORLD_ZOOM } from './core/constants.js';
 import { buildWorld, isBlocked, exitAt, inBattleZone, rollEncounter } from './core/world.js';
-import { makeActor, makeFollower, moveActor, seekVector, updateFollower } from './core/actors.js';
+import { makeActor, makeFollower, moveActor, seekVector, updateFollower, PET_FRAME_T } from './core/actors.js';
 import {
   makeHeroState, makePetState, makeGuardian, monsterAt, startBattle, command, battleTick, endBattle,
   SKILL, ITEMS, useItem, gainXp,
@@ -70,6 +70,8 @@ function attachActorFields(g, x, y) {
   if (g.x === undefined) {
     g.x = x; g.y = y; g.dir = 'down'; g.state = 'idle'; g.animT = 0;
   }
+  if (g.restT === undefined) g.restT = 0;
+  if (g.frameT === undefined) g.frameT = PET_FRAME_T;   // 旧存档 / 新守护补步频字段（放慢行走帧）
   return g;
 }
 // 切换出战守护
