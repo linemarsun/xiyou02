@@ -9,7 +9,7 @@ import {
   paintGrassTile, paintStoneTile, paintPlazaTile, paintWallTile, paintBuilding, buildingSignRect,
   paintTree, paintLantern, paintWell, paintStall, paintGateTower, paintCompass, paintBarrel, paintCrate,
   paintBanner, paintFlower, paintRock, paintSandTile, paintSandRoadTile, paintPalmTree, paintAnvil,
-  paintRockTile, paintTrailTile, paintCaveHole } from '../core/pixel.js';
+  paintRockTile, paintTrailTile, paintCaveHole, paintBoulder } from '../core/pixel.js';
 import {
   paintMarketTile, paintWaterTile, paintBridgeTile, paintImperialTile, paintRedWallTile,
   paintPalaceHall, PALACE_PLAQUE, paintPalaceGate, PALACE_GATE_PLAQUE,
@@ -226,6 +226,8 @@ export function buildSprites(world, heroTint = null) {
   S.tiles.marketE = {};
   S.tiles.waterE = {};
   S.tiles.bridgeE = {};
+  S.tiles.rockE = {};
+  S.tiles.trailE = {};
 
   // —— 建筑 ——
   const ART = {
@@ -333,6 +335,7 @@ export function buildSprites(world, heroTint = null) {
   S.decor.reed = makeSprite(normalize(paintReed(), 8, 29));
   S.decor.boat = makeSprite(normalize(paintBoat(), 28, 28));
   S.decor.cave = makeSprite(normalize(paintCaveHole(), 8, 11));
+  S.decor.boulder = [0, 1, 2].map(i => makeSprite(normalize(paintBoulder(23 + i * 29), 7, 10)));
   S.ground = { compass: makeSprite(normalize(paintCompass(), 24, 24)) };
   // 战斗怪物精灵
   S.monsters.treant = makeSprite(normalize(paintTreant(), 13, 36));
@@ -392,8 +395,22 @@ function pickTile(S, world, tx, ty, time = 0) {
     }
     case T_IMPERIAL: return S.tiles.imperial[(tx + ty) & 1];
     case T_REDWALL: return ((tx + ty) & 1) ? S.tiles.redwallA : S.tiles.redwallB;
-    case T_ROCK: return S.tiles.rock[(tx * 5 + ty * 11) % 4];
-    case T_TRAIL: return S.tiles.trail[(tx + ty) & 1];
+    case T_ROCK: {
+      const vi = (tx * 5 + ty * 11) % 4;
+      const m = grassMask(world, tx, ty);
+      if (!m) return S.tiles.rock[vi];
+      const key = m + '_' + vi;
+      if (!S.tiles.rockE[key]) S.tiles.rockE[key] = makeTileSprite(paintRockTile(71 + vi * 37, edgesFromMask(m)));
+      return S.tiles.rockE[key];
+    }
+    case T_TRAIL: {
+      const vi = (tx + ty) & 1;
+      const m = grassMask(world, tx, ty);
+      if (!m) return S.tiles.trail[vi];
+      const key = m + '_' + vi;
+      if (!S.tiles.trailE[key]) S.tiles.trailE[key] = makeTileSprite(paintTrailTile(91 + vi * 61, edgesFromMask(m)));
+      return S.tiles.trailE[key];
+    }
     case T_WATER: {
       const isWater = (x, y) => { const n = neighborTile(world, x, y); return n === T_WATER || n === T_BRIDGE; };
       const m = (isWater(tx, ty - 1) ? 0 : 1) | (isWater(tx + 1, ty) ? 0 : 2) | (isWater(tx, ty + 1) ? 0 : 4) | (isWater(tx - 1, ty) ? 0 : 8);
@@ -481,6 +498,13 @@ export function drawWorld(ctx, G) {
     switch (d.kind) {
       case 'tree':
         ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 13, 0.26); drawAnchored(ctx, S.decor.tree[d.tree] || S.decor.tree.locust, px, py, cam); } });
+        break;
+      case 'boulder':
+        ents.push({ y: py - 2, draw: () => {
+          const cv = S.decor.boulder[(d.x * 7 + d.y * 13) % 3];
+          drawShadow(ctx, px - cam.x, py - cam.y, 7, 0.26);
+          ctx.drawImage(cv, d.x * TILE + 2 - cam.x, d.y * TILE + 4 - cam.y);
+        } });
         break;
       case 'cave':
         ents.push({ y: py, draw: () => drawAnchored(ctx, S.decor.cave, px, py, cam) });

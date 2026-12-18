@@ -114,10 +114,19 @@ export function paintGrassTile(seed) {
     const px = 1 + Math.floor(rnd() * 13), py = 1 + Math.floor(rnd() * 11);
     out.push(R(px, py, 1, 2, '#3e6e2a'), R(px + 1, py + 1, 1, 1, '#7aa855'), R(px - 1, py + 1, 1, 1, '#4e7e34'));
   }
-  // 稀有小花
-  if (rnd() > 0.8) {
+  // 稀有元素三档：蘑菇 / 小花 / 碎石
+  const rare = rnd();
+  if (rare > 0.91) {
+    // 蘑菇（伞盖 + 柄）
+    const fx = 2 + Math.floor(rnd() * 11), fy = 3 + Math.floor(rnd() * 10);
+    out.push(R(fx, fy, 2, 1, '#c46a48'), R(fx, fy + 1, 1, 1, '#e8e0d0'));
+  } else if (rare > 0.8) {
     const fx = 2 + Math.floor(rnd() * 11), fy = 3 + Math.floor(rnd() * 10);
     out.push(R(fx, fy, 1, 1, rnd() > 0.5 ? '#e8e0d0' : '#d8b04a'));
+  } else if (rare > 0.73) {
+    // 碎石（受光面）
+    const fx = 2 + Math.floor(rnd() * 11), fy = 3 + Math.floor(rnd() * 10);
+    out.push(R(fx, fy, 2, 1, '#9a948a'), R(fx, fy + 1, 1, 1, '#6e685c'));
   }
   return out;
 }
@@ -125,48 +134,30 @@ export function paintGrassTile(seed) {
 export function paintStoneTile(seed, edges) {
   const rnd = seeded(seed + 3);
   const out = [R(0, 0, 16, 16, PAL.stoneRoad)];
-  // 两行石板，第二行错缝；石板四角 1px 切角（圆润感）
-  const rows = [[0, 8, 0], [8, 8, 4]];
-  for (const [ry, rh, off] of rows) {
-    for (let sx = -off; sx < 16; sx += 7) {
+  // 两行石板：每行随机板宽（5-8px）+ 错缝，打破均质网格
+  for (const [ry, off] of [[0, 0], [8, 3 + Math.floor(rnd() * 3)]]) {
+    let sx = -off;
+    while (sx < 16) {
+      const w2 = Math.min(5 + Math.floor(rnd() * 4), 16 - Math.max(0, sx));
       const x0 = Math.max(0, sx);
-      const w2 = Math.min(6, 16 - x0);
-      if (w2 <= 0) continue;
+      if (w2 <= 0) break;
       const shade = rnd();
-      if (shade > 0.72) out.push(R(x0, ry, w2, rh, PAL.stoneRoadHi));
-      else if (shade < 0.22) out.push(R(x0, ry, w2, rh, PAL.stoneRoadDark));
-      out.push(R(x0, ry, w2, 1, PAL.stoneRoadHi));
-      if (x0 > 0) out.push(R(x0, ry, 1, 1, PAL.stoneRoadEdge));
-      if (x0 + w2 < 16) out.push(R(x0 + w2 - 1, ry, 1, 1, PAL.stoneRoadEdge));
+      if (shade > 0.74) out.push(R(x0, ry, w2, 8, PAL.stoneRoadHi));
+      else if (shade < 0.2) out.push(R(x0, ry, w2, 8, PAL.stoneRoadDark));
+      if (rnd() > 0.82) out.push(R(x0 + 1 + Math.floor(rnd() * Math.max(1, w2 - 2)), ry + 2, 1, 4, PAL.stoneRoadEdge));
+      if (rnd() > 0.7) out.push(R(x0, ry + 1 + Math.floor(rnd() * 6), 1, 1, '#7e7260'));
+      sx += w2 + 1;
     }
-    out.push(R(0, ry + rh - 1, 16, 1, PAL.stoneRoadEdge));
-    // 石缝苔藓点
-    for (let i = 0; i < 2; i++) {
-      const mx = Math.floor(rnd() * 15);
-      if (rnd() > 0.5) out.push(R(mx, ry + rh - 1, 1, 1, PAL.moss));
-    }
+    out.push(R(0, ry + 7, 16, 1, PAL.stoneRoadEdge));
   }
-  noise(out, 0, 0, 16, 16, [PAL.stoneRoadDark, PAL.stoneRoadHi], 8, seed + 3);
-  // 草缘过渡（邻接草地的方向：草皮咬进石板边缘）
+  noise(out, 0, 0, 16, 16, [PAL.stoneRoadDark, PAL.stoneRoadHi], 12, seed + 9);
+  // 草缘侵扰（相邻草地时）
   if (edges) {
-    const fringe = (side, bx, by, bw, bh) => {
-      out.push(R(bx, by, bw, bh, PAL.grass));
-      const rnd2 = seeded(seed + (side === 'n' ? 1 : side === 's' ? 2 : side === 'w' ? 3 : 4));
-      if (side === 'n' || side === 's') {
-        for (let x = 0; x < 16; x += 2) if (rnd2() > 0.45) out.push(R(x, side === 'n' ? by + bh : by - 1, 2, 1, PAL.grass));
-      } else {
-        for (let y = 0; y < 16; y += 2) if (rnd2() > 0.45) out.push(R(side === 'w' ? bx + bw : bx - 1, y, 1, 2, PAL.grass));
-      }
-      for (let i = 0; i < 3; i++) {
-        const tx = side === 'n' || side === 's' ? 2 + Math.floor(rnd2() * 12) : side === 'w' ? bx + 1 : bx + bw - 2;
-        const ty = side === 'n' || side === 's' ? (side === 'n' ? by + 1 : by + bh - 2) : 2 + Math.floor(rnd2() * 12);
-        out.push(R(tx, ty, 1, 1, '#86a45a'));
-      }
-    };
-    if (edges.n) fringe('n', 0, 0, 16, 2);
-    if (edges.s) fringe('s', 0, 14, 16, 2);
-    if (edges.w) fringe('w', 0, 0, 2, 16);
-    if (edges.e) fringe('e', 14, 0, 2, 16);
+    const fringe = (bx, by, bw, bh) => { out.push(R(bx, by, bw, bh, '#5e7a3e')); for (let i = 0; i < bw; i += 2) out.push(R(bx + i, by + (bh > 1 ? 1 : 0), 1, 1, '#4e6832')); };
+    if (edges.n) fringe(0, 0, 16, 2);
+    if (edges.s) fringe(0, 14, 16, 2);
+    if (edges.w) { out.push(R(0, 0, 2, 16, '#567238')); for (let i = 0; i < 6; i++) out.push(R(2, Math.floor(rnd() * 15), 1, 2, '#4e6832')); }
+    if (edges.e) { out.push(R(14, 0, 2, 16, '#567238')); for (let i = 0; i < 6; i++) out.push(R(13, Math.floor(rnd() * 15), 1, 2, '#4e6832')); }
   }
   return out;
 }
@@ -1316,24 +1307,49 @@ export function paintBuilding(cfg) {
 /* ================= v0.17.0 花果山山地 tile 与树木 ================= */
 
 // 山岩 tile（16×16）：灰棕岩体 + 裂纹 + 苔点 + 棱线高光
-export function paintRockTile(seed) {
-  const out = [R(0, 0, 16, 16, PAL.rockBase)];
+export function paintRockTile(seed, edges) {
+  const out = [R(0, 0, 16, 16, PAL.rockDeep)];
   const rnd = seeded(seed + 11);
-  // 岩块层理（横缝）
-  out.push(R(0, 5, 16, 1, PAL.rockDark), R(0, 11, 16, 1, PAL.rockDark));
-  out.push(R(0, 4, 16, 1, PAL.rockHi), R(0, 10, 16, 1, PAL.rockHi));
-  // 纵向裂纹（错缝）
-  const c1 = 2 + Math.floor(rnd() * 4), c2 = 9 + Math.floor(rnd() * 5);
-  out.push(R(c1, 0, 1, 5, PAL.rockCrack), R(c1 + 3, 6, 1, 5, PAL.rockCrack), R(c2, 12, 1, 4, PAL.rockCrack), R(c2 - 4, 0, 1, 4, PAL.rockCrack));
-  // 碎点与苔藓
-  noise(out, 0, 0, 16, 16, [PAL.rockDark, PAL.rockHi, PAL.rockCrack], 26, seed);
-  out.push(R(1 + Math.floor(rnd() * 12), 13 + Math.floor(rnd() * 2), 2, 1, '#4e6832'));
-  out.push(R(3 + Math.floor(rnd() * 10), 1 + Math.floor(rnd() * 2), 2, 1, '#3e5a28'));
+  // 安静的暗岩底：大面积近纯色 + 极稀疏细节（远观为整块山体，近看才有岩质）
+  // 六成格子近乎纯暗（1-2 个极淡斑），三成一块低调小石，一成碎石堆
+  const tier = seed % 10;
+  if (tier < 6) {
+    // 近纯暗底：极淡色斑（几乎融入底色，消除平铺节奏）
+    const n = 1 + Math.floor(rnd() * 2);
+    for (let i = 0; i < n; i++) {
+      out.push(R(Math.floor(rnd() * 13), Math.floor(rnd() * 13), 3 + Math.floor(rnd() * 4), 2 + Math.floor(rnd() * 3), rnd() > 0.5 ? '#48413a' : '#403a32'));
+    }
+  } else if (tier < 9) {
+    // 单块小石：5-7px，弱高光（不再满格铺）
+    const bw = 5 + Math.floor(rnd() * 3), bh = 4 + Math.floor(rnd() * 3);
+    const bx = 1 + Math.floor(rnd() * (16 - bw - 1)), by = 1 + Math.floor(rnd() * (16 - bh - 1));
+    out.push(R(bx + 1, by + 1, bw, bh, '#3c352c'));
+    out.push(R(bx, by, bw, bh, PAL.rockBase));
+    out.push(R(bx, by, bw, 1, PAL.rockHi));
+    out.push(R(bx, by, 1, bh, PAL.rockHi));
+    out.push(R(bx + bw - 1, by + 1, 1, bh - 1, PAL.rockDark));
+    if (rnd() > 0.5) out.push(R(bx + 2, by + 2, 1, Math.max(1, bh - 4), PAL.rockCrack));
+    if (rnd() > 0.5) out.push(R(bx + 1, by + bh - 2, 2, 1, '#44602c'));
+  } else {
+    // 碎石堆：3-4 粒岩屑
+    for (let i = 0; i < 4; i++) {
+      out.push(R(1 + Math.floor(rnd() * 12), 1 + Math.floor(rnd() * 12), 2 + Math.floor(rnd() * 2), 1 + Math.floor(rnd() * 2), rnd() > 0.5 ? PAL.rockDark : PAL.rockBase));
+    }
+    if (rnd() > 0.6) out.push(R(2 + Math.floor(rnd() * 10), 2 + Math.floor(rnd() * 10), 2, 1, '#3e5a28'));
+  }
+  // 草缘侵扰（相邻草地时）
+  if (edges) {
+    const G1 = '#5e7a3e', G2 = '#4e6832';
+    if (edges.n) { out.push(R(0, 0, 16, 1, G1)); for (let i = 0; i < 5; i++) out.push(R(Math.floor(rnd() * 14), 1, 2, 1, G2)); }
+    if (edges.s) { out.push(R(0, 15, 16, 1, G2)); for (let i = 0; i < 5; i++) out.push(R(Math.floor(rnd() * 14), 14, 2, 1, G1)); }
+    if (edges.w) { out.push(R(0, 0, 1, 16, '#567238')); for (let i = 0; i < 4; i++) out.push(R(1, Math.floor(rnd() * 14), 1, 2, G2)); }
+    if (edges.e) { out.push(R(15, 0, 1, 16, '#567238')); for (let i = 0; i < 4; i++) out.push(R(14, Math.floor(rnd() * 14), 1, 2, G2)); }
+  }
   return out;
 }
 
 // 山径 tile（16×16）：黄土 + 碎石 + 车辙
-export function paintTrailTile(seed) {
+export function paintTrailTile(seed, edges) {
   const out = [R(0, 0, 16, 16, PAL.trailBase)];
   const rnd = seeded(seed + 17);
   // 深浅土斑（jagged）
@@ -1341,14 +1357,22 @@ export function paintTrailTile(seed) {
     const bx = Math.floor(rnd() * 12), by = Math.floor(rnd() * 12);
     out.push(R(bx, by, 3 + Math.floor(rnd() * 4), 2 + Math.floor(rnd() * 3), rnd() > 0.5 ? PAL.trailDark : PAL.trailHi));
   }
+  // 车辙（两道浅压痕）
+  out.push(R(3, 2, 1, 12, 'rgba(110,98,80,0.35)'), R(12, 2, 1, 12, 'rgba(110,98,80,0.35)'));
   // 碎石
   for (let i = 0; i < 4; i++) {
     const sx = 1 + Math.floor(rnd() * 13), sy = 1 + Math.floor(rnd() * 13);
     out.push(R(sx, sy, 2, 1, '#8e8068'), R(sx, sy + 1, 1, 1, '#6e6250'));
   }
-  // 边缘草皮侵扰
-  out.push(R(0, 0, 2, 1, '#5e7a3e'), R(14, 15, 2, 1, '#4e6832'));
   noise(out, 0, 0, 16, 16, [PAL.trailDark, PAL.trailHi], 14, seed + 3);
+  // 草缘侵扰（相邻草地时）
+  if (edges) {
+    const G1 = '#5e7a3e', G2 = '#4e6832';
+    if (edges.n) { for (let i = 0; i < 6; i++) out.push(R(Math.floor(rnd() * 15), 0, 1 + Math.floor(rnd() * 2), 2, i % 2 ? G1 : G2)); }
+    if (edges.s) { for (let i = 0; i < 6; i++) out.push(R(Math.floor(rnd() * 15), 14, 1 + Math.floor(rnd() * 2), 2, i % 2 ? G1 : G2)); }
+    if (edges.w) { for (let i = 0; i < 5; i++) out.push(R(0, Math.floor(rnd() * 14), 2, 1 + Math.floor(rnd() * 2), i % 2 ? G1 : G2)); }
+    if (edges.e) { for (let i = 0; i < 5; i++) out.push(R(14, Math.floor(rnd() * 14), 2, 1 + Math.floor(rnd() * 2), i % 2 ? G1 : G2)); }
+  }
   return out;
 }
 
@@ -1507,4 +1531,22 @@ export function paintCaveHole() {
     R(1, 2, 3, 1, '#4e6832'), R(12, 2, 3, 1, '#3e5a28'),
     R(0, 11, 16, 1, PAL.rockCrack),
   ];
+}
+
+// 山石（14×10）：圆润巨石 + 苔藓 —— 花果山裸岩（区别于长安太湖石 rockery）
+export function paintBoulder(seed) {
+  const out = [];
+  const rnd = seeded(seed + 41);
+  const bx = 1 + Math.floor(rnd() * 2), by = 2 + Math.floor(rnd() * 2);
+  const bw = 10 + Math.floor(rnd() * 3), bh = 6 + Math.floor(rnd() * 2);
+  out.push(R(bx, by, bw, bh, PAL.rockBase));
+  out.push(R(bx + 1, by, bw - 2, 2, PAL.rockHi));
+  out.push(R(bx, by, 2, bh, PAL.rockHi));
+  out.push(R(bx + bw - 2, by + 1, 2, bh - 1, PAL.rockDark));
+  out.push(R(bx + 1, by + bh - 1, bw - 2, 1, PAL.rockDark));
+  out.push(R(bx, by, 1, 1, PAL.rockDeep), R(bx + bw - 1, by, 1, 1, PAL.rockDeep));
+  out.push(R(bx + 3 + Math.floor(rnd() * 2), by + 3, 1, 2, PAL.rockCrack));
+  if (rnd() > 0.3) out.push(R(bx + 2, by + bh - 2, 3, 1, '#4e6832'));
+  out.push(R(bx + 1, by + bh, bw, 1, 'rgba(0,0,0,0.25)'));
+  return out;
 }

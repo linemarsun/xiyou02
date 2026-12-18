@@ -88,10 +88,10 @@ export const CHANGAN_NPCS = [
   { name: '车夫·赵长运', skin: 'vendor', x: 10.5, y: 50.5, dir: 'down', travel: true,
     dialog: ['这位少侠，去傲来国可要坐俺的牛车？二十文一位，童叟无欺！',
              '出了金光门一路向东，海边换海船，风平浪静半日就到。'] },
-  { name: '守门兵·甲', skin: 'guard', x: 53.4, y: 82.2, dir: 'up', quest: 'guardBandit',
+  { name: '守门兵·甲', skin: 'guard', x: 52.2, y: 84.6, dir: 'right', quest: 'guardBandit',
     dialog: ['长安重地，不得喧哗。守好这明德门，才有太平日子。',
              '进了南门便是朱雀大街，一路向北可直抵皇城朱雀门。'] },
-  { name: '守门兵·乙', skin: 'guard', x: 58.6, y: 82.2, dir: 'up',
+  { name: '守门兵·乙', skin: 'guard', x: 59.8, y: 84.6, dir: 'left',
     dialog: ['站住——哦，是自己人，失礼了。',
              '东门春明门外便是长安东郊，近来树妖野狗成群，少侠出城多备些金创药。'] },
   { name: '货郎·张', skin: 'vendor', x: 74.5, y: 14.2, dir: 'down', shop: 'grocery',
@@ -565,14 +565,21 @@ function buildHuaguo() {
 
   // 4) 山腰草甸斑块（松林下的草地，可通行遇敌）
   const meadow = [[6, 28, 16, 36], [20, 30, 34, 40], [38, 24, 54, 34], [10, 40, 26, 48], [30, 42, 50, 50]];
+  const mseed = seeded(777);
   for (const [x0, y0, x1, y1] of meadow) {
     for (let y = y0; y <= y1; y++) {
-      for (let x = x0; x <= x1; x++) setTile(x, y, T_GRASS);
+      for (let x = x0; x <= x1; x++) {
+        // 边界两格概率退化为山岩——草甸边缘锯齿化，去生硬直线
+        const dEdge = Math.min(x - x0, x1 - x, y - y0, y1 - y);
+        const p = dEdge === 0 ? 0.48 : dEdge === 1 ? 0.24 : 0.06;
+        if (mseed() < p) continue;
+        setTile(x, y, T_GRASS);
+      }
     }
   }
   // 草甸间散布裸岩（阻挡）
   const rocks = [[18, 28], [19, 33], [25, 36], [36, 38], [44, 26], [48, 30], [8, 44], [14, 46], [33, 46], [46, 44], [40, 18], [46, 16], [30, 28]];
-  for (const [x, y] of rocks) { setTile(x, y, T_ROCK, true); decors.push({ kind: 'rockery', x, y }); }
+  for (const [x, y] of rocks) { setTile(x, y, T_ROCK, true); decors.push({ kind: 'boulder', x, y }); }
 
   // 5) 水帘洞（山顶北缘：洞口黑洞 + 两侧石壁，全阻挡，仅洞前平台可站）
   for (let x = 30; x <= 39; x++) setTile(x, 5, T_ROCK, true);

@@ -1051,7 +1051,7 @@ section('新守护与 BOSS（猕猴/石猴兵/美猴王）');
 {
   ok(paintMonkey().length > 20 && paintMonkey().every(r => r.c && Number.isFinite(r.x + r.y + r.w + r.h)), '猕猴画师合法');
   ok(paintMonkeyKing().length > 40 && paintMonkeyKing().every(r => r.c && Number.isFinite(r.x + r.y + r.w + r.h)), '美猴王画师合法');
-  ok(paintRockTile(3).length > 20 && paintTrailTile(5).length > 15 && paintCaveHole().length > 4, '山地 tile 与洞口画师合法');
+  ok(paintRockTile(3).length >= 2 && paintRockTile(11).length >= 2 && paintTrailTile(5).length > 15 && paintCaveHole().length > 4, '山地 tile 与洞口画师合法（安静暗岩三档）');
   const mk = monsterAt('monkeyKing', 3);
   ok(mk.maxHp > 400 && mk.name === '美猴王', 'BOSS 数值缩放');
   const mkUnit = { ...mk, boss: true };

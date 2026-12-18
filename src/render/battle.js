@@ -126,6 +126,19 @@ export function drawBattle(ctx, G) {
   ctx.beginPath(); ctx.ellipse(140, 292, 122, 48, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = 'rgba(90,30,10,0.10)';
   ctx.beginPath(); ctx.ellipse(380, 230, 112, 44, 0, 0, Math.PI * 2); ctx.fill();
+  // 地面碎石与草簇第二层（确定性散布， richer 质感）
+  for (let i = 0; i < 18; i++) {
+    const gx = (i * 89 + 41) % VIEW_W, gy = 168 + (i * 61) % 148;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(150,150,140,0.5)' : 'rgba(30,46,20,0.4)';
+    ctx.fillRect(gx, gy, 2, 1);
+    if (i % 4 === 0) { ctx.fillRect(gx + 2, gy + 1, 1, 2); }
+  }
+  // 阵营边缘石板描边（古战场圈地感）
+  ctx.strokeStyle = 'rgba(180,170,150,0.28)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.ellipse(140, 292, 122, 48, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(380, 230, 112, 44, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 1;
   // 站位阴影
   for (const u of B.units) {
     if (!u.alive) continue;
