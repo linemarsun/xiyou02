@@ -1372,6 +1372,34 @@ function roleOverlay(dir, o, C, ov, sw) {
   }
 }
 
+// ============================== 魔族特征 ==============================
+// v0.26.0 三界归宗：头顶双角（ov.horns，猛壮士）/ 兽耳（ov.ears，狐美人）——画在头部与职业造型之后
+function beastHead(dir, o, ov, lift) {
+  const L = lift;
+  if (ov.horns) {
+    const H = ov.horns, HD = tintHex(H, 0.72), HH = tintHex(H, 1.25);
+    if (dir === 'side') {
+      // 前额角 + 后脑角
+      P(o, 6, 3 + L, 1, 1, HH); P(o, 5, 4 + L, 2, 1, H); P(o, 5, 5 + L, 2, 1, H); P(o, 5, 6 + L, 1, 1, HD);
+      P(o, 14, 2 + L, 1, 1, HH); P(o, 14, 3 + L, 2, 1, H); P(o, 14, 4 + L, 2, 1, H); P(o, 15, 5 + L, 1, 1, HD);
+    } else {
+      P(o, 6, 2 + L, 1, 1, HH); P(o, 5, 3 + L, 2, 1, H); P(o, 5, 4 + L, 2, 1, H); P(o, 5, 5 + L, 1, 1, HD);
+      P(o, 17, 2 + L, 1, 1, HH); P(o, 17, 3 + L, 2, 1, H); P(o, 17, 4 + L, 2, 1, H); P(o, 18, 5 + L, 1, 1, HD);
+    }
+  }
+  if (ov.ears) {
+    const E = ov.ears, ED = tintHex(E, 0.75), EI = '#f6e0cc';
+    if (dir === 'side') {
+      P(o, 7, 0 + L, 1, 2, E); P(o, 7, 2 + L, 3, 1, E); P(o, 8, 1 + L, 1, 1, E); P(o, 8, 2 + L, 1, 1, EI);
+      P(o, 13, 0 + L, 1, 2, E); P(o, 12, 2 + L, 3, 1, E); P(o, 14, 1 + L, 1, 1, E); P(o, 13, 2 + L, 1, 1, EI);
+    } else {
+      P(o, 6, 0 + L, 1, 2, E); P(o, 6, 2 + L, 3, 1, E); P(o, 7, 1 + L, 1, 1, E); P(o, 7, 2 + L, 1, 1, EI);
+      P(o, 17, 0 + L, 1, 2, E); P(o, 15, 2 + L, 3, 1, E); P(o, 16, 1 + L, 1, 1, E); P(o, 16, 2 + L, 1, 1, EI);
+      if (dir === 'up') { P(o, 6, 2 + L, 3, 1, ED); P(o, 15, 2 + L, 3, 1, ED); }
+    }
+  }
+}
+
 // ============================== 组装 ==============================
 function assemble(dir, phase, ov) {
   const C = pal(ov);
@@ -1393,6 +1421,7 @@ function assemble(dir, phase, ov) {
     torsoDown(o, C, sway, rib, sword);
     o.push(...head(dir, lift, C, ov));
     if (ov.role) roleOverlay(dir, o, C, roleArg, sway);
+    beastHead(dir, o, ov, lift);
     if (isGen) { helmet(o, 'down', C, { trim: C.gold }); armor(o, 'down', C, { trim: C.gold }); }
     if (band) {
       P(o, 18, 7, 2, 1, C.bandRed);
@@ -1425,6 +1454,7 @@ function assemble(dir, phase, ov) {
       P(o, 13, 14 + rib, 2, 1, C.bandRedDark);
     }
     if (ov.role) roleOverlay(dir, o, C, roleArg, sway);
+    beastHead(dir, o, ov, lift);
     if (isGen) { helmet(o, 'up', C, { trim: C.gold }); armor(o, 'up', C, { trim: C.gold }); }
   } else {
     if (sword) swordSide(o, C, rib);
@@ -1439,6 +1469,7 @@ function assemble(dir, phase, ov) {
       if (rib === 0) P(o, 18, 10, 1, 1, C.bandRedHi);
     }
     if (ov.role) roleOverlay(dir, o, C, roleArg, sway);
+    beastHead(dir, o, ov, lift);
     if (isGen) { helmet(o, 'side', C, { trim: C.gold }); armor(o, 'side', C, { trim: C.gold }); }
   }
   return o;

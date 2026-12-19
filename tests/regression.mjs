@@ -57,6 +57,11 @@ import { SHOP_PANEL, GUARD_PANEL, shopRowRect, guardRowRect } from '../src/rende
 import {
   findPath, pathToNpc, pathToExit, pathToBuilding, canStandAt, nearestWalkable, lineWalkable, exitCenter,
 } from '../src/core/pathfind.js';
+import {
+  RACES, RACE_ORDER, ROLES, rolesFor, SECTS, SPELLS, spellDef, spellsFor, canJoin, joinSect, JOIN_LV,
+  migrateHero, allocAttr, attrGain, spellPower, POINTS_PER_LEVEL, POINTS_INITIAL, ATTR_ORDER, heroLook,
+} from '../src/core/sect.js';
+import { castSpell, makeStatus, tickStatuses, effAtk, effSpd, hasStatus, addBuff } from '../src/core/battle.js';
 
 let pass = 0, fail = 0;
 const failures = [];
@@ -1782,6 +1787,443 @@ section('任务自动寻路');
   const gr0 = questGuideRect(0);
   ok(gr0.x > QUEST_PANEL.x && gr0.x + gr0.w < QUEST_PANEL.x + QUEST_PANEL.w && gr0.y + gr0.h < QUEST_PANEL.y + QUEST_PANEL.h, '指引按钮命中区在面板内');
   ok(QUEST_PANEL.y + QUEST_PANEL.h <= VIEW_H && QUEST_TRACKER.y + QUEST_TRACKER.h <= VIEW_H, '任务面板与追踪栏都在视口内');
+}
+
+/* ================= v0.26.0 三界归宗：种族 / 角色 / 门派 / 法术 / 战斗状态 / 属性点 ================= */
+
+section('三界体系数据（种族 / 角色 / 门派 / 法术）');
+{
+  ok(RACE_ORDER.length === 3 && RACE_ORDER.every(r => RACES[r] && RACES[r].base && RACES[r].growth), '三大种族齐备且各有基础属性与成长');
+  for (const r of RACE_ORDER) {
+    ok(rolesFor(r).length === 2 && rolesFor(r).every(ro => ROLES[ro.id].race === r), `${RACES[r].name}有两位角色`);
+  }
+  ok(Object.keys(ROLES).length === 6, '共六位可选角色');
+  ok(Object.values(ROLES).every(ro => ro.look && typeof ro.look === 'object'), '每位角色都有专属外观');
+  const sexes = RACE_ORDER.map(r => rolesFor(r).map(ro => ro.sex).sort().join(''));
+  ok(sexes.every(s => s === 'fm'), '每族一男一女');
+  const sects = Object.values(SECTS);
+  ok(sects.length === 12, '十二门派');
+  for (const r of RACE_ORDER) ok(sects.filter(s => s.race === r).length === 4, `${RACES[r].name}四门派`);
+  const KINDS = new Set(['single', 'aoe', 'mana', 'spell', 'drain', 'buff', 'seal', 'sleep', 'confuse', 'poison']);
+  const TARGETS = new Set(['enemy', 'enemies', 'ally', 'allies', 'self']);
+  const bad = [];
+  for (const s of sects) {
+    if (s.spells.length < 3) bad.push(s.id + ':法术不足');
+    if (!s.master || !s.blurb) bad.push(s.id + ':门派信息');
+    for (const id of s.spells) {
+      const d = spellDef(id);
+      if (!d) { bad.push(s.id + ':' + id); continue; }
+      if (!KINDS.has(d.kind)) bad.push(id + ':kind');
+      if (!TARGETS.has(d.target)) bad.push(id + ':target');
+      if (['seal', 'sleep', 'confuse', 'poison'].includes(d.kind) && !(d.turns > 0 && d.rate > 0)) bad.push(id + ':控制参数');
+      if (d.kind === 'poison' && !(d.pct > 0)) bad.push(id + ':毒参数');
+      if (d.kind === 'spell' && !(d.mult > 0 && d.elem)) bad.push(id + ':仙法参数');
+      if (d.kind === 'drain' && !(d.pct > 0)) bad.push(id + ':震慑参数');
+      if (d.kind === 'buff' && !(d.buff && d.amt > 0 && d.turns > 0 && (d.target === 'ally' || d.target === 'allies'))) bad.push(id + ':增益参数');
+      if (!(d.mp >= 0 && d.name && d.desc != null)) bad.push(id + ':文案');
+    }
+  }
+  ok(bad.length === 0, `全部法术定义合法（${bad.join(',') || '无异常'}）`);
+  ok(Object.keys(SPELLS).length === 34, '门派法术表 34 条（十二门派）');
+  // 门派定位与官方设定一致
+  ok(SECTS.datang.tag === '封印' && SECTS.fangcun.tag === '昏睡' && SECTS.huasheng.tag === '混乱' && SECTS.nver.tag === '中毒', '人族四派：封印 / 昏睡 / 混乱 / 中毒');
+  ok(SECTS.tiangong.tag === '雷系' && SECTS.longgong.tag === '水系' && SECTS.putuo.tag === '火系' && SECTS.wuzhuang.tag === '风系', '仙族四派：雷 / 水 / 火 / 风');
+  ok(SECTS.difu.tag === '震慑' && SECTS.mowang.tag === '加攻' && SECTS.pansi.tag === '加防' && SECTS.shituo.tag === '加速', '魔族四派：震慑 / 加攻 / 加防 / 加速');
+  ok(SECTS.nver.femaleOnly && SECTS.pansi.femaleOnly && spellDef('dingshen') && spellDef('dingshen').kind === 'seal', '女儿村 / 盘丝洞只收女弟子；BOSS 定身法就位');
+
+  // 种族基础属性与成长
+  const hr = makeHeroState('人'), hx = makeHeroState('仙', { race: 'xian' }), hm = makeHeroState('魔', { race: 'mo' });
+  ok(hr.race === 'ren' && hr.role === 'jianxia' && hr.sect === null && hr.maxHp === 100 && hr.maxMp === 50, '缺省创建 = 人族·剑侠客·未拜师（旧调用兼容）');
+  ok(hx.race === 'xian' && hx.role === 'chunyang' && hx.maxMp === 66 && hx.maxHp === 90, '仙族：法力高气血低，默认角色纯阳子');
+  ok(hm.race === 'mo' && hm.role === 'mengzhuang' && hm.maxHp === 118 && hm.maxMp === 40, '魔族：气血厚法力低，默认角色猛壮士');
+  ok(hr.points === POINTS_INITIAL && hr.attrs && ATTR_ORDER.every(k => hr.attrs[k] === 0), '新角色带初始潜能与四项属性');
+  const gx = makeHeroState('仙', { race: 'xian' }), gm = makeHeroState('魔', { race: 'mo' });
+  gainXp(gx, 500, false); gainXp(gm, 500, false);
+  ok(gx.lv === gm.lv && gx.maxMp > gm.maxMp && gm.maxHp > gx.maxHp && gm.atk > gx.atk, '种族成长曲线：仙族法力领先，魔族气血攻击领先');
+  ok(gx.points === POINTS_INITIAL + (gx.lv - 1) * POINTS_PER_LEVEL, '每升一级得 4 点潜能');
+  // 外观：角色造型 + 装备色（装备色优先）
+  const lk = heroLook({ race: 'mo', role: 'mengzhuang' }, { robe: '#112233' });
+  ok(lk.horns && lk.role === undefined && lk.robe === '#112233', '主角外观 = 角色造型，装备色覆盖服饰');
+  ok(heroLook({ race: 'xian', role: 'xuantian' }).role === 'lady' && Object.keys(heroLook({ race: 'ren', role: 'jianxia' })).length === 0, '玄天姬用女装造型；剑侠客保持原画');
+}
+
+section('拜师规则与法术解锁');
+{
+  const h = makeHeroState('准弟子');
+  ok(JSON.stringify(spellsFor(h)) === JSON.stringify(['wushuang']), '未拜师只有基础招式无双一击');
+  ok(!canJoin(h, 'tiangong').ok && canJoin(h, 'tiangong').msg.includes('只收仙族'), '人族不能拜入仙族门派');
+  ok(!canJoin(h, 'datang').ok && canJoin(h, 'datang').msg.includes('修到 3 级'), '等级不足不能拜师');
+  h.lv = JOIN_LV;
+  ok(!canJoin(h, 'nver').ok && canJoin(h, 'nver').msg.includes('传女不传男'), '剑侠客（男）不能拜入女儿村');
+  h.role = 'feiyan';
+  ok(canJoin(h, 'nver').ok, '飞燕女（女）可拜入女儿村');
+  ok(!joinSect(h, 'nope').ok && h.sect === null, '未知门派安全拒绝');
+  const j = joinSect(h, 'fangcun');
+  ok(j.ok && h.sect === 'fangcun' && j.msg.includes('方寸山') && j.msg.includes('菩提祖师'), '拜入方寸山：写入师门并提示师父');
+  ok(!canJoin(h, 'datang').ok && canJoin(h, 'datang').msg.includes('已是'), '已拜师不可再拜');
+  ok(spellsFor(h).join() === 'wushuang,hunshui1', 'Lv.3 方寸山：基础招式 + 催眠符');
+  ok(spellsFor(h, 5).join() === 'wushuang,hunshui1,hunshui2' && spellsFor(h, 8).length === 4, 'Lv.5 / Lv.8 依次解锁高阶法术');
+  const d = makeHeroState('大唐'); d.lv = 8; d.sect = 'datang';
+  ok(spellsFor(d).join() === 'wushuang,anshen,hengsao,fengyin', '大唐官府保留原三招式并新增封印法术');
+  const hm2 = makeHeroState('魔女', { race: 'mo', role: 'humei' }); hm2.lv = JOIN_LV;
+  ok(canJoin(hm2, 'pansi').ok && !canJoin(hm2, 'fangcun').ok, '狐美人可拜盘丝洞，不可拜人族门派');
+  const hx2 = makeHeroState('雷仙', { race: 'xian' }); hx2.lv = JOIN_LV;
+  ok(joinSect(hx2, 'tiangong').ok && spellsFor(hx2).includes('lei1'), '仙族拜入天宫习得雷法');
+
+  // 旧档迁移
+  const old = { name: '老档', lv: 7, maxHp: 100, atk: 14 };
+  migrateHero(old);
+  ok(old.race === 'ren' && old.role === 'jianxia' && old.sect === 'datang', '旧档默认人族·剑侠客·大唐官府');
+  ok(old.points === 24 && old.attrs.gut === 0, '旧档按已升等级折算潜能（6 级 × 4）');
+  const fresh = makeHeroState('新档');
+  migrateHero(fresh);
+  ok(fresh.sect === null, '新角色的 sect 字段已存在，不会被迁移成大唐');
+}
+
+section('战斗状态：封印 / 昏睡 / 混乱 / 中毒');
+{
+  // 封印：目标无法行动，且受击一律落空
+  const s = makeHeroState('封'); s.lv = 8; s.sect = 'datang'; s.spd = 50;
+  const B = startBattle(s, null, [monsterAt('wildDog', 1)], 7);
+  B.rng = () => 0.0;
+  const hp0 = B.units[1].hp;
+  command(B, { type: 'skill', skillId: 'fengyin', target: B.units[1] });
+  ok(hasStatus(B.units[1], 'seal') && B.units[1].st.seal === 2, '铁马冰河命中：封印 3 回合（回合末递减为 2）');
+  ok(B.units[0].mp === s.mp - 14 && B.log.some(t => t.includes('铁马冰河')), '封印法术耗蓝 14 并写入战报');
+  const myHp = B.units[0].hp;
+  command(B, { type: 'attack', target: B.units[1] });
+  ok(B.units[1].hp === hp0 && B.log.some(t => t.includes('落空')), '封印中的目标受击一律落空');
+  ok(B.units[0].hp === myHp && B.log.some(t => t.includes('被封印')), '封印中的敌人无法行动');
+  // 抗性：BOSS 五成抗 → 命中率 0.7-0.5=0.2，rng 0.5 抵抗
+  const Bb = startBattle(s, null, [{ ...monsterAt('monkeyKing', 3), boss: true }], 7);
+  Bb.rng = () => 0.5;
+  command(Bb, { type: 'skill', skillId: 'fengyin', target: Bb.units[1] });
+  ok(!hasStatus(Bb.units[1], 'seal') && Bb.log.some(t => t.includes('抵抗了')), 'BOSS 天生抗控制：铁马冰河被抵抗');
+
+  // 昏睡：无法行动；受击即醒
+  const z = makeHeroState('睡'); z.sect = 'fangcun'; z.spd = 50;
+  const B2 = startBattle(z, null, [monsterAt('wildDog', 1)], 7);
+  B2.rng = () => 0.0;
+  command(B2, { type: 'skill', skillId: 'hunshui1', target: B2.units[1] });
+  ok(hasStatus(B2.units[1], 'sleep'), '催眠符命中：敌人昏睡');
+  const zHp = B2.units[0].hp;
+  // 下一回合：先让敌人轮到行动——直接构造「昏睡中出手」场景
+  B2.units[1].spd = 99;
+  command(B2, { type: 'attack', target: B2.units[1] });
+  ok(B2.units[0].hp === zHp && B2.log.some(t => t.includes('昏睡中')), '昏睡中的敌人无法行动');
+  ok(B2.units[1].hp < B2.units[1].maxHp && B2.log.some(t => t.includes('被打醒了')) && !hasStatus(B2.units[1], 'sleep'), '昏睡目标受击即醒并照常挨打');
+
+  // 混乱：敌我不分，随机攻击场上其他单位
+  const c = makeHeroState('混'); c.sect = 'huasheng'; c.spd = 50; c.atk = 30;
+  const cp = makeGuardian('monkey', '猴精', 1);
+  const B3 = startBattle(c, cp, [monsterAt('wildDog', 1)], 7);
+  B3.rng = () => 0.0;
+  const petHp = B3.units[1].hp, myHp3 = B3.units[0].hp;
+  command(B3, { type: 'skill', skillId: 'hunluan1', target: B3.units[2] });
+  // 命中当回合敌人即陷入混乱：出手时放弃原先的攻击，改打我方（rng=0 → 池中第 0 个 = 主角）
+  ok(hasStatus(B3.units[2], 'confuse') && B3.log.some(t => t.includes('当头棒喝')), '当头棒喝命中：敌人混乱');
+  ok(B3.log.some(t => t.includes('敌我不分')) && B3.units[0].hp < myHp3 && petHp > 0, '混乱单位敌我不分，转打我方');
+  ok(B3.log.every(t => !t.includes('野狗攻击 → 猴精')), '混乱单位的随机目标由 rng 决定（本例打中主角）');
+
+  // 中毒：每回合按气血上限掉血，封印中照常毒发（冰毒双修）
+  const p = makeHeroState('毒娘子', { race: 'ren', role: 'feiyan' }); p.sect = 'nver'; p.spd = 50;
+  const B4 = startBattle(p, null, [monsterAt('turtle', 1)], 7);
+  B4.rng = () => 0.0;
+  const tHp = B4.units[1].hp;
+  command(B4, { type: 'skill', skillId: 'shidu1', target: B4.units[1] });
+  const tick = Math.round(B4.units[1].maxHp * 0.08);
+  ok(hasStatus(B4.units[1], 'poison') && B4.units[1].hp === tHp - tick && B4.log.some(t => t.includes('毒发')), `中毒：回合末按 8% 气血上限掉血（-${tick}）`);
+  ok(B4.log.some(t => t.includes('蛇蝎美人')), '战报含毒法术名');
+  // 重复施毒：比例与回合取较大者
+  B4.units[0].mp = 99;
+  command(B4, { type: 'skill', skillId: 'shidu3', target: B4.units[1] });
+  ok(B4.units[1].st.poisonPct === 0.10 && B4.units[1].st.poison === 3, '同类状态重复施放：取较高比例与较长回合');
+  // 冰毒双修：封印中的目标仍会毒发
+  const sd = makeHeroState('冰毒', { role: 'feiyan' }); sd.lv = 8; sd.sect = 'datang'; sd.spd = 50;
+  const B7 = startBattle(sd, null, [monsterAt('turtle', 1)], 7);
+  B7.rng = () => 0.0;
+  command(B7, { type: 'skill', skillId: 'fengyin', target: B7.units[1] });
+  B7.units[1].st.poison = 2; B7.units[1].st.poisonPct = 0.1;
+  const h7 = B7.units[1].hp;
+  tickStatuses(B7);
+  ok(B7.units[1].hp === h7 - 12 && hasStatus(B7.units[1], 'seal'), '封印中的目标照常毒发（冰毒双修）');
+
+  // 中毒可致死并判胜
+  const pk = makeHeroState('毒杀', { race: 'ren', role: 'feiyan' }); pk.sect = 'nver'; pk.spd = 50; pk.atk = 1;
+  const B5 = startBattle(pk, null, [monsterAt('wildDog', 1)], 7);
+  B5.units[1].hp = 2;
+  B5.rng = () => 0.0;
+  command(B5, { type: 'skill', skillId: 'shidu1', target: B5.units[1] });
+  ok(B5.phase === 'win' && B5.log.some(t => t.includes('毒发倒地')), '毒发致死判定战斗胜利');
+}
+
+section('战斗状态：仙法 / 震慑 / 增益 / BOSS 定身');
+{
+  // 四系仙法：按法术威力结算，威力高于同等级物理攻击
+  const x = makeHeroState('雷子', { race: 'xian' }); x.lv = 5; x.sect = 'tiangong'; x.spd = 50;
+  const B = startBattle(x, null, [monsterAt('wildDog', 1)], 7);
+  B.rng = () => 0.5;
+  const e0 = B.units[1].hp;
+  command(B, { type: 'skill', skillId: 'lei1', target: B.units[1] });
+  const spellDmg = e0 - B.units[1].hp;
+  ok(spellDmg > 0 && B.log.some(t => t.includes('雷霆万钧')), '雷法单体命中并写入战报');
+  const Bp = startBattle(x, null, [monsterAt('wildDog', 1)], 7);
+  Bp.rng = () => 0.5;
+  const e1 = Bp.units[1].hp;
+  command(Bp, { type: 'attack', target: Bp.units[1] });
+  ok(spellDmg > e1 - Bp.units[1].hp, `仙法伤害（${spellDmg}）高于同等级普攻（${e1 - Bp.units[1].hp}）`);
+  ok(B.units[0].mp === x.mp - 12, '雷法耗蓝 12');
+  // 全体仙法
+  const x2 = makeHeroState('水官', { race: 'xian' }); x2.lv = 5; x2.sect = 'longgong'; x2.spd = 50;
+  const B2 = startBattle(x2, null, [monsterAt('wildDog', 1), monsterAt('treant', 1)], 7);
+  const e2 = B2.units[1].hp + B2.units[2].hp;
+  B2.rng = () => 0.5;
+  command(B2, { type: 'skill', skillId: 'shui2' });
+  ok(B2.units[1].hp + B2.units[2].hp < e2 && B2.log.some(t => t.includes('翻江倒海')), '翻江倒海命中敌方全体');
+
+  // 震慑：按当前气血 / 法力百分比削减
+  const m = makeHeroState('判官', { race: 'mo' }); m.sect = 'difu'; m.spd = 50;
+  const B3 = startBattle(m, null, [monsterAt('wildDog', 1)], 7);
+  B3.rng = () => 0.5;
+  const w0 = B3.units[1];
+  command(B3, { type: 'skill', skillId: 'zhen1', target: w0 });
+  ok(w0.hp === 40 - Math.floor(40 * 0.12) && w0.mp === 10 - Math.floor(10 * 0.12), '吸星大法：削减目标 12% 当前气血与法力');
+  ok(B3.log.some(t => t.includes('吸星大法')), '战报含震慑法术名');
+
+  // 增益：加攻 / 加防 / 加速
+  const g = makeHeroState('牛魔', { race: 'mo' }); g.sect = 'mowang'; g.spd = 50; g.atk = 40;
+  const gp = makeGuardian('monkey', '猴精', 1);
+  const B4 = startBattle(g, gp, [monsterAt('treant', 1)], 7);
+  const hu = B4.units[0];
+  B4.rng = () => 0.5;
+  command(B4, { type: 'skill', skillId: 'gong1', target: hu });
+  ok(Math.abs(effAtk(hu) - 50) < 1e-9 && hu.st.buffAtkT > 0, '牛虱阵：目标攻击 +25%');
+  const tHp = B4.units[2].hp;
+  command(B4, { type: 'attack', target: B4.units[2] });
+  const dealt = tHp - B4.units[2].hp;
+  const dealtNoBuff = Math.max(1, Math.round(40 * 1.0 * 1.0 - 5 * 0.6));
+  ok(dealt === Math.min(tHp, 47) && dealt > dealtNoBuff, `加攻后普攻更痛（${dealt} > 无增益 ${dealtNoBuff}）`);
+  ok(B4.log.some(t => t.includes('牛虱阵')), '战报含加攻法术名');
+  // 加速：改变出手顺序（魔族基础敏捷 9 → ×1.3）
+  const sp = makeHeroState('快腿', { race: 'mo' }); sp.sect = 'shituo';
+  const B5 = startBattle(sp, null, [monsterAt('bandit', 2)], 7);
+  B5.rng = () => 0.0;
+  command(B5, { type: 'skill', skillId: 'su1', target: B5.units[0] });
+  ok(Math.abs(effSpd(B5.units[0]) - 9 * 1.3) < 1e-9, '疾风诀：速度 +30%（9 → 11.7）');
+  // 加防：受到的伤害 -25%（敌方山贼敏 9 < 主角 10，本回合主角先手加防）
+  const f = makeHeroState('蛛女', { race: 'mo', role: 'humei' }); f.sect = 'pansi'; f.spd = 10;
+  const B6 = startBattle(f, null, [monsterAt('bandit', 2)], 7);
+  B6.rng = () => 0.5;
+  command(B6, { type: 'skill', skillId: 'fang1', target: B6.units[0] });
+  const lost = B6.units[0].maxHp - B6.units[0].hp;
+  const raw = Math.round(monsterAt('bandit', 2).atk * 1.0 - f.def * 0.6);   // rng 0.5 → 浮动系数 1.0
+  ok(B6.units[0].st.buffDef === 25 && lost === Math.round(raw * 0.75), `天罗地网减伤 25%（受伤 ${lost} = 裸伤 ${raw} × 0.75）`);
+  ok(B6.units[0].st.buffDefT === 2 && B6.units[0].st.buffDef === 25, '增益回合数递减，未耗尽仍生效');
+  tickStatuses(B6); tickStatuses(B6);
+  ok(B6.units[0].st.buffDefT === 0 && B6.units[0].st.buffDef === 0, '增益回合数耗尽后失效');
+}
+
+section('BOSS 定身法');
+{
+  // 美猴王之影：放过天生技后两成概率念定身法（封印我方）
+  const h = makeHeroState('闯山');
+  let i = 0; const seq = [0.9, 0.1, 0.0];
+  const B = startBattle(h, null, [{ ...monsterAt('monkeyKing', 3), boss: true }], 7);
+  B.rng = () => seq[i++ % seq.length];
+  command(B, { type: 'guard' });
+  ok(hasStatus(B.units[0], 'seal') && B.log.some(t => t.includes('定身法')), '美猴王之影念定身法封住我方');
+  // 可被抵抗：人族抗性 15% → 命中率 0.3，rng 0.5 抵抗
+  const B2 = startBattle(makeHeroState('抗封'), null, [{ ...monsterAt('monkeyKing', 3), boss: true }], 7);
+  B2.rng = () => 0.5;
+  command(B2, { type: 'guard' });
+  ok(!hasStatus(B2.units[0], 'seal') && B2.units[0].resist === RACES.ren.resist, '定身法可被抵抗（战斗单位带种族抗性）');
+  // 被封印的主角无法行动
+  const B3 = startBattle(makeHeroState('被封'), null, [{ ...monsterAt('monkeyKing', 3), boss: true }], 7);
+  let k = 0; const seq3 = [0.9, 0.1, 0.0];
+  B3.rng = () => seq3[k++ % seq3.length];
+  command(B3, { type: 'guard' });
+  ok(hasStatus(B3.units[0], 'seal'), '主角被封印');
+  const bossHp = B3.units[1].hp;
+  B3.rng = () => 0.9;
+  command(B3, { type: 'attack', target: B3.units[1] });
+  ok(B3.units[1].hp === bossHp && B3.log.some(t => t.includes('被封印，动弹不得')), '被封印的主角无法行动');
+}
+
+section('属性点分配');
+{
+  const h = makeHeroState('加点');
+  const hp0 = h.maxHp, mp0 = h.maxMp, atk0 = h.atk, spd0 = h.spd;
+  ok(allocAttr(h, 'gut').ok && h.maxHp === hp0 + 5 && h.hp === hp0 + 5 && h.points === POINTS_INITIAL - 1, '根骨 +1：气血上限 +5 并补满增量');
+  ok(allocAttr(h, 'spirit').ok && allocAttr(h, 'str').ok && allocAttr(h, 'agi').ok, '灵性 / 力量 / 敏捷各 +1');
+  ok(h.maxMp === mp0 + 4 && h.atk === atk0 + 2 && h.spd === spd0 + 1, '人族每点加成：灵性 +4 法力 / 力量 +2 攻击 / 敏捷 +1 速度');
+  ok(h.attrs.gut === 1 && h.attrs.str === 1 && h.points === 1, '已分配属性计入 attrs，潜能递减');
+  allocAttr(h, 'gut'); allocAttr(h, 'gut');
+  ok(h.points === 0 && h.attrs.gut === 2 && !allocAttr(h, 'gut').ok && h.attrs.gut === 2, '潜能耗尽后不能再分配');
+  ok(!allocAttr(h, 'nope').ok, '未知属性安全拒绝');
+  // 种族侧重
+  ok(attrGain('xian', 'spirit').maxMp === 6 && attrGain('mo', 'str').atk === 3 && attrGain('mo', 'gut').maxHp === 6, '各族每点加成侧重不同');
+  ok(spellPower({ lv: 5, race: 'xian', attrs: { spirit: 0 } }) === 27 && spellPower({ lv: 5, race: 'xian', attrs: { spirit: 4 } }) === 35, '法术威力 = 12 + 等级×3 + 灵性（仙族每点 +2）');
+  ok(spellPower({ lv: 5, race: 'mo', attrs: { spirit: 4 } }) === 31, '其余种族灵性每点 +1');
+}
+
+import { buildSkillPick, hitAlly, statusChips } from '../src/render/battle.js';
+import { attrPlusRect, SECT_PANEL, SECT_JOIN_BTN, sectCardRect, sectCardState } from '../src/render/ui.js';
+import { SELECT_RACE_TABS, selectRoleRect } from '../src/render/title.js';
+import { sectsFor } from '../src/core/sect.js';
+import { RELEASE, RELEASE_NAME } from '../src/core/constants.js';
+
+section('界面回归：三界归宗（布局 / 命中 / 徽记 / 立绘）');
+{
+  const within = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+  const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const view = { x: 0, y: 0, w: VIEW_W, h: VIEW_H };
+  ok(VERSION === '0.10.0' && RELEASE === '0.27.0' && RELEASE_NAME === '钱庄当铺', '发布版本号与版本名同步更新（当前 0.27.0），存档兼容版本保持 0.10.0');
+  // 创建角色
+  ok(SELECT_RACE_TABS.length === 3 && SELECT_RACE_TABS.map(t => t.id).join() === RACE_ORDER.join() && SELECT_RACE_TABS.every(t => within(t, view)), '创建角色：人 / 仙 / 魔三个种族页签按序排列且在视口内');
+  const info = { x: 236, y: 92, w: 268, h: 176 }; // drawSelect 右侧属性面板
+  ok(SELECT_RACE_TABS.every(t => t.y + t.h <= info.y) && !overlap(SELECT_RACE_TABS[0], SELECT_RACE_TABS[1]), '种族页签在属性面板上方且互不重叠');
+  const rr = rolesFor('mo').map((_, i) => selectRoleRect(i));
+  ok(rr.length === 2 && rr.every(r => within(r, view) && !overlap(r, NAME_BOX) && !overlap(r, NAME_BTN)) && !overlap(rr[0], rr[1]), '角色按钮在视口内、不压名号输入框与确认按钮');
+  // 人物面板加点按钮
+  const plus = ATTR_ORDER.map(attrPlusRect);
+  ok(plus.every(r => within(r, PERSON_PANEL)), '人物面板：四个加点按钮都在面板内');
+  ok(!plus.some((a, i) => plus.some((b, j) => i < j && overlap(a, b))), '加点按钮互不重叠');
+  // 拜师面板
+  ok(sectsFor('ren').length === 4 && sectsFor('xian').length === 4 && sectsFor('mo').length === 4, '每个种族四个门派（共十二）');
+  const cards = [0, 1, 2, 3].map(sectCardRect);
+  ok(cards.every(c => within(c, SECT_PANEL)) && !cards.some((a, i) => cards.some((b, j) => i < j && overlap(a, b))), '拜师面板：四张门派卡片在面板内且互不重叠');
+  ok(within(SECT_JOIN_BTN, SECT_PANEL) && !cards.some(c => overlap(c, SECT_JOIN_BTN)), '拜入门下按钮在卡片下方、不与卡片重叠');
+  const novice = makeHeroState('新手');
+  ok(!sectCardState(novice, SECTS.datang).ok && !!sectCardState(novice, SECTS.datang).reason, '等级不足时门派卡片不可选并给出原因');
+  const lady = makeHeroState('飞燕', { race: 'ren', role: 'feiyan' });
+  const man = makeHeroState('剑侠');
+  gainXp(lady, 240, false); gainXp(man, 240, false);
+  ok(lady.lv === 3 && sectCardState(lady, SECTS.nver).ok && !sectCardState(man, SECTS.nver).ok, '3 级女角可入女儿村，男角不可（传女不传男）');
+  joinSect(man, 'datang');
+  ok(!sectCardState(man, SECTS.fangcun).ok && sectCardState(man, SECTS.datang).ok === false, '已拜师后不能再改投他派');
+  // 战斗法术子菜单
+  const h8 = makeHeroState('菜单');
+  gainXp(h8, 80 * 8 * 7 / 2, false);
+  h8.sect = 'nver';
+  const pick = buildSkillPick(h8, 12);
+  ok(pick.btns.map(b => b.id).join() === 'wushuang,shidu1,shidu2,shidu3', '女儿村 8 级法术子菜单：无双一击 + 三段毒');
+  ok(pick.btns[0].ok === false && pick.btns[1].ok === true, '法力不足的招式标记为不可用（15 MP > 12，10 MP 可用）');
+  ok(pick.y >= 0 && pick.y + pick.h <= BATTLE_MENU.y && pick.btns.every(b => within(b, pick)), '法术子菜单贴在命令菜单上方，按钮都在子菜单内');
+  ok(pick.btns.every(b => ['enemy', 'enemies', 'ally', 'allies', 'self'].includes(b.target)) && pick.btns[2].target === 'enemies', '子菜单每项带目标类型（万毒攻心 = 敌方全体）');
+  // 我方目标命中（增益法术）
+  const heroCv = { width: 26, height: 52 }, petCv = { width: 22, height: 26 };
+  const fakeS = {
+    hero: { side0: heroCv, side1: heroCv, down0: heroCv }, pet: { side0: petCv, side1: petCv, down0: petCv },
+    monsters: { treant: { width: 26, height: 36 }, wildDog: { width: 28, height: 18 } },
+  };
+  const hb = startBattle(makeHeroState('命中'), null, [monsterAt('treant', 1), monsterAt('wildDog', 1)], 7);
+  const hp0 = unitPos(hb, hb.units[0]), ep0 = unitPos(hb, hb.units[1]);
+  ok(hitAlly(hb, hp0.x, hp0.y - 20, fakeS) === hb.units[0], '点击命中我方主角');
+  ok(hitAlly(hb, ep0.x, ep0.y - 20, fakeS) === null && hitAlly(hb, VIEW_W / 2, 240, fakeS) === null, '点击敌方或留白处不命中我方');
+  hb.units[0].alive = false;
+  ok(hitAlly(hb, hp0.x, hp0.y - 20, fakeS) === null, '倒下的我方单位不可被选为目标');
+  // 状态徽记
+  const su = { st: makeStatus() };
+  ok(statusChips({}).length === 0 && statusChips(su).length === 0, '无状态时不画徽记');
+  Object.assign(su.st, { poison: 2, seal: 1, buffAtk: 25, buffAtkT: 3, buffSpd: 15, buffSpdT: 0 });
+  ok(statusChips(su).map(c => c.key).join() === 'seal,poison,atk', '徽记顺序：封 / 眠 / 乱 / 毒 在前、增益在后，回合耗尽的增益不显示');
+  ok(statusChips(su)[0].turns === 1 && statusChips(su)[2].buff === true, '徽记带剩余回合数，增益徽记带 buff 标记');
+  // 角色立绘
+  const mz = ROLES.mengzhuang.look, hm = ROLES.humei.look;
+  ok(!!mz.horns && paintHero('down', 0, mz).some(r => r.c === mz.horns), '猛壮士立绘：头顶双角');
+  ok(!!hm.ears && paintHero('down', 0, hm).some(r => r.c === hm.ears), '狐美人立绘：头顶狐耳');
+  const sig = ro => JSON.stringify(paintHero('down', 0, ro.look));
+  ok(new Set(Object.values(ROLES).map(sig)).size === Object.keys(ROLES).length, '六角色像素立绘各不相同');
+}
+
+import {
+  deposit, withdraw, sellItem, storeItem, takeItem, stayInn, defeatLoss, innCost, sellPrice,
+  bagEntries, storageEntries, bankOf, PAWN_SLOTS, BAG_SLOTS, BANK_STEPS,
+} from '../src/core/economy.js';
+import {
+  bankBtnRect, bankBtnAction, BANK_PANEL, BANK_BTN_LABEL, PAWN_TAB, pawnRowRect, pawnColRowRect, PAWN_PAGE, pawnPageCount,
+  PAWN_PANEL, GUARD_PAGE, GUARD_PER_PAGE, guardPageCount, guardReleaseRect,
+} from '../src/render/ui.js';
+
+section('钱庄当铺（v0.27.0：存取 / 出售寄存 / 住店 / 战败折损 / 守护栏翻页）');
+{
+  const within = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+  const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const noPairOverlap = rs => !rs.some((a, i) => rs.some((b, j) => i < j && overlap(a, b)));
+  const mk = (extra = {}) => { const h = makeHeroState('财主'); Object.assign(h, { gold: 350, bank: 1200, items: { '金创药': 5, '回魔丹': 2 } }, extra); return h; };
+  // 钱庄
+  const b = mk();
+  ok(deposit(b, 100).ok && b.gold === 250 && bankOf(b) === 1300, '存入 100：随身减少、存款增加');
+  ok(withdraw(b, 1000).ok && b.gold === 1250 && bankOf(b) === 300, '取出 1000');
+  ok(deposit(b, 'all').ok && b.gold === 0 && bankOf(b) === 1550, '存全部：随身清零');
+  ok(withdraw(b, 10000).ok && bankOf(b) === 0 && b.gold === 1550, '取款超过存款时取出全部');
+  const broke = makeHeroState('空档');
+  broke.gold = 0;
+  ok(!withdraw(b, 100).ok && !deposit(broke, 100).ok, '没有存款取不出、没有银两存不进');
+  ok(BANK_STEPS.length === 2 && bankOf(makeHeroState('新档')) === 0, '新档没有存款（旧档缺字段按 0 处理）');
+  // 当铺
+  ok(sellPrice('金创药') === 9 && sellPrice('回魔丹') === 7 && sellPrice('蟠桃') === 180 && sellPrice('山贼情报') === 18, '收货价 = 原价六成（四舍五入；杂货铺情报按货架价）');
+  const c = mk();
+  const r = sellItem(c, '金创药', 2);
+  ok(r.ok && r.gain === 18 && c.gold === 368 && c.items['金创药'] === 3, '卖出 2 个金创药得 18 文');
+  ok(!sellItem(c, '蟠桃').ok && !sellItem(c, '不存在').ok && c.gold === 368, '没有的物品不能卖');
+  ok(sellItem(c, '回魔丹', 99).count === 2 && c.items['回魔丹'] === 0, '卖出数量超过持有量时全部卖出');
+  const s1 = storeItem(c, '金创药');
+  ok(s1.ok && c.items['金创药'] === 2 && c.storage['金创药'] === 1, '寄存 1 个金创药进行囊');
+  const t1 = takeItem(c, '金创药');
+  ok(t1.ok && c.items['金创药'] === 3 && c.storage['金创药'] === 0, '从库房取回 1 个');
+  ok(!takeItem(c, '回魔丹').ok && !storeItem(c, '回魔丹').ok, '库房没有的取不回、行囊没有的存不进');
+  // 容量
+  const full = mk({ items: {}, storage: {} });
+  for (let i = 0; i < PAWN_SLOTS; i++) { full.items['物' + i] = 1; storeItem(full, '物' + i); }
+  ok(storageEntries(full).length === PAWN_SLOTS && !storeItem(full, '新物').ok, `当铺寄存上限 ${PAWN_SLOTS} 格（按种类计）`);
+  const bagFull = mk({ items: {}, storage: {} });
+  for (let i = 0; i < BAG_SLOTS; i++) { bagFull.items['物' + i] = 1; }
+  bagFull.storage['库中物'] = 3;
+  ok(bagEntries(bagFull).length === BAG_SLOTS && !takeItem(bagFull, '库中物').ok, `行囊上限 ${BAG_SLOTS} 格：满时取不回新种类`);
+  bagFull.storage['物0'] = 2;
+  ok(takeItem(bagFull, '物0').ok && bagFull.items['物0'] === 2, '行囊已满时，已有种类仍可取回叠加');
+  ok(bagEntries(mk({ items: { '金创药': 2, '回魔丹': 0 } })).length === 1, '行囊清单忽略数量为 0 的条目');
+  // 客栈
+  const trav = mk({ hp: 10, mp: 1 });
+  const roster = [makeGuardian('monkey', '猴精', 2)];
+  roster[0].hp = 1;
+  ok(innCost(trav) === 10 + trav.lv * 4, '住店费 = 10 + 等级×4');
+  const inn = stayInn(trav, roster, 0.84);
+  ok(inn.ok && trav.hp === trav.maxHp && trav.mp === trav.maxMp && roster[0].hp === roster[0].maxHp && trav.gold === 350 - innCost(trav), '住店：主角与守护气血法力回满，扣房钱');
+  ok(Math.abs(inn.sleepPhase - 0.27) < 1e-9, '子时住店睡到次日卯时（相位推进 0.27）');
+  ok(stayInn(trav, [], 0.10).sleepPhase === 0 && Math.abs(stayInn(trav, [], 0.5).sleepPhase - 0.61) < 1e-9, '已在清晨不再睡；午时住店睡到次日卯时');
+  const poor = makeHeroState('穷');
+  poor.gold = 0;
+  const poorHp = poor.hp;
+  ok(!stayInn(poor, [], 0.5).ok && poor.hp === poorHp, '银两不足不能住店');
+  // 战败折损
+  const d = mk();
+  ok(defeatLoss(d) === 35 && d.gold === 315 && bankOf(d) === 1200, '战败折损随身银两 10%，钱庄存款不受影响');
+  ok(defeatLoss(mk({ gold: 9 })) === 0, '随身不足 10 文不折损');
+  // 界面布局
+  const bankBtns = BANK_BTN_LABEL.map((_, i) => bankBtnRect(i));
+  ok(bankBtns.length === 6 && bankBtns.every(r => within(r, BANK_PANEL)) && noPairOverlap(bankBtns), '钱庄：六个存取按钮在面板内且互不重叠');
+  ok(bankBtnAction(0).op === 'deposit' && bankBtnAction(0).amount === 100 && bankBtnAction(2).amount === 'all' && bankBtnAction(5).op === 'withdraw' && bankBtnAction(5).amount === 'all', '存取按钮动作：上排存、下排取，末列为全部');
+  ok(within(PAWN_TAB.sell, PAWN_PANEL) && within(PAWN_TAB.store, PAWN_PANEL) && !overlap(PAWN_TAB.sell, PAWN_TAB.store), '当铺：出售 / 寄存两个页签在面板内且互不重叠');
+  const sellRows = [0, 1, 2, 3, 4, 5].map(pawnRowRect);
+  const bagCols = [0, 1, 2, 3, 4, 5].map(i => pawnColRowRect('bag', i));
+  const storeCols = [0, 1, 2, 3, 4, 5].map(i => pawnColRowRect('store', i));
+  ok(sellRows.every(r => within(r, PAWN_PANEL)) && noPairOverlap(sellRows), '当铺出售页：6 行物品栏在面板内且互不重叠');
+  ok(bagCols.every(r => within(r, PAWN_PANEL)) && storeCols.every(r => within(r, PAWN_PANEL)) && noPairOverlap(bagCols) && noPairOverlap(storeCols) && !bagCols.some(a => storeCols.some(b => overlap(a, b))), '当铺寄存页：行囊 / 库房两列在面板内、互不重叠');
+  const pageBtns = [PAWN_PAGE.sell.prev, PAWN_PAGE.sell.next, PAWN_PAGE.bag.prev, PAWN_PAGE.bag.next, PAWN_PAGE.store.prev, PAWN_PAGE.store.next];
+  ok(pageBtns.every(r => within(r, PAWN_PANEL) && r.y >= PAWN_TAB.sell.y + PAWN_TAB.sell.h && r.y + r.h <= sellRows[0].y), '当铺翻页钮落在页签与物品行之间，不压页签');
+  ok(!overlap(PAWN_PAGE.sell.prev, PAWN_TAB.store) && !overlap(PAWN_PAGE.bag.prev, PAWN_TAB.store), '出售页 / 行囊列翻页钮不与「寄存」页签重叠');
+  ok(PAWN_PAGE.bag.next.x + PAWN_PAGE.bag.next.w <= storeCols[0].x && PAWN_PAGE.store.next.x + PAWN_PAGE.store.next.w <= PAWN_PANEL.x + PAWN_PANEL.w, '寄存页两列翻页钮各在自己的列内');
+  ok(pawnPageCount(0) === 1 && pawnPageCount(6) === 1 && pawnPageCount(7) === 2, '当铺分页：每页 6 行');
+  // 守护栏翻页 / 放生
+  ok(GUARD_PER_PAGE === 4 && guardPageCount(0) === 1 && guardPageCount(4) === 1 && guardPageCount(5) === 2 && guardPageCount(8) === 2 && guardPageCount(9) === 3, '守护栏每页 4 只的分页数');
+  ok(within(GUARD_PAGE.prev, GUARD_PANEL) && within(GUARD_PAGE.next, GUARD_PANEL) && !overlap(GUARD_PAGE.prev, GUARD_PAGE.next), '守护栏翻页按钮在面板内');
+  ok([0, 1, 2, 3].every(i => within(guardReleaseRect(i), guardRowRect(i))), '放生按钮落在对应守护行内');
+  // 西市三位掌柜
+  const innNpc = CHANGAN_NPCS.find(n => n.inn), bankNpc = CHANGAN_NPCS.find(n => n.bank), pawnNpc = CHANGAN_NPCS.find(n => n.pawn);
+  ok(!!innNpc && !!bankNpc && !!pawnNpc && innNpc.name.includes('客栈') && bankNpc.name.includes('钱庄') && pawnNpc.name.includes('当铺'), '长安西市：客栈 / 钱庄 / 当铺三位掌柜挂上了服务标记');
+  ok(!bankNpc.dialog.join('').includes('日后开放') && !pawnNpc.dialog.join('').includes('暂不收当'), '钱庄 / 当铺台词不再是「日后开放」的占位');
 }
 
 console.log('');

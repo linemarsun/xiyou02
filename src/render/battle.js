@@ -3,8 +3,8 @@
 // 与 core/battle.js 的状态机配合：命令菜单 / 目标选择命中区导出给 main.js。
 
 import { VIEW_W, VIEW_H } from '../core/constants.js';
-import { SKILL, defaultRole } from '../core/battle.js';
-import { HERO_SKILLS, heroSkillsFor } from '../core/skill.js';
+import { defaultRole, STATUS_INFO } from '../core/battle.js';
+import { spellDef, spellsFor } from '../core/sect.js';
 import { seeded } from '../core/pixel.js';
 import { drawVignette } from './game.js';
 
@@ -100,6 +100,8 @@ function unitGeometry(B, u, S, time) {
   const phase = idx * 1.7 + (u.side === 'enemy' ? 0.9 : 0.3);
   const bob = u.act ? 0 : Math.round(Math.sin(time * (u.side === 'enemy' ? 2.5 : 2.2) + phase) * (u.side === 'enemy' ? 1.4 : 1.1));
   let ox = 0, oy = 0;
+  if (u.st && u.st.confuse > 0 && !u.act) ox += Math.round(Math.sin(time * 9 + idx * 2.1) * 2);   // 混乱：左右晃神
+  if (u.st && u.st.sleep > 0) oy += 3;                                                             // 昏睡：身子矮一截
   if (u.act) {
     const toU = B.units[u.act.to];
     const tp = toU ? unitPos(B, toU) : p;
@@ -121,13 +123,27 @@ function unitGeometry(B, u, S, time) {
   return { p, cv, w, h, dx, dy, ox, oy, bob };
 }
 
-// 命中：敌人单位（用于目标选择）
+// 命中：某个单位的点击区（脚底锚点 + 精灵包围盒外扩）
+function hitUnit(u, mx, my, B, S) {
+  const p = unitPos(B, u);
+  const { w, h } = unitDrawSize(B, u, S);
+  return mx >= p.x - w / 2 - 5 && mx <= p.x + w / 2 + 5 && my >= p.y - h - 10 && my <= p.y + 8;
+}
+
+// 命中：敌人单位（攻击 / 捕捉 / 敌方法术的目标选择）
 export function hitEnemy(B, mx, my, S) {
   for (const u of B.units) {
     if (u.side !== 'enemy' || !u.alive) continue;
-    const p = unitPos(B, u);
-    const { w, h } = unitDrawSize(B, u, S);
-    if (mx >= p.x - w / 2 - 5 && mx <= p.x + w / 2 + 5 && my >= p.y - h - 10 && my <= p.y + 8) return u;
+    if (hitUnit(u, mx, my, B, S)) return u;
+  }
+  return null;
+}
+
+// 命中：我方单位（v0.26.0：加攻 / 加防 / 加速等增益法术的目标选择）
+export function hitAlly(B, mx, my, S) {
+  for (const u of B.units) {
+    if (u.side !== 'ally' || !u.alive) continue;
+    if (hitUnit(u, mx, my, B, S)) return u;
   }
   return null;
 }
@@ -196,7 +212,8 @@ function themeFor(zone) { return THEMES[zone] || THEMES.east; }
 
 /* ===================== 主入口 ===================== */
 
-/** 主战斗绘制。G: {battle, sprites, mouse, time, targeting, heroName, items, zone} */
+/** 主战斗绘制。G: {battle, sprites, mouse, time, targeting, spellId, heroName, items, zone, hero}
+ *  targeting：'attack' | 'capture' | 'enemy'（敌方法术）| 'ally'（我方增益法术） */
 export function drawBattle(ctx, G) {
   const { battle: B, sprites: S, mouse, time } = G;
   if (!B) return;
@@ -213,13 +230,14 @@ export function drawBattle(ctx, G) {
   const geo = new Map();
   for (const u of B.units) geo.set(u, unitGeometry(B, u, S, time));
 
-  // 3) 悬停目标（命中区随新阵型自动重算）
-  const hoverEnemy = (G.targeting && mouse && mouse.inside) ? hitEnemy(B, mouse.x, mouse.y, S) : null;
+  // 3) 悬停目标（命中区随新阵型自动重算；增益法术选我方）
+  const tg = G.targeting;
+  const hoverU = (tg && mouse && mouse.inside) ? (tg === 'ally' ? hitAlly(B, mouse.x, mouse.y, S) : hitEnemy(B, mouse.x, mouse.y, S)) : null;
 
   // 4) 单位（按 y 排序：远 → 近）
   const sorted = B.units.filter(u => u.alive).sort((a, b) => unitPos(B, a).y - unitPos(B, b).y);
   const activeU = B.phase === 'command' ? B.units[0] : null;
-  for (const u of sorted) drawUnit(ctx, B, u, time, geo.get(u), activeU, hoverEnemy);
+  for (const u of sorted) drawUnit(ctx, B, u, time, geo.get(u), activeU, hoverU);
 
   // 5) 刀光 / 绳索特效，飘字
   drawFx(ctx, B, geo);
@@ -666,16 +684,18 @@ function drawMotes(ctx, time, T, zone) {
 
 /* ===================== 单位绘制 ===================== */
 
-function silhouette(cv) {
-  if (cv._sil) return cv._sil;
+// 纯色剪影（受击白闪 / 封印冰壳 / 中毒紫晕），按颜色缓存
+function silhouette(cv, color = '#fff6e2') {
+  const cache = cv._sil || (cv._sil = {});
+  if (cache[color]) return cache[color];
   const c = document.createElement('canvas');
   c.width = cv.width; c.height = cv.height;
   const x = c.getContext('2d');
   x.drawImage(cv, 0, 0);
   x.globalCompositeOperation = 'source-in';
-  x.fillStyle = '#fff6e2';
+  x.fillStyle = color;
   x.fillRect(0, 0, cv.width, cv.height);
-  cv._sil = c;
+  cache[color] = c;
   return c;
 }
 
@@ -722,6 +742,8 @@ function drawUnit(ctx, B, u, time, g, activeU, hoverU) {
   if (u.flash > 0) {
     drawSprite(ctx, silhouette(g.cv), g.dx, g.dy, g.w, g.h, mirror, Math.min(0.85, u.flash * 3.4));
   }
+  // 战斗状态表现（v0.26.0）：封印冰壳 / 中毒紫晕 / 昏睡 Zzz / 混乱星旋
+  if (u.st) drawStatusAura(ctx, u, g, time, mirror);
   // 目标悬停：四角金框
   if (hoverU === u) drawTargetBrackets(ctx, g, time);
   // 名牌 + 血条（队伍 ≥4 人时自动收紧为小巧名牌，避免多行互相遮挡）
@@ -729,8 +751,106 @@ function drawUnit(ctx, B, u, time, g, activeU, hoverU) {
   const many = sideCount >= 4;
   const active = activeU === u && B.phase === 'command';
   drawPlate(ctx, u, g, many, active);
+  // 状态 / 增益徽记（敌方在血条右侧，我方在左侧，避免出屏）
+  if (u.st) drawStatusChips(ctx, u, g, many);
   // 行动箭头（主角回合；人物在后排，头顶始终无遮挡）
   if (active) drawActionArrow(ctx, g, time);
+}
+
+// 状态光环：封印 = 冰蓝剪影壳 + 脚下冰晶；中毒 = 紫晕 + 冒泡；昏睡 = 头顶 Zzz；混乱 = 绕头星旋
+function drawStatusAura(ctx, u, g, time, mirror = false) {
+  const st = u.st;
+  const cx = g.dx + g.w / 2 + (g.ox || 0) * 0.2;
+  const top = g.dy + (g.oy || 0) * 0.3;
+  if (st.seal > 0) {
+    // 冰壳随时间结霜（前 0.4s 由淡到浓）
+    const a = Math.min(0.62, 0.3 + (time * 1.7) % 1 * 0.32);
+    drawSprite(ctx, silhouette(g.cv, '#a8dcff'), g.dx, g.dy, g.w, g.h, mirror, a);
+    ctx.fillStyle = 'rgba(214,240,255,0.85)';
+    for (let i = 0; i < 4; i++) {
+      const ix = g.dx + Math.round((g.w * (0.18 + i * 0.22)));
+      const ih = 3 + ((i * 7) % 4);
+      ctx.fillRect(ix, g.dy + g.h - ih - 1, 1, ih);
+      ctx.fillRect(ix - 1, g.dy + g.h - 2, 3, 1);
+    }
+  }
+  if (st.poison > 0) {
+    drawSprite(ctx, silhouette(g.cv, '#c88ae0'), g.dx, g.dy, g.w, g.h, mirror, 0.26);
+    ctx.fillStyle = 'rgba(208,138,232,0.9)';
+    for (let i = 0; i < 3; i++) {
+      const ph = (time * 0.8 + i * 0.37) % 1;
+      const bx = cx - g.w * 0.3 + ((i * 37) % 11) * g.w * 0.05 + Math.sin(time * 3 + i * 2) * 2;
+      const by = g.dy + g.h * (0.75 - ph * 0.55);
+      const r = 1 + Math.round(ph * 2);
+      ctx.fillRect(Math.round(bx) - r, Math.round(by) - r, r * 2, r * 2);
+    }
+  }
+  if (st.sleep > 0) {
+    ctx.font = `bold 10px ${FONT}`;
+    ctx.textAlign = 'center';
+    for (let i = 0; i < 3; i++) {
+      const ph = (time * 0.7 + i * 0.33) % 1;
+      const zx = g.dx + g.w * 0.78 + ph * 10;
+      const zy = top + 4 - ph * 16;
+      ctx.globalAlpha = Math.sin(Math.PI * ph) * 0.95;
+      ctx.fillStyle = '#d8d2ff';
+      ctx.fillText('z', Math.round(zx), Math.round(zy + 8));
+    }
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'left';
+  }
+  if (st.confuse > 0) {
+    const hy = top + 2;
+    for (let i = 0; i < 3; i++) {
+      const ang = time * 4 + (i * TAU) / 3;
+      const sx = cx + Math.cos(ang) * g.w * 0.36;
+      const sy = hy + Math.sin(ang) * 3 - 2;
+      ctx.fillStyle = i === 0 ? '#ffe0a0' : 'rgba(255,176,112,0.9)';
+      ctx.fillRect(Math.round(sx) - 1, Math.round(sy) - 3, 2, 6);
+      ctx.fillRect(Math.round(sx) - 3, Math.round(sy) - 1, 6, 2);
+    }
+  }
+}
+
+// 状态徽记：控制类（封 / 眠 / 乱 / 毒）与增益类（攻 / 防 / 速）小方牌，带剩余回合点数
+const CHIP_ORDER = ['seal', 'sleep', 'confuse', 'poison'];
+const CHIP_TEXT = { seal: '封', sleep: '眠', confuse: '乱', poison: '毒', atk: '攻', def: '防', spd: '速' };
+const BUFF_COLOR = { atk: '#ff9a6a', def: '#8ac8ff', spd: '#9ae08a' };
+export function statusChips(u) {
+  const st = u.st;
+  if (!st) return [];
+  const out = [];
+  for (const k of CHIP_ORDER) if (st[k] > 0) out.push({ key: k, text: CHIP_TEXT[k], color: STATUS_INFO[k].color, turns: st[k] });
+  for (const b of ['atk', 'def', 'spd']) {
+    const amt = st['buff' + b.charAt(0).toUpperCase() + b.slice(1)] || 0;
+    const t = st['buff' + b.charAt(0).toUpperCase() + b.slice(1) + 'T'] || 0;
+    if (amt > 0 && t > 0) out.push({ key: b, text: CHIP_TEXT[b], color: BUFF_COLOR[b], turns: t, buff: true });
+  }
+  return out;
+}
+function drawStatusChips(ctx, u, g, compact) {
+  const chips = statusChips(u);
+  if (!chips.length) return;
+  const enemy = u.side === 'enemy';
+  const bw = compact ? (u.boss ? 46 : 32) : (u.boss ? 58 : 44);
+  const cx = Math.round(g.p.x + (g.ox || 0) * 0.55);
+  const by = Math.round(g.dy - (compact ? 7 : 10));
+  const sz = compact ? 8 : 9;
+  chips.slice(0, 4).forEach((c, i) => {
+    const x = enemy ? cx + bw / 2 + 3 + i * (sz + 2) : cx - bw / 2 - 3 - sz - i * (sz + 2);
+    ctx.fillStyle = 'rgba(10,7,5,0.86)';
+    ctx.fillRect(x - 1, by - 1, sz + 2, sz + 2);
+    ctx.fillStyle = c.buff ? 'rgba(40,52,34,0.95)' : 'rgba(34,20,40,0.95)';
+    ctx.fillRect(x, by, sz, sz);
+    ctx.strokeStyle = c.color;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, by + 0.5, sz - 1, sz - 1);
+    ctx.font = `bold ${sz - 1}px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = c.color;
+    ctx.fillText(c.text, x + sz / 2, by + sz - 1);
+    ctx.textAlign = 'left';
+  });
 }
 
 function drawTargetBrackets(ctx, g, time) {
@@ -821,12 +941,281 @@ function drawFx(ctx, B, geo) {
     const t = Math.min(1, e.t / e.dur);
     if (e.kind === 'aoe') { drawAoe(ctx, sideCenter(B, e.side), t); continue; }
     if (e.kind === 'shield') { drawShield(ctx, sideCenter(B, e.side), t); continue; }
+    if (e.kind === 'elem') { drawElem(ctx, B, geo, e, t); continue; }
+    if (e.kind === 'buff') {
+      const b = B.units[e.to], gb = geo.get(b);
+      if (gb) drawBuff(ctx, gb, e.buff, t);
+      continue;
+    }
     const a = B.units[e.from], b = B.units[e.to];
     const ga = geo.get(a), gb = geo.get(b);
     if (!a || !b || !ga || !gb) continue;
     if (e.kind === 'slash') drawSlash(ctx, ga, gb, t);
     else if (e.kind === 'rope') drawRope(ctx, ga, gb, t);
+    else if (e.kind === 'drain') drawDrain(ctx, ga, gb, t);
+    else if (e.kind === 'seal' || e.kind === 'sleep' || e.kind === 'confuse' || e.kind === 'poison') drawControlFx(ctx, e.kind, ga, gb, t);
   }
+}
+
+/* ===================== v0.26.0 法术特效：四系仙法 / 震慑 / 增益 / 控制 ===================== */
+
+// 四系配色：core 亮芯 / glow 辉光（rgb，用于 lighter 叠加）
+const ELEM_COLORS = {
+  lei:  { core: '#f6f2ff', glow: '168,140,255', spark: '#c8b4ff' },
+  shui: { core: '#e4f6ff', glow: '74,160,255', spark: '#a8dcff' },
+  huo:  { core: '#fff0b0', glow: '255,122,42', spark: '#ffb060' },
+  feng: { core: '#f2ffe4', glow: '120,208,136', spark: '#c8f0b0' },
+};
+function chest(g) { return { x: g.p.x + (g.ox || 0) * 0.4, y: g.p.y - g.h * 0.5 + (g.oy || 0) * 0.4 }; }
+
+// 单体：自施法者射向目标；全体：自天顶落向各目标
+function drawElem(ctx, B, geo, e, t) {
+  const col = ELEM_COLORS[e.elem] || ELEM_COLORS.lei;
+  if (e.targets) {
+    e.targets.forEach((i, k) => {
+      const gb = geo.get(B.units[i]);
+      if (gb) drawElemBolt(ctx, { x: gb.p.x + 26, y: gb.p.y - gb.h - 86 }, gb, e.elem, col, t, k * 3 + 1);
+    });
+    return;
+  }
+  const ga = geo.get(B.units[e.from]), gb = geo.get(B.units[e.to]);
+  if (!ga || !gb) return;
+  drawElemBolt(ctx, chest(ga), gb, e.elem, col, t, e.to + 1);
+}
+
+// 一道元素束：前 45% 行进（按系别变形），之后在目标处爆开
+function drawElemBolt(ctx, from, gb, elem, col, t, seed) {
+  const to = chest(gb);
+  const arrive = 0.45;
+  const p = Math.min(1, t / arrive);
+  const hx = from.x + (to.x - from.x) * p;
+  const hy = from.y + (to.y - from.y) * p - Math.sin(Math.PI * p) * (elem === 'shui' || elem === 'feng' ? 22 : 6);
+  const rnd = seeded(seed * 97 + 13);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  if (p < 1) {
+    // 拖尾：雷 = 锯齿折线，水 = 波浪曲线，火 = 渐宽光带，风 = 旋转月牙
+    const N = 9;
+    const pts = [];
+    for (let i = 0; i <= N; i++) {
+      const q = Math.max(0, p - i * 0.055);
+      const x = from.x + (to.x - from.x) * q;
+      const y = from.y + (to.y - from.y) * q - Math.sin(Math.PI * q) * (elem === 'shui' || elem === 'feng' ? 22 : 6);
+      const j = (1 - i / N);
+      let jx = 0, jy = 0;
+      if (elem === 'lei') { jx = (rnd() - 0.5) * 12 * j; jy = (rnd() - 0.5) * 12 * j; }
+      else if (elem === 'shui') { jy = Math.sin(q * 16 + seed) * 5 * j; }
+      else if (elem === 'feng') { jx = Math.cos(q * 14 + seed) * 7 * j; jy = Math.sin(q * 14 + seed) * 7 * j; }
+      pts.push({ x: x + jx, y: y + jy, j });
+    }
+    for (const [lw, style] of [[9, `rgba(${col.glow},0.22)`], [4, `rgba(${col.glow},0.75)`]]) {
+      ctx.strokeStyle = style;
+      ctx.lineWidth = lw;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      pts.forEach((q, i) => { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
+      ctx.stroke();
+    }
+    if (elem === 'lei') {
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      pts.forEach((q, i) => { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
+      ctx.stroke();
+    } else if (elem === 'huo') {
+      // 火球头 + 火星
+      const fg = ctx.createRadialGradient(hx, hy, 1, hx, hy, 13);
+      fg.addColorStop(0, 'rgba(255,248,210,0.95)');
+      fg.addColorStop(0.4, `rgba(${col.glow},0.75)`);
+      fg.addColorStop(1, `rgba(${col.glow},0)`);
+      ctx.fillStyle = fg;
+      ctx.beginPath(); ctx.arc(hx, hy, 13, 0, TAU); ctx.fill();
+      for (let i = 0; i < 6; i++) {
+        const a = -Math.PI * 0.5 + (rnd() - 0.5) * 2.4;
+        ctx.fillStyle = col.spark;
+        ctx.fillRect(Math.round(pts[pts.length - 1].x + Math.cos(a) * (4 + rnd() * 9)), Math.round(pts[pts.length - 1].y + Math.sin(a) * (4 + rnd() * 9) + 6), 2, 2);
+      }
+    } else if (elem === 'shui' || elem === 'feng') {
+      // 水珠 / 风刃：沿轨迹散落
+      for (let i = 1; i < pts.length; i += 2) {
+        ctx.fillStyle = col.core;
+        const s = elem === 'shui' ? [2, 3] : [4, 1];
+        ctx.fillRect(Math.round(pts[i].x - s[0] / 2), Math.round(pts[i].y - s[1] / 2), s[0], s[1]);
+      }
+      ctx.fillStyle = col.core;
+      ctx.beginPath(); ctx.arc(hx, hy, 4, 0, TAU); ctx.fill();
+    } else {
+      ctx.fillStyle = col.core;
+      ctx.beginPath(); ctx.arc(hx, hy, 4, 0, TAU); ctx.fill();
+    }
+  } else {
+    // 命中爆裂：径向辉光 + 系别碎片
+    const k = 1 - (t - arrive) / (1 - arrive);          // 1 → 0
+    const R = (22 + 30 * (1 - k)) * (gb.h / 50);
+    const bg = ctx.createRadialGradient(to.x, to.y, 1, to.x, to.y, R);
+    bg.addColorStop(0, `rgba(255,255,255,${(0.85 * k).toFixed(3)})`);
+    bg.addColorStop(0.35, `rgba(${col.glow},${(0.55 * k).toFixed(3)})`);
+    bg.addColorStop(1, `rgba(${col.glow},0)`);
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.arc(to.x, to.y, R, 0, TAU); ctx.fill();
+    const n = elem === 'lei' ? 7 : 10;
+    for (let i = 0; i < n; i++) {
+      const a = rnd() * TAU;
+      const d = R * (0.4 + rnd() * 0.6) * (1.2 - k * 0.4);
+      const x = to.x + Math.cos(a) * d, y = to.y + Math.sin(a) * d * 0.7;
+      ctx.fillStyle = `rgba(${col.glow},${(0.9 * k).toFixed(3)})`;
+      if (elem === 'lei') ctx.fillRect(Math.round(x), Math.round(y), 2, 6);
+      else if (elem === 'huo') ctx.fillRect(Math.round(x), Math.round(y), 3, 3);
+      else if (elem === 'shui') ctx.fillRect(Math.round(x - 2), Math.round(y), 5, 1);
+      else ctx.fillRect(Math.round(x - 3), Math.round(y), 6, 1);
+    }
+    // 雷：主闪 电柱一瞬
+    if (elem === 'lei' && k > 0.55) {
+      ctx.strokeStyle = `rgba(255,255,255,${((k - 0.55) * 2.2).toFixed(3)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      let ly = to.y - 70, lx = to.x + 10;
+      ctx.moveTo(lx, ly);
+      while (ly < to.y) { ly += 12; lx = to.x + (rnd() - 0.5) * 18; ctx.lineTo(lx, ly); }
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+// 震慑：紫黑魂气自目标流向施法者，目标脚下收束暗环
+function drawDrain(ctx, ga, gb, t) {
+  const a = chest(ga), b = chest(gb);
+  const env = Math.sin(Math.PI * Math.min(1, t * 1.05));
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  // 暗环
+  ctx.strokeStyle = `rgba(196,120,255,${(0.75 * env).toFixed(3)})`;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(gb.p.x, gb.p.y - 1, (26 - 12 * t) * (gb.w / 40 + 0.6), 7, 0, 0, TAU);
+  ctx.stroke();
+  // 魂气
+  for (let i = 0; i < 9; i++) {
+    const q = (t * 1.25 + i * 0.111) % 1;
+    const x = b.x + (a.x - b.x) * q + Math.sin(q * 9 + i * 2.3) * 9;
+    const y = b.y + (a.y - b.y) * q - Math.sin(Math.PI * q) * 20;
+    const r = 1.2 + Math.sin(Math.PI * q) * 2.2;
+    ctx.fillStyle = `rgba(214,150,255,${(0.85 * env).toFixed(3)})`;
+    ctx.fillRect(Math.round(x - r), Math.round(y - r), Math.round(r * 2), Math.round(r * 2));
+  }
+  ctx.restore();
+}
+
+// 增益：脚下光环 + 上升箭头气流（攻红 / 防蓝 / 速绿）
+function drawBuff(ctx, g, buff, t) {
+  const c = BUFF_COLOR[buff] || BUFF_COLOR.atk;
+  const env = Math.sin(Math.PI * Math.min(1, t * 1.1));
+  const cx = g.p.x, base = g.p.y;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.strokeStyle = c;
+  ctx.globalAlpha = 0.8 * env;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(cx, base - 1, (g.w * 0.5 + 6) * (0.7 + 0.5 * t), (g.w * 0.18 + 3) * (0.7 + 0.5 * t), 0, 0, TAU);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  for (let i = 0; i < 5; i++) {
+    const q = (t * 1.2 + i * 0.2) % 1;
+    const x = cx - g.w * 0.38 + (g.w * 0.76 * ((i * 3) % 5)) / 4 + Math.sin(t * 6 + i * 1.9) * 2;
+    const y = base - 2 - q * (g.h + 6);
+    const al = Math.sin(Math.PI * q) * env;
+    ctx.fillStyle = c;
+    ctx.globalAlpha = al;
+    const s = 3;
+    ctx.beginPath();
+    ctx.moveTo(x, y - s); ctx.lineTo(x + s, y + s * 0.4); ctx.lineTo(x - s, y + s * 0.4);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+// 控制法术命中特效：封印冰晶汇聚 / 昏睡月牙 Zzz / 混乱问号星旋 / 中毒毒液泼洒
+function drawControlFx(ctx, kind, ga, gb, t) {
+  const b = chest(gb);
+  const head = { x: gb.p.x, y: gb.dy + gb.h * 0.18 };
+  const env = Math.sin(Math.PI * Math.min(1, t * 1.05));
+  const rnd = seeded(909);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  if (kind === 'seal') {
+    // 六枚冰晶自外向内汇聚，收束成一圈冰环
+    for (let i = 0; i < 6; i++) {
+      const ang = (i * TAU) / 6 + 0.4;
+      const d = (54 - 46 * Math.min(1, t * 1.5)) * (gb.h / 50 + 0.4);
+      const x = b.x + Math.cos(ang) * d, y = b.y + Math.sin(ang) * d * 0.75;
+      ctx.fillStyle = `rgba(200,236,255,${(0.95 * env).toFixed(3)})`;
+      ctx.save();
+      ctx.translate(x, y); ctx.rotate(ang);
+      ctx.fillRect(-1, -6, 2, 12);
+      ctx.fillRect(-3, -1, 6, 2);
+      ctx.restore();
+    }
+    if (t > 0.35) {
+      ctx.strokeStyle = `rgba(160,220,255,${(0.8 * env).toFixed(3)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(b.x, b.y, (18 + 22 * (t - 0.35)) * (gb.h / 50 + 0.4), (18 + 22 * (t - 0.35)) * 0.5, 0, 0, TAU);
+      ctx.stroke();
+    }
+  } else if (kind === 'sleep') {
+    // 月牙 + 三枚 Z 字飘向目标头顶
+    ctx.strokeStyle = `rgba(200,196,255,${(0.9 * env).toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(b.x + 10, b.y - 26, 9, Math.PI * 0.35, Math.PI * 1.35);
+    ctx.stroke();
+    ctx.font = `bold 11px ${FONT}`;
+    ctx.textAlign = 'center';
+    for (let i = 0; i < 3; i++) {
+      const q = (t * 1.1 + i * 0.3) % 1;
+      ctx.fillStyle = `rgba(216,210,255,${(Math.sin(Math.PI * q) * env).toFixed(3)})`;
+      ctx.fillText('Z', Math.round(head.x - 16 + q * 30), Math.round(head.y - 4 - q * 10));
+    }
+    ctx.textAlign = 'left';
+  } else if (kind === 'confuse') {
+    // 问号绕头旋转 + 橙色星点
+    ctx.font = `bold 11px ${FONT}`;
+    ctx.textAlign = 'center';
+    for (let i = 0; i < 3; i++) {
+      const ang = t * 7 + (i * TAU) / 3;
+      const x = head.x + Math.cos(ang) * 18, y = head.y - 6 + Math.sin(ang) * 5;
+      ctx.fillStyle = `rgba(255,190,110,${(0.95 * env).toFixed(3)})`;
+      ctx.fillText('?', Math.round(x), Math.round(y));
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = rnd() * TAU, d = 20 + rnd() * 20;
+      ctx.fillStyle = `rgba(255,220,150,${(0.8 * env).toFixed(3)})`;
+      ctx.fillRect(Math.round(b.x + Math.cos(a) * d * (1 - t * 0.4)), Math.round(b.y + Math.sin(a) * d * 0.6 * (1 - t * 0.4)), 2, 2);
+    }
+    ctx.textAlign = 'left';
+  } else if (kind === 'poison') {
+    // 毒液自上泼洒 + 溅起的毒泡
+    for (let i = 0; i < 12; i++) {
+      const q = Math.min(1, t * 1.6 - i * 0.03);
+      if (q <= 0) continue;
+      const x = b.x + (rnd() - 0.5) * gb.w * 1.1;
+      const y = head.y - 34 + q * (gb.h * 0.7);
+      ctx.fillStyle = `rgba(196,120,230,${(0.9 * env).toFixed(3)})`;
+      ctx.fillRect(Math.round(x), Math.round(y), 2, 3);
+    }
+    for (let i = 0; i < 6; i++) {
+      const q = (t * 1.3 + i * 0.17) % 1;
+      ctx.fillStyle = `rgba(170,230,120,${(Math.sin(Math.PI * q) * env).toFixed(3)})`;
+      const r = 1 + Math.round(Math.sin(Math.PI * q) * 2.4);
+      ctx.fillRect(Math.round(b.x - gb.w * 0.35 + ((i * 29) % 13) * gb.w * 0.055) - r, Math.round(gb.p.y - 6 - q * gb.h * 0.6) - r, r * 2, r * 2);
+    }
+  }
+  ctx.restore();
 }
 
 function drawSlash(ctx, ga, gb, t) {
@@ -1109,36 +1498,51 @@ function drawBattleUI(ctx, B, G, time) {
   else if (B.phase === 'win' || B.phase === 'lose' || B.phase === 'fled') drawResultPanel(ctx, B, time);
 }
 
-export function buildSkillPick(heroLv, heroMp) {
+// 技能选择子菜单（命令菜单上方）：基础招式 + 本门法术，按等级解锁，MP 不足灰化；3 列网格，最多 6 格两行
+// 返回 btns 元素 {id, name, mp, kind, target, ok, x, y, w, h}；target 相对施法者（enemy / enemies / ally / allies / self）
+export function buildSkillPick(hero, heroMp) {
   SKILL_PICK.btns = [];
-  const skills = heroSkillsFor(heroLv);
+  const ids = spellsFor(hero).slice(0, 6);
+  const cols = 3, pitchX = 152, bw = 146, bh = 27, pitchY = bh + 5;
+  const rows = Math.max(1, Math.ceil(ids.length / cols));
   SKILL_PICK.x = BATTLE_MENU.x + 10;
-  SKILL_PICK.y = BATTLE_MENU.y - 46;
   SKILL_PICK.w = BATTLE_MENU.w - 20;
-  SKILL_PICK.h = 40;
-  skills.forEach((id, i) => {
-    const def = HERO_SKILLS[id];
-    SKILL_PICK.btns.push({ id, name: def.name, mp: def.mp, ok: heroMp >= def.mp,
-      x: SKILL_PICK.x + 6 + i * 152, y: SKILL_PICK.y + 7, w: 146, h: 27 });
+  SKILL_PICK.h = rows * pitchY + 1;
+  SKILL_PICK.y = BATTLE_MENU.y - SKILL_PICK.h - 6;
+  ids.forEach((id, i) => {
+    const def = spellDef(id);
+    SKILL_PICK.btns.push({ id, name: def.name, mp: def.mp, kind: def.kind, target: def.target || 'enemy', ok: heroMp >= def.mp,
+      x: SKILL_PICK.x + 6 + (i % cols) * pitchX, y: SKILL_PICK.y + 6 + Math.floor(i / cols) * pitchY, w: bw, h: bh });
   });
   return SKILL_PICK;
 }
 
+// 目标类型小标：单 = 单体敌人，群 = 敌方全体，己 = 我方单体，全 = 我方全体，自 = 自身
+const TARGET_TAG = { enemy: '单', enemies: '群', ally: '己', allies: '全', self: '自' };
+const TARGET_COLOR = { enemy: '#ffb4a2', enemies: '#ff9a7a', ally: '#a8e8a0', allies: '#8ae08a', self: '#c8c0ff' };
+
 function drawSkillPick(ctx, B, G) {
   const P = SKILL_PICK;
   if (!P.btns.length) return;
+  const mouse = G.mouse || { inside: false, x: -1, y: -1 };
   bevelPanel(ctx, P.x, P.y, P.w, P.h, 6, 'rgba(46,34,20,0.97)', 'rgba(14,10,6,0.97)', 'rgba(160,130,60,0.8)');
   for (const b of P.btns) {
-    ctx.fillStyle = b.ok ? 'rgba(201,162,39,0.16)' : 'rgba(60,52,40,0.6)';
+    const hover = mouse.inside && mouse.x >= b.x && mouse.x <= b.x + b.w && mouse.y >= b.y && mouse.y <= b.y + b.h;
+    ctx.fillStyle = !b.ok ? 'rgba(60,52,40,0.6)' : hover ? 'rgba(201,162,39,0.34)' : 'rgba(201,162,39,0.16)';
     ctx.fillRect(b.x, b.y, b.w, b.h);
-    ctx.strokeStyle = b.ok ? 'rgba(201,162,39,0.75)' : 'rgba(110,100,80,0.5)';
+    ctx.strokeStyle = !b.ok ? 'rgba(110,100,80,0.5)' : hover ? '#ffe9a0' : 'rgba(201,162,39,0.75)';
     ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
     ctx.font = `11px ${FONT}`;
     ctx.textAlign = 'left';
     ctx.fillStyle = b.ok ? '#f4df9a' : '#8a8068';
     ctx.fillText(b.name, b.x + 8, b.y + 17);
+    ctx.textAlign = 'right';
     ctx.fillStyle = b.ok ? '#9cc4ff' : '#6e88a0';
-    ctx.fillText(b.mp + ' MP', b.x + b.w - 8, b.y + 17);
+    ctx.fillText(b.mp + ' MP', b.x + b.w - 22, b.y + 17);
+    ctx.font = `9px ${FONT}`;
+    ctx.fillStyle = b.ok ? (TARGET_COLOR[b.target] || '#c8c0a8') : '#6e6a5c';
+    ctx.fillText(TARGET_TAG[b.target] || '', b.x + b.w - 8, b.y + 16);
+    ctx.textAlign = 'left';
   }
 }
 
@@ -1157,11 +1561,14 @@ function drawCommandPanel(ctx, B, G) {
   // 提示行
   ctx.font = `10.5px ${FONT}`;
   ctx.textAlign = 'left';
+  const spellName = G.spellId && spellDef(G.spellId) ? spellDef(G.spellId).name : '';
   const tip = G.skillPicking
-    ? '选择要施展的门派技能……（点击空白处取消）'
-    : G.targeting
-      ? (G.targeting === 'capture' ? '请点击要捕捉的妖物（残血更容易收服）……' : '请点击要攻击的敌人……')
-      : `${G.heroName || ''} 的回合，请下达指令`;
+    ? '选择要施展的招式 / 法术……（点击空白处取消）'
+    : G.targeting === 'ally'
+      ? `请点击要施展${spellName}的我方单位……`
+      : G.targeting
+        ? (G.targeting === 'capture' ? '请点击要捕捉的妖物（残血更容易收服）……' : `请点击${spellName ? spellName + '的' : '要攻击的'}目标……`)
+        : `${G.heroName || ''} 的回合，请下达指令`;
   ctx.fillStyle = G.targeting ? '#ffe08a' : '#c8b282';
   ctx.fillText(tip, M.x + 14, M.y + 17);
   // 右侧 MP 条 + 数值
@@ -1187,6 +1594,9 @@ function drawCommandPanel(ctx, B, G) {
   ctx.fillStyle = 'rgba(201,162,39,0.22)';
   ctx.fillRect(M.x + 8, M.y + 22, M.w - 16, 1);
 
+  // 可施展法术数（MP 足够的）
+  const hero = G.hero || { lv: 1, sect: null };
+  const castable = spellsFor(hero).filter(id => heroU && heroU.mp >= (spellDef(id).mp || 0)).length;
   // 按钮
   for (const b of M.btns) {
     const hover = mouse.inside && mouse.x >= b.x && mouse.x <= b.x + b.w && mouse.y >= b.y && mouse.y <= b.y + b.h;
@@ -1213,7 +1623,7 @@ function drawCommandPanel(ctx, B, G) {
 
     let label = b.label;
     let col = hover ? '#fff0c0' : '#ecdfbe';
-    if (b.id === 'skill') { label = `技能 ${SKILL.mp}蓝`; col = hover ? '#dce8ff' : '#b9cdf0'; }
+    if (b.id === 'skill') { label = `法术 ${castable}/${spellsFor(hero).length}`; col = hover ? '#dce8ff' : '#b9cdf0'; }
     if (b.id === 'item') { label = `金创药×${(G.items && G.items['金创药']) || 0}`; col = hover ? '#d6f0c8' : '#c2d8b0'; }
     if (b.id === 'capture') col = hover ? '#ffe0cc' : '#e3c2b0';
     if (b.id === 'guard') col = hover ? '#e6e0d0' : '#c8c0aa';

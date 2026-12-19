@@ -201,16 +201,24 @@ function addPlaque(cv, norm, W, H, plq, color = '#2a1c0c') {
   if (pl) cv.plaque = pl;
 }
 
-// 全量精灵缓存（每个地图构建一次）
-export function buildSprites(world, heroTint = null) {
-  const S = { hero: {}, pet: {}, npc: {}, tiles: {}, buildings: {}, decor: {}, monsters: {}, gates: {} };
-  // 角色（left=side 原始，right=镜像；heroTint = 装备外观覆盖色）
+// 主角全向帧（down / up / side + right 镜像）：世界精灵与选人立绘共用
+// v0.26.0：ov = 角色造型 + 装备穿戴覆盖色（sect.js heroLook）
+export function buildHeroFrames(ov) {
+  const hero = {};
   for (const dir of ['down', 'up', 'side']) {
     for (let ph = 0; ph < 6; ph++) {
-      S.hero[dir + ph] = makeSprite(normalize(paintHero(dir, ph, heroTint || undefined), HERO_W / 2, HERO_H));
+      hero[dir + ph] = makeSprite(normalize(paintHero(dir, ph, ov || undefined), HERO_W / 2, HERO_H));
     }
   }
-  for (let ph = 0; ph < 6; ph++) S.hero['right' + ph] = mirrorSprite(S.hero['side' + ph]);
+  for (let ph = 0; ph < 6; ph++) hero['right' + ph] = mirrorSprite(hero['side' + ph]);
+  return hero;
+}
+
+// 全量精灵缓存（每个地图构建一次）
+export function buildSprites(world, heroLook = null) {
+  const S = { hero: {}, pet: {}, npc: {}, tiles: {}, buildings: {}, decor: {}, monsters: {}, gates: {} };
+  // 角色（left=side 原始，right=镜像；heroLook = 角色造型 + 装备外观覆盖色）
+  S.hero = buildHeroFrames(heroLook);
   // 守护
   for (const dir of ['down', 'up', 'side']) {
     for (let ph = 0; ph < 6; ph++) {

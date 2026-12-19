@@ -1,9 +1,9 @@
 {
   "name": "dahuangxiyou3-pixel",
   "private": true,
-  "version": "0.25.0",
+  "version": "0.27.0",
   "type": "module",
-  "description": "大话西游3 端游像素风 Web 复刻（同人致敬项目）：剑侠客 + 守护猴精 + 复刻长安城（宫城/朱雀大街/东西市/曲江池）",
+  "description": "大话西游3 端游像素风 Web 复刻（同人致敬项目）：三族六角色 + 十二门派 + 守护 + 复刻长安城（宫城/朱雀大街/东西市/曲江池）",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

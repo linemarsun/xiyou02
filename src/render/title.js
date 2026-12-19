@@ -1,8 +1,9 @@
 // 标题界面与角色创建界面（夜景长安程序化背景 + 像素立绘）
 
-import { VIEW_W, VIEW_H, PAL, VERSION } from '../core/constants.js';
+import { VIEW_W, VIEW_H, PAL, RELEASE, RELEASE_NAME } from '../core/constants.js';
 import { noise, seeded } from '../core/pixel.js';
 import { HERO_W, HERO_H } from '../core/art_hero.js';
+import { RACES, RACE_ORDER, ROLES, rolesFor, JOIN_LV, POINTS_INITIAL, POINTS_PER_LEVEL } from '../core/sect.js';
 
 const FONT = '"KaiTi", "STKaiti", "FangSong", "SimSun", serif';
 
@@ -163,14 +164,22 @@ export function drawTitle(ctx, backdropCv, hasSave, hoverId) {
   // 版本
   ctx.font = `10px ${FONT}`;
   ctx.fillStyle = 'rgba(170,152,108,0.92)';
-  ctx.fillText(`v${VERSION}「重楼叠宇」· 含元殿 · 东西市 · 曲江池 · 东郊历练`, 8, VIEW_H - 7);
+  ctx.fillText(`v${RELEASE}「${RELEASE_NAME}」· 三族六角色 · 十二门派 · 封印 / 昏睡 / 混乱 / 中毒`, 8, VIEW_H - 7);
   ctx.textAlign = 'right';
   ctx.fillText('WASD 移动 · 鼠标点击行走', VIEW_W - 8, VIEW_H - 7);
   ctx.textAlign = 'left';
 }
 
-/** 角色创建界面（输入框与按钮由 HTML 层叠加，此处只画底座与提示） */
-export function drawSelect(ctx, heroIdleCv, nameText) {
+// 选人页种族页签与角色按钮命中区（v0.26.0 三界归宗；canvas 内绘制，main.js 做命中检测）
+export const SELECT_RACE_TABS = RACE_ORDER.map((id, i) => ({ id, label: RACES[id].name, x: 238 + i * 88, y: 66, w: 84, h: 20 }));
+export function selectRoleRect(i) { return { x: 52 + i * 80, y: 258, w: 72, h: 20 }; }
+
+/** 角色创建界面（v0.26.0：选种族 → 选角色 → 输名号；输入框与按钮由 HTML 层叠加，此处只画底座与提示）
+ *  sel: { race, role }；hover: 'race:<id>' | 'role:<id>' | null */
+export function drawSelect(ctx, heroIdleCv, nameText, sel = { race: 'ren', role: 'jianxia' }, hover = null) {
+  const race = RACES[sel.race] || RACES.ren;
+  const roles = rolesFor(race.id);
+  const role = ROLES[sel.role] && ROLES[sel.role].race === race.id ? ROLES[sel.role] : roles[0];
   // 背景（沿用夜色，加暗罩）
   ctx.fillStyle = 'rgba(8,6,4,0.55)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -181,10 +190,10 @@ export function drawSelect(ctx, heroIdleCv, nameText) {
   ctx.fillText('创 建 角 色', VIEW_W / 2, 38);
   ctx.font = `11px ${FONT}`;
   ctx.fillStyle = PAL.uiTextDim;
-  ctx.fillText('本期开放：剑侠客（人族 · 大唐官府）', VIEW_W / 2, 57);
+  ctx.fillText('先选种族与角色 · 入长安后到东市寻师门传送仙拜师学艺', VIEW_W / 2, 57);
   ctx.textAlign = 'left';
 
-  // 立绘（左区，4x 放大）
+  // 立绘（左区，3.5x 放大）
   const cx = 128, cy = 236, PS = 3.5;
   ctx.strokeStyle = 'rgba(201,162,39,0.5)';
   ctx.beginPath();
@@ -193,15 +202,45 @@ export function drawSelect(ctx, heroIdleCv, nameText) {
   ctx.fillStyle = 'rgba(201,162,39,0.12)';
   ctx.fill();
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(heroIdleCv, cx - HERO_W * PS / 2, cy - HERO_H * PS + 12, HERO_W * PS, HERO_H * PS);
-  ctx.font = `12px ${FONT}`;
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#f4df9a';
-  ctx.fillText('剑 侠 客', cx, cy + 34);
-  ctx.textAlign = 'left';
+  if (heroIdleCv) ctx.drawImage(heroIdleCv, cx - HERO_W * PS / 2, cy - HERO_H * PS + 12, HERO_W * PS, HERO_H * PS);
+
+  // 角色按钮（立绘下方）
+  roles.forEach((ro, i) => {
+    const b = selectRoleRect(i);
+    const on = ro.id === role.id;
+    const hov = hover === 'role:' + ro.id;
+    ctx.fillStyle = on ? 'rgba(120,84,30,0.95)' : hov ? 'rgba(74,56,24,0.95)' : 'rgba(42,32,16,0.92)';
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.strokeStyle = on ? '#ffe9a0' : 'rgba(201,162,39,0.6)';
+    ctx.lineWidth = on ? 1.5 : 1;
+    ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+    ctx.lineWidth = 1;
+    ctx.font = `12px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = on ? '#ffe9a0' : '#e8dcbc';
+    ctx.fillText(ro.name, b.x + b.w / 2, b.y + 15);
+    ctx.textAlign = 'left';
+  });
+
+  // 种族页签（右侧信息面板上方）
+  for (const t of SELECT_RACE_TABS) {
+    const on = t.id === race.id;
+    const hov = hover === 'race:' + t.id;
+    ctx.fillStyle = on ? 'rgba(120,84,30,0.95)' : hov ? 'rgba(74,56,24,0.95)' : 'rgba(42,32,16,0.92)';
+    ctx.fillRect(t.x, t.y, t.w, t.h);
+    ctx.strokeStyle = on ? '#ffe9a0' : 'rgba(201,162,39,0.6)';
+    ctx.lineWidth = on ? 1.5 : 1;
+    ctx.strokeRect(t.x + 0.5, t.y + 0.5, t.w - 1, t.h - 1);
+    ctx.lineWidth = 1;
+    ctx.font = `bold 12px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = on ? '#ffe9a0' : '#e8dcbc';
+    ctx.fillText(t.label, t.x + t.w / 2, t.y + 15);
+    ctx.textAlign = 'left';
+  }
 
   // 右侧属性面板
-  const px = 236, py = 76, pw = 268, ph = 186;
+  const px = 236, py = 92, pw = 268, ph = 176;
   ctx.fillStyle = 'rgba(16,12,8,0.88)';
   ctx.fillRect(px, py, pw, ph);
   ctx.strokeStyle = PAL.uiBorder;
@@ -210,22 +249,22 @@ export function drawSelect(ctx, heroIdleCv, nameText) {
   ctx.strokeRect(px + 2.5, py + 2.5, pw - 5, ph - 5);
   ctx.font = `12px ${FONT}`;
   const rows = [
-    ['种  族', '人 族'],
-    ['性  别', '男'],
-    ['门  派', '大唐官府'],
-    ['专  长', '横扫千军 · 后发制人'],
-    ['等  级', '0 级（创建后 1 级）'],
-    ['属  性', '体质 10 · 魔力 10 · 力量 10'],
-    ['         ', '耐力 10 · 敏捷 10'],
-    ['携行守护', '猴精（已随行）'],
-    ['出生地', '长安城 · 明德门广场'],
+    ['种  族', race.name + ' · ' + race.tagline],
+    ['角  色', role.name + ' · ' + (role.sex === 'f' ? '女' : '男') + ' · ' + role.weapon],
+    ['特  长', role.blurb],
+    ['师  承', `未拜师（Lv.${JOIN_LV} 可拜师）`],
+    ['气  血', String(race.base.maxHp)],
+    ['法  力', String(race.base.maxMp)],
+    ['攻  击', String(race.base.atk)],
+    ['防  御', String(race.base.def) + '　敏 ' + String(race.base.spd)],
+    ['初始潜能', `${POINTS_INITIAL} 点 · 每升一级再得 ${POINTS_PER_LEVEL} 点`],
   ];
   rows.forEach(([k, v], i) => {
     const yy = py + 25 + i * 17;
     ctx.fillStyle = PAL.uiTextDim;
     ctx.fillText(k, px + 16, yy);
     ctx.fillStyle = '#e8dcbc';
-    ctx.fillText(v, px + 80, yy);
+    ctx.fillText(v, px + 84, yy);
   });
   ctx.strokeStyle = 'rgba(110,86,40,0.7)';
   ctx.beginPath(); ctx.moveTo(px + 14, py + 34); ctx.lineTo(px + pw - 14, py + 34); ctx.stroke();
@@ -235,6 +274,9 @@ export function drawSelect(ctx, heroIdleCv, nameText) {
   ctx.fillRect(NAME_BOX.x, NAME_BOX.y, NAME_BOX.w, NAME_BOX.h);
   ctx.strokeStyle = PAL.uiBorderHi;
   ctx.strokeRect(NAME_BOX.x + 0.5, NAME_BOX.y + 0.5, NAME_BOX.w - 1, NAME_BOX.h - 1);
+  ctx.font = `10px ${FONT}`;
+  ctx.fillStyle = PAL.uiTextDim;
+  ctx.fillText('名 号', NAME_BOX.x - 34, NAME_BOX.y + 20);
   if (!nameText) {
     ctx.font = `12px ${FONT}`;
     ctx.fillStyle = 'rgba(154,138,96,0.7)';

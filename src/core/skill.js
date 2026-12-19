@@ -1,13 +1,14 @@
 // 技能体系 —— 人物门派技能（大唐官府）与守护天生技能（大话西游3 风格）
 // 纯数据 + 纯函数，Node 可直测。战斗表现（飘字/斩光/特效）由 battle.js 驱动。
 
-// —— 人物技能：随人物等级解锁，倍率随等级成长 ——
+// —— 人物技能：基础招式无双一击人人都会；安神诀 / 横扫千军为大唐官府招式（门派体系见 sect.js）——
+// target 语义相对施法者：enemy 单体敌人 / enemies 敌方全体 / self 自身；倍率随等级解锁、随等级成长
 export const HERO_SKILLS = {
-  wushuang: { name: '无双一击', mp: 15, mult: 1.8, kind: 'single', unlockLv: 1,
+  wushuang: { name: '无双一击', mp: 15, mult: 1.8, kind: 'single', target: 'enemy', unlockLv: 1,
     desc: '凝劲于锋，对单体造成 1.8 倍伤害' },
-  anshen:   { name: '安神诀',   mp: 0,  mult: 0,   kind: 'mana',  unlockLv: 3, heal: 30,
+  anshen:   { name: '安神诀',   mp: 0,  mult: 0,   kind: 'mana',  target: 'self', unlockLv: 3, heal: 30,
     desc: '凝神静气，恢复自身 30 点法力' },
-  hengsao:  { name: '横扫千军', mp: 25, mult: 1.1, kind: 'aoe',   unlockLv: 5,
+  hengsao:  { name: '横扫千军', mp: 25, mult: 1.1, kind: 'aoe',   target: 'enemies', unlockLv: 5,
     desc: '剑气纵横，对敌方全体造成 1.1 倍伤害' },
 };
 

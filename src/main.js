@@ -18,11 +18,20 @@ import { gearTintFor, makeGear, equipLoot } from './core/gear.js';
 import { forgeItem } from './core/gear.js';
 import { buildSprites, drawWorld } from './render/game.js';
 import { drawHUD, buildMinimap, ACTION_BAR, drawDialog, drawPersonPanel, drawBagPanel, bagItemRect, drawShopPanel, drawGuardiansPanel, shopRowRect, guardRowRect, drawWorldMap } from './render/ui.js';
+import { drawSectPanel, SECT_JOIN_BTN, sectCardRect, sectCardState, attrPlusRect } from './render/ui.js';
+import {
+  drawBankPanel, bankBtnRect, bankBtnAction, drawPawnPanel, PAWN_TAB, pawnRowRect, pawnColRowRect, PAWN_PAGE, pawnPageCount,
+  GUARD_PAGE, GUARD_PER_PAGE, guardPageCount, guardReleaseRect,
+} from './render/ui.js';
+import { deposit, withdraw, sellItem, storeItem, takeItem, stayInn, defeatLoss, innCost, bagEntries, storageEntries } from './core/economy.js';
 import { mapBtnRect, minimapRect } from './core/atlas.js';
-import { drawBattle, BATTLE_MENU, hitEnemy, SKILL_PICK, buildSkillPick } from './render/battle.js';
-import { HERO_SKILLS, heroSkillsFor } from './core/skill.js';
-import { drawTitle, drawSelect, paintTitleBackdrop, TITLE_BUTTONS, TITLE_BUTTONS_WITH_SAVE, NAME_BOX } from './render/title.js';
+import { drawBattle, BATTLE_MENU, hitEnemy, hitAlly, SKILL_PICK, buildSkillPick } from './render/battle.js';
+import { drawTitle, drawSelect, paintTitleBackdrop, TITLE_BUTTONS, TITLE_BUTTONS_WITH_SAVE, NAME_BOX, SELECT_RACE_TABS, selectRoleRect } from './render/title.js';
 import { makeSprite, normalize } from './render/sprites.js';
+import { buildHeroFrames } from './render/game.js';
+import {
+  RACE_ORDER, ROLES, rolesFor, sectsFor, SECTS, raceOf, roleOf, sectOf, spellDef, heroLook, migrateHero, joinSect, allocAttr, JOIN_LV, ATTR_ORDER,
+} from './core/sect.js';
 
 const SAVE_KEY = 'dahua3pixel_save_v2';
 const canvas = document.getElementById('stage');
@@ -67,6 +76,10 @@ const hero = Object.assign(makeActor(0, 0, 'up'), makeHeroState('剑侠客'));
 let roster = [makeGuardian('monkey', '猴精', 1)];
 let activeGuard = 0;
 let pet = attachActorFields(roster[0], 0, 0);
+// 角色创建页当前选择（v0.26.0：种族 → 角色）与立绘预览
+let sel = { race: 'ren', role: 'jianxia' };
+let selHover = null;
+let previewFrames = null;
 
 function attachActorFields(g, x, y) {
   if (g.x === undefined) {
@@ -105,10 +118,16 @@ const G = {
   shopData: null,       // {id, name, goods}
   shopRows: null,       // 商店行渲染数据
   battle: null,         // 战斗状态
-  targeting: null,      // 'attack' | 'skill' | 'capture'
+  targeting: null,      // 'attack' | 'capture' | 'enemy'（敌方法术选目标）| 'ally'（我方增益法术选目标）
   skillPicking: false,  // 战斗中技能选择子菜单
-  skillId: null,        // 待施展的人物技能 id
+  spellId: null,        // 待施展的招式 / 法术 id
+  sectPick: null,       // 拜师面板（师门传送仙）：{sel: 门派 id | null}
   travelConfirm: null,  // {npc, route, title, intro, cost, gold}
+  innConfirm: null,     // 客栈住店确认（v0.27.0）：{title, intro, cost, gold, ...}，沿用传送确认框
+  guardPage: 0,         // 守护栏翻页（v0.27.0）
+  guardRelease: null,   // 待确认放生的守护下标（再点一次确认；null = 无）
+  pawnTab: 'sell',      // 当铺页签：'sell' 出售 | 'store' 寄存（v0.27.0）
+  pawnPageBag: 0, pawnPageStore: 0, // 当铺行囊 / 库房分页
   worldMap: false,      // 天下舆图浮层（全局地图）
   fade: 0,              // 转场黑幕 alpha
 };
@@ -123,16 +142,18 @@ let battle = null;
 const trail = [];
 
 /* ---------- 地图切换 ---------- */
+// 主角精灵外观：角色造型 + 装备穿戴覆盖色
+function heroLookNow() { return heroLook(hero, gearTintFor(hero)); }
+
 function switchMap(mapId, sx, sy, sdir) {
   world = buildWorld(mapId);
-  if (!SPR_CACHE[mapId]) { SPR_CACHE[mapId] = buildSprites(world, gearTintFor(hero)); MINIMAP_CACHE[mapId] = buildMinimap(world); }
+  if (!SPR_CACHE[mapId]) { SPR_CACHE[mapId] = buildSprites(world, heroLookNow()); MINIMAP_CACHE[mapId] = buildMinimap(world); }
   sprites = SPR_CACHE[mapId];
   minimapCv = MINIMAP_CACHE[mapId];
   G.minimapCv = minimapCv;
-  npcs = world.npcs.map(n => ({
-    ...makeActor(n.x, n.y, n.dir),
-    name: n.name, skin: n.skin, dialog: n.dialog, shop: n.shop,
-  }));
+  // 保留 NPC 的全部标记（shop / travel / boss / sectGate …）：旧版只拷贝 name/skin/dialog/shop，
+  // 导致车夫船夫的付费传送与美猴王之影 BOSS 在对话翻完后触发不了
+  npcs = world.npcs.map(n => ({ ...n, ...makeActor(n.x, n.y, n.dir) }));
   G.npcs = npcs;
   hero.x = sx !== undefined ? sx : world.spawn.x;
   hero.y = sy !== undefined ? sy : world.spawn.y;
@@ -231,7 +252,7 @@ function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
 /* ---------- 存档 ---------- */
 function rebuildHeroSprites() {
-  SPR_CACHE[world.id] = buildSprites(world, gearTintFor(hero));
+  SPR_CACHE[world.id] = buildSprites(world, heroLookNow());
   sprites = SPR_CACHE[world.id]; // G.sprites 是 getter，自动跟随
 }
 
@@ -242,6 +263,8 @@ function saveGame() {
       roster: roster.map(g => ({ ...g })), activeGuard,
       lv: hero.lv, xp: hero.xp, hp: hero.hp, mp: hero.mp,
       gold: hero.gold, items: hero.items, weapon: hero.weapon, gear: hero.gear || null, quests: hero.quests,
+      race: hero.race, role: hero.role, sect: hero.sect, attrs: hero.attrs, points: hero.points, // v0.26.0 三界归宗
+      bank: hero.bank || 0, storage: hero.storage || {}, // v0.27.0 钱庄存款 / 当铺寄存
       v: VERSION, ts: Date.now(),
     }));
   } catch (e) { /* 忽略隐私模式 */ }
@@ -259,6 +282,12 @@ function applySave(save) {
   hero.mp = save.mp != null ? save.mp : hero.maxMp;
   hero.gold = save.gold != null ? save.gold : hero.gold;
   hero.items = save.items || hero.items;
+  hero.bank = save.bank > 0 ? save.bank : 0;            // v0.27.0 钱庄存款（旧档无此字段 = 0）
+  hero.storage = save.storage && typeof save.storage === 'object' ? save.storage : {}; // 当铺寄存
+  // 种族 / 角色 / 门派 / 潜能（v0.26.0；旧档由 migrateHero 补默认：人族·剑侠客·大唐官府）
+  hero.race = save.race; hero.role = save.role; hero.sect = save.sect;
+  hero.attrs = save.attrs; hero.points = save.points;
+  migrateHero(hero);
 
   hero.gear = save.gear || makeGear();
   if (!hero.weapon && hero.gear.weapon) hero.weapon = hero.gear.weapon;
@@ -285,9 +314,17 @@ let save = loadSave();
 
 function toSelect() {
   state = 'select';
+  sel = { race: 'ren', role: rolesFor('ren')[0].id };
+  selHover = null;
+  refreshPreview();
   nameLayer.classList.add('show');
   nameInput.value = '';
   setTimeout(() => nameInput.focus(), 50);
+}
+// 选人页立绘预览：只重建主角帧（不重铺整张地图精灵）
+function refreshPreview() {
+  const role = ROLES[sel.role] || rolesFor(sel.race)[0];
+  previewFrames = buildHeroFrames(role.look);
 }
 function leaveSelect() { nameLayer.classList.remove('show'); }
 
@@ -296,8 +333,9 @@ function startGame(name, fromSave) {
     applySave(save);
   } else {
     if (name) { hero.name = name; G.heroName = name; }
-    // 新档重置状态
-    Object.assign(hero, makeHeroState(hero.name));
+    // 新档重置状态（按创建页选择的种族 / 角色）
+    Object.assign(hero, makeHeroState(hero.name, { race: sel.race, role: sel.role }));
+    hero.bank = 0; hero.storage = {}; // 新档清空钱庄存款 / 当铺寄存（v0.27.0；hero 为长寿命对象需显式重置）
     hero.quests = makeQuestBook();
     roster = [makeGuardian('monkey', '猴精', 1)];
     activeGuard = 0;
@@ -315,6 +353,8 @@ function startGame(name, fromSave) {
     pushMsg('【系统】守护·猴精 已随行。出城历练，战斗中可捕捉妖物扩充守护栏！', '#8ae08a');
     pushMsg('【系统】WASD/方向键移动，或点击地面 / NPC / 城门自动寻路；按 M 或点小地图看天下舆图。', '#d8ccb0');
     pushMsg('【系统】长安三座城门皆可出城：东门春明门、南门明德门通长安东郊；西门金光门通傲来国渡口（东岙栈桥再往花果山）。', '#d8ccb0');
+    const sj = sectOf(hero);
+    if (!sj) pushMsg(`【系统】${raceOf(hero).name}·${roleOf(hero).name} 尚未拜师：修到 ${JOIN_LV} 级后到东市找师门传送仙拜师，习得门派法术。`, '#f4df9a');
   }
 }
 
@@ -344,7 +384,10 @@ function finishBattle() {
   const ups = endBattle(battle, hero, pet);
   if (battle.phase === 'win') {
     pushMsg('【战斗】胜利！经验 +' + battle.rewards.xp + '，银两 +' + battle.rewards.gold + ' 文。', '#f4df9a');
-    for (const u of ups) pushMsg('【升级】' + u, '#ffd700');
+    for (const u of ups) {
+      const lvUp = u.startsWith(hero.name + ' 升到');
+      pushMsg('【升级】' + u + (lvUp ? '（潜能 +4，可在人物面板分配）' : ''), '#ffd700');
+    }
     // 任务击杀计数
     if (hero.quests && battle.kills && battle.kills.length) {
       for (const m of onKills(hero.quests, battle.kills)) pushMsg(m, '#ffb44a');
@@ -368,10 +411,11 @@ function finishBattle() {
   } else if (battle.phase === 'fled') {
     pushMsg('【战斗】成功脱离战斗。', '#d8ccb0');
   } else if (battle.phase === 'lose') {
-    // 复活回城：气血减半
+    // 复活回城：气血减半；随身银两折损一成（钱庄存款不受影响，v0.27.0）
     hero.hp = Math.max(1, Math.floor(hero.maxHp / 2));
     hero.mp = Math.floor(hero.maxMp / 2);
-    pushMsg('【系统】你在长安客栈醒来，掌柜的差人把你抬了回来……', '#9a8a60');
+    const lost = defeatLoss(hero);
+    pushMsg('【系统】你在长安客栈醒来，掌柜的差人把你抬了回来……' + (lost > 0 ? `（遗失随身银两 ${lost} 文，钱庄存款无虞）` : ''), '#9a8a60');
     switchMap('changan');
     hero.x = 8.5 * TILE; hero.y = 13 * TILE; hero.dir = 'up';
     pet.x = hero.x + 26; pet.y = hero.y + 10;
@@ -383,6 +427,8 @@ function finishBattle() {
     roster.push(attachActorFields(makeGuardian(c.id, c.name, c.lv), hero.x + 30, hero.y + 12));
     pushMsg('【守护】' + c.name + '（Lv.' + c.lv + '）加入守护栏！', '#8ae08a');
   }
+  // 倒地的守护战后喘过气来（v0.26.0 修复：此前无守护参战时敌人血量会被回写进守护）
+  if (battle.petRevived && pet) pushMsg('【守护】' + pet.name + ' 喘过气来，恢复了三成气血。', '#8ae08a');
   fadeTo(() => {
     battle = null;
     G.targeting = null;
@@ -439,8 +485,19 @@ function advanceDialog() {
       // BOSS 挑战：对话翻完即开战
       pushMsg('【挑战】' + npc.name + ' 睁开了双眼——大战一触即发！', '#ff9a5a');
       enterBattle([{ id: npc.boss, lv: 3, boss: true }]);
-    }
+    } else if (npc.sectGate) openSectPick(); // 师门传送仙 → 拜师面板（v0.26.0）
+    else if (npc.bank) { G.panel = 'bank'; pushMsg('【钱庄】孟长安：存银取银，童叟无欺。', '#d8ccb0'); }        // v0.27.0 长安西市三件套
+    else if (npc.pawn) { G.panel = 'pawn'; G.pawnTab = 'sell'; G.pawnPageBag = 0; G.pawnPageStore = 0; pushMsg('【当铺】九算子：卖出六成价，寄存不收保管费。', '#d8ccb0'); }
+    else if (npc.inn) openInn();
   }
+}
+
+// 拜师面板（师门传送仙）
+function openSectPick() {
+  const sj = sectOf(hero);
+  if (sj) { pushMsg('【拜师】你已是' + sj.name + '弟子，师承' + sj.master + '。', '#d8ccb0'); return; }
+  G.sectPick = { sel: null };
+  if (hero.lv < JOIN_LV) pushMsg('【拜师】修到 ' + JOIN_LV + ' 级方可拜师（当前 Lv.' + hero.lv + '）。', '#9a8a60');
 }
 
 // 打开商店面板
@@ -481,6 +538,24 @@ function openShop(npc) {
   G.shopRows = shop.goods.map(goodsLabel);
   G.panel = 'shop';
   pushMsg('【商店】欢迎光临' + shop.name, '#d8ccb0');
+}
+
+// 客栈住店确认（v0.27.0）：房钱随等级上涨；住一晚气血法力全回满，并睡到卯时
+function openInn() {
+  const cost = innCost(hero);
+  G.innConfirm = {
+    title: '长安客栈 · 住店',
+    intro: `上房一间 ${cost} 文。热水净面、一觉到卯时，气血法力回满（含守护）。`,
+    cost, gold: hero.gold, costLabel: '房钱', confirmLabel: '住 店', cancelLabel: '不住',
+  };
+}
+function confirmInn() {
+  const res = stayInn(hero, roster, G.time / DAY_CYCLE);
+  if (!res.ok) { pushMsg('【客栈】' + res.msg, '#9a8a60'); G.innConfirm = null; return; }
+  G.innConfirm = null;
+  pushMsg('【客栈】' + res.msg, '#8ae08a');
+  G.time += res.sleepPhase * DAY_CYCLE; // 睡到卯时（已是清晨则不推进）
+  saveGame();
 }
 
 
@@ -536,7 +611,9 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Escape') {
     if (G.worldMap) { G.worldMap = false; return; }
     if (state === 'battle') { G.targeting = null; G.skillPicking = false; return; }
+    if (G.sectPick) { G.sectPick = null; return; } // 拜师面板
     if (G.travelConfirm) { G.travelConfirm = null; return; }
+    if (G.innConfirm) { G.innConfirm = null; return; }
     if (G.autoQuest) { cancelQuestAuto('指引已取消。'); return; }
     if (G.dialog) { G.dialog = null; return; }
     if (G.panel) { G.panel = null; return; }
@@ -583,6 +660,14 @@ canvas.addEventListener('mousemove', e => {
   const p = toInner(e);
   G.mouse.x = p.x; G.mouse.y = p.y; G.mouse.inside = true;
   if (state === 'title') G.hoverBtn = hitBtn(save ? TITLE_BUTTONS_WITH_SAVE : TITLE_BUTTONS, p.x, p.y);
+  else if (state === 'select') {
+    // 创建页：种族页签 / 角色按钮悬停
+    selHover = hitBtn(SELECT_RACE_TABS, p.x, p.y) ? 'race:' + hitBtn(SELECT_RACE_TABS, p.x, p.y) : null;
+    if (!selHover) {
+      const roles = rolesFor(sel.race);
+      roles.forEach((ro, i) => { const r = selectRoleRect(i); if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) selHover = 'role:' + ro.id; });
+    }
+  }
   else if (state === 'battle') G.hoverBtn = (!G.targeting && battle && battle.phase === 'command') ? hitBtn(BATTLE_MENU.btns, p.x, p.y) : null;
   else if (state === 'game') {
     if (G.worldMap) G.hoverBtn = null;
@@ -592,13 +677,16 @@ canvas.addEventListener('mousemove', e => {
       G.hoverBtn = (inR(mb) || inR(mr)) ? 'worldmap' : hitBtn(ACTION_BAR.btns, p.x, p.y);
     }
   }
-  const cursorHover = state === 'battle' && G.targeting && hitEnemy(battle, p.x, p.y, sprites);
-  canvas.style.cursor = (G.hoverBtn || cursorHover || (state === 'game' && G.worldMap)) ? 'pointer' : 'default';
+  // 选目标：敌方法术 / 攻击 / 捕捉 → 命中敌人；我方增益法术 → 命中我方
+  const cursorHover = state === 'battle' && G.targeting && battle &&
+    (G.targeting === 'ally' ? hitAlly(battle, p.x, p.y, sprites) : hitEnemy(battle, p.x, p.y, sprites));
+  canvas.style.cursor = (G.hoverBtn || cursorHover || selHover || (state === 'game' && G.worldMap)) ? 'pointer' : 'default';
 });
-canvas.addEventListener('mouseleave', () => { G.mouse.inside = false; G.hoverBtn = null; });
+canvas.addEventListener('mouseleave', () => { G.mouse.inside = false; G.hoverBtn = null; selHover = null; });
 
 canvas.addEventListener('mousedown', e => {
   const p = toInner(e);
+  const inR = r => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
   if (state === 'title') {
     const id = hitBtn(save ? TITLE_BUTTONS_WITH_SAVE : TITLE_BUTTONS, p.x, p.y);
     if (id === 'enter') { toSelect(); }
@@ -606,8 +694,47 @@ canvas.addEventListener('mousedown', e => {
     else if (id === 'new') { try { localStorage.removeItem(SAVE_KEY); } catch (_) {} save = null; toSelect(); }
     return;
   }
+  // 创建角色页：切换种族 / 角色
+  if (state === 'select') {
+    const tab = hitBtn(SELECT_RACE_TABS, p.x, p.y);
+    if (tab && tab !== sel.race) {
+      sel.race = tab;
+      sel.role = rolesFor(tab)[0].id;
+      refreshPreview();
+      return;
+    }
+    const roles = rolesFor(sel.race);
+    for (let i = 0; i < roles.length; i++) {
+      if (inR(selectRoleRect(i)) && sel.role !== roles[i].id) { sel.role = roles[i].id; refreshPreview(); return; }
+    }
+    return;
+  }
   if (state === 'battle') { handleBattleClick(p); return; }
   if (state !== 'game') return;
+
+  // 拜师面板（模态）
+  if (G.sectPick) {
+    if (inR(SECT_JOIN_BTN)) {
+      const sid = G.sectPick.sel;
+      if (sid) {
+        const res = joinSect(hero, sid);
+        pushMsg('【拜师】' + res.msg, res.ok ? '#ffb44a' : '#9a8a60');
+        if (res.ok) { G.sectPick = null; saveGame(); }
+      }
+      return;
+    }
+    const sects = sectsFor(raceOf(hero).id);
+    for (let i = 0; i < sects.length; i++) {
+      if (inR(sectCardRect(i))) {
+        const st = sectCardState(hero, sects[i]);
+        if (st.ok) G.sectPick.sel = sects[i].id;
+        else pushMsg('【拜师】' + st.reason, '#9a8a60');
+        return;
+      }
+    }
+    G.sectPick = null; // 点空白关闭
+    return;
+  }
 
   // 传送确认框（模态）
   if (G.travelConfirm) {
@@ -615,6 +742,13 @@ canvas.addEventListener('mousedown', e => {
     if (hit(TRAVEL_BTN.confirm)) { confirmTravel(); return; }
     if (hit(TRAVEL_BTN.cancel)) { G.travelConfirm = null; return; }
     return; // 点其它区域不透传
+  }
+  // 客栈住店确认框（模态，v0.27.0）
+  if (G.innConfirm) {
+    const hit = (b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+    if (hit(TRAVEL_BTN.confirm)) { confirmInn(); return; }
+    if (hit(TRAVEL_BTN.cancel)) { G.innConfirm = null; return; }
+    return;
   }
   // 天下舆图浮层（模态）：任意点击关闭
   if (G.worldMap) { G.worldMap = false; return; }
@@ -640,7 +774,18 @@ canvas.addEventListener('mousedown', e => {
       G.panel = null;
       return;
     }
-    if (G.panel === 'person') { G.panel = null; return; }
+    // 属性「+」分配潜能（v0.26.0）
+    if (G.panel === 'person') {
+      for (const key of ATTR_ORDER) {
+        if (inR(attrPlusRect(key))) {
+          const res = allocAttr(hero, key);
+          pushMsg('【潜能】' + res.msg, res.ok ? '#ffd070' : '#9a8a60');
+          saveGame();
+          return;
+        }
+      }
+      G.panel = null; return;
+    }
     if (G.panel === 'bag') {
       const items = Object.entries(hero.items || {}).filter(([, n]) => n > 0);
       for (let i = 0; i < items.length; i++) {
@@ -696,26 +841,119 @@ canvas.addEventListener('mousedown', e => {
       G.panel = null;
       return;
     }
+    // 钱庄（v0.27.0）：存 / 取
+    if (G.panel === 'bank') {
+      for (let i = 0; i < 6; i++) {
+        if (inR(bankBtnRect(i))) {
+          const act = bankBtnAction(i);
+          const res = act.op === 'deposit' ? deposit(hero, act.amount) : withdraw(hero, act.amount);
+          pushMsg('【钱庄】' + res.msg, res.ok ? '#8ae08a' : '#9a8a60');
+          if (res.ok) saveGame();
+          return;
+        }
+      }
+      G.panel = null;
+      return;
+    }
+    // 当铺（v0.27.0）：出售 / 寄存两页签
+    if (G.panel === 'pawn') {
+      if (inR(PAWN_TAB.sell) || inR(PAWN_TAB.store)) {
+        G.pawnTab = inR(PAWN_TAB.sell) ? 'sell' : 'store';
+        return;
+      }
+      const bag = bagEntries(hero), store = storageEntries(hero);
+      if (G.pawnTab !== 'store') {
+        // 出售页：行囊分页 + 点击卖出
+        const pages = pawnPageCount(bag.length);
+        if (pages > 1) {
+          if (inR(PAWN_PAGE.sell.prev)) { G.pawnPageBag = Math.max(0, (G.pawnPageBag || 0) - 1); return; }
+          if (inR(PAWN_PAGE.sell.next)) { G.pawnPageBag = Math.min(pages - 1, (G.pawnPageBag || 0) + 1); return; }
+        }
+        const page = Math.min(G.pawnPageBag || 0, pages - 1);
+        const rows = bag.slice(page * 6, page * 6 + 6);
+        for (let i = 0; i < rows.length; i++) {
+          if (inR(pawnRowRect(i))) {
+            const res = sellItem(hero, rows[i].name);
+            pushMsg('【当铺】' + res.msg, res.ok ? '#8ae08a' : '#9a8a60');
+            if (res.ok) saveGame();
+            return;
+          }
+        }
+      } else {
+        // 寄存页：左列行囊 → 寄存；右列库房 → 取回；两列各自分页
+        const bagPages = pawnPageCount(bag.length), storePages = pawnPageCount(store.length);
+        if (bagPages > 1) {
+          if (inR(PAWN_PAGE.bag.prev)) { G.pawnPageBag = Math.max(0, (G.pawnPageBag || 0) - 1); return; }
+          if (inR(PAWN_PAGE.bag.next)) { G.pawnPageBag = Math.min(bagPages - 1, (G.pawnPageBag || 0) + 1); return; }
+        }
+        if (storePages > 1) {
+          if (inR(PAWN_PAGE.store.prev)) { G.pawnPageStore = Math.max(0, (G.pawnPageStore || 0) - 1); return; }
+          if (inR(PAWN_PAGE.store.next)) { G.pawnPageStore = Math.min(storePages - 1, (G.pawnPageStore || 0) + 1); return; }
+        }
+        const bagPage = Math.min(G.pawnPageBag || 0, bagPages - 1), storePage = Math.min(G.pawnPageStore || 0, storePages - 1);
+        const bagRows = bag.slice(bagPage * 6, bagPage * 6 + 6), storeRows = store.slice(storePage * 6, storePage * 6 + 6);
+        for (let i = 0; i < bagRows.length; i++) {
+          if (inR(pawnColRowRect('bag', i))) {
+            const res = storeItem(hero, bagRows[i].name);
+            pushMsg('【当铺】' + res.msg, res.ok ? '#8ae08a' : '#9a8a60');
+            if (res.ok) saveGame();
+            return;
+          }
+        }
+        for (let i = 0; i < storeRows.length; i++) {
+          if (inR(pawnColRowRect('store', i))) {
+            const res = takeItem(hero, storeRows[i].name);
+            pushMsg('【当铺】' + res.msg, res.ok ? '#8ae08a' : '#9a8a60');
+            if (res.ok) saveGame();
+            return;
+          }
+        }
+      }
+      G.panel = null;
+      return;
+    }
     if (G.panel === 'guardians') {
-      for (let i = 0; i < roster.length; i++) {
+      // 翻页（v0.27.0）
+      const pages = guardPageCount(roster.length);
+      if (pages > 1) {
+        if (inR(GUARD_PAGE.prev)) { G.guardPage = Math.max(0, (G.guardPage || 0) - 1); G.guardRelease = null; return; }
+        if (inR(GUARD_PAGE.next)) { G.guardPage = Math.min(pages - 1, (G.guardPage || 0) + 1); G.guardRelease = null; return; }
+      }
+      const page = Math.min(G.guardPage || 0, pages - 1);
+      for (let i = 0; i < GUARD_PER_PAGE && page * GUARD_PER_PAGE + i < roster.length; i++) {
+        const gi = page * GUARD_PER_PAGE + i;
         const r = guardRowRect(i);
         if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) {
-          if (roster[i] === pet) {
+          // 放生（非出战守护；连点两次确认，v0.27.0）
+          if (roster[gi] !== pet && inR(guardReleaseRect(i))) {
+            if (G.guardRelease !== gi) { G.guardRelease = gi; pushMsg(`【守护】再点一次「确认放生」，${roster[gi].name} 便回归山林（不可撤销）。`, '#ffb44a'); return; }
+            const name = roster[gi].name;
+            roster.splice(gi, 1);
+            if (activeGuard > gi) activeGuard -= 1;
+            G.guardRelease = null;
+            G.guardPage = Math.min(page, guardPageCount(roster.length) - 1);
+            pushMsg(`【守护】${name} 回归山林，从此江湖不见。`, '#9a8a60');
+            saveGame();
+            return;
+          }
+          G.guardRelease = null;
+          if (roster[gi] === pet) {
             // 点击出战中的守护 = 喂养（10 文 +3 亲密 +2 忠诚）
             if (hero.gold < 10) { pushMsg('【守护】喂养需 10 文，银两不足。', '#9a8a60'); return; }
             hero.gold -= 10;
-            const g = roster[i];
+            const g = roster[gi];
             g.intimacy = Math.min(100, (g.intimacy || 0) + 3);
             g.loyalty = Math.min(100, (g.loyalty == null ? 80 : g.loyalty) + 2);
             pushMsg(`【守护】给${g.name}喂了些鲜果，亲密 +3、忠诚 +2。`, '#8ae08a');
           } else {
-            const res = switchGuardian(i);
+            const res = switchGuardian(gi);
             if (res.ok) pushMsg('【守护】' + res.msg, '#8ae08a');
           }
           saveGame();
           return;
         }
       }
+      G.guardRelease = null;
       G.panel = null;
       return;
     }
@@ -825,10 +1063,12 @@ function handleBattleClick(p) {
     if (G.skillPicking) {
       const b2 = SKILL_PICK.btns.find(bb => p.x >= bb.x && p.x <= bb.x + bb.w && p.y >= bb.y && p.y <= bb.y + bb.h);
       if (b2) {
-        if (!b2.ok) { pushMsg('【技能】法力不足，无法施展' + b2.name + '！', '#9a8a60'); return; }
-        const def = HERO_SKILLS[b2.id];
+        if (!b2.ok) { pushMsg('【法术】法力不足，无法施展' + b2.name + '！', '#9a8a60'); return; }
+        const def = spellDef(b2.id);
         G.skillPicking = false;
-        if (def.kind === 'single') { G.targeting = 'skill'; G.skillId = b2.id; }
+        // 单体敌人 / 我方单位需选目标；全体与自身直接施展
+        if (def.target === 'enemy') { G.targeting = 'enemy'; G.spellId = b2.id; }
+        else if (def.target === 'ally') { G.targeting = 'ally'; G.spellId = b2.id; }
         else command(battle, { type: 'skill', skillId: b2.id });
       } else {
         G.skillPicking = false; // 点击空白取消
@@ -836,11 +1076,10 @@ function handleBattleClick(p) {
       return;
     }
     if (G.targeting) {
-      const enemy = hitEnemy(battle, p.x, p.y, sprites);
-      if (enemy) {
-        const cmd2 = { type: G.targeting, target: enemy };
-        if (G.targeting === 'skill') cmd2.skillId = G.skillId;
-        command(battle, cmd2);
+      const unit = G.targeting === 'ally' ? hitAlly(battle, p.x, p.y, sprites) : hitEnemy(battle, p.x, p.y, sprites);
+      if (unit) {
+        const spell = G.targeting === 'enemy' || G.targeting === 'ally';
+        command(battle, spell ? { type: 'skill', skillId: G.spellId, target: unit } : { type: G.targeting, target: unit });
         G.targeting = null;
       } else if (hitBtn(BATTLE_MENU.btns, p.x, p.y)) {
         G.targeting = null; // 点菜单取消选目标
@@ -849,7 +1088,7 @@ function handleBattleClick(p) {
     }
     const id = hitBtn(BATTLE_MENU.btns, p.x, p.y);
     if (!id) return;
-    if (id === 'skill') { buildSkillPick(hero.lv, battle.units[0] ? battle.units[0].mp : 0); G.skillPicking = true; return; }
+    if (id === 'skill') { buildSkillPick(hero, battle.units[0] ? battle.units[0].mp : 0); G.skillPicking = true; return; }
     if (id === 'attack' || id === 'capture') { G.targeting = id; return; }
     if (id === 'item') {
       if (!hero.items['金创药']) { pushMsg('【战斗】金创药用完了！', '#9a8a60'); return; }
@@ -881,7 +1120,7 @@ function frame(now) {
     drawTitle(ctx, backdropCv, !!save, G.hoverBtn);
   } else if (state === 'select') {
     syncNameLayer();
-    drawSelect(ctx, sprites ? sprites.hero['down0'] : null, nameInput.value);
+    drawSelect(ctx, previewFrames ? previewFrames['down0'] : (sprites ? sprites.hero['down0'] : null), nameInput.value, sel, selHover);
   } else if (state === 'game') {
     updateGame(dt);
     drawWorld(ctx, G);
@@ -893,20 +1132,25 @@ function frame(now) {
     else if (G.panel === 'bag') drawBagPanel(ctx, hero);
     else if (G.panel === 'shop') drawShopPanel(ctx, G);
     else if (G.panel === 'quest') drawQuestPanel(ctx, hero.quests || makeQuestBook());
-    else if (G.panel === 'guardians') drawGuardiansPanel(ctx, roster, pet);
+      else if (G.panel === 'guardians') drawGuardiansPanel(ctx, roster, pet, G);
+      else if (G.panel === 'bank') drawBankPanel(ctx, hero);          // v0.27.0 钱庄 / 当铺
+      else if (G.panel === 'pawn') drawPawnPanel(ctx, hero, G);
     if (G.dialog) {
       const npc = G.dialog.npc;
       const last = G.dialog.idx >= npc.dialog.length - 1;
       drawDialog(ctx, npc.name, npc.dialog[G.dialog.idx], G.dialog.idx, npc.dialog.length, !!(last && npc.shop));
     }
     if (G.travelConfirm) drawTravelConfirm(ctx, G);
+    if (G.innConfirm) drawTravelConfirm(ctx, { travelConfirm: G.innConfirm }); // 客栈住店（v0.27.0，同款确认框）
+    if (G.sectPick) drawSectPanel(ctx, hero, G);
     if (G.worldMap) drawWorldMap(ctx, { world, hero, time: G.time });
     // 定时存档
     saveTimer += dt;
     if (saveTimer > 8) { saveTimer = 0; saveGame(); }
   } else if (state === 'battle' && battle) {
     battleTick(battle, dt);
-    drawBattle(ctx, { battle, sprites, mouse: G.mouse, time: G.time, targeting: G.targeting, heroName: hero.name, items: hero.items, zone: world.id });
+    // 注意：skillPicking 必须传入——此前漏传导致战斗技能子菜单一直画不出来（只能盲点）
+    drawBattle(ctx, { battle, sprites, mouse: G.mouse, time: G.time, targeting: G.targeting, skillPicking: G.skillPicking, spellId: G.spellId, hero, heroName: hero.name, items: hero.items, zone: world.id });
   }
   // 转场黑幕（地图切换 / 进出战斗）
   if (fadePhase === 'out') {
@@ -1033,6 +1277,18 @@ if (qs.get('debug') === '1') {
     startGame(qs.get('name') || '剑侠客', false);
     chat.length = 0;
     pushMsg('【系统】调试注入模式（不落盘）。', '#9a8a60');
+    // 三界归宗调试注入：race / role / sect（sect=1 打开拜师面板）/ lv / points
+    {
+      const race = RACE_ORDER.includes(qs.get('race')) ? qs.get('race') : sel.race;
+      const roleId = qs.get('role');
+      Object.assign(hero, makeHeroState(hero.name, { race, role: ROLES[roleId] && ROLES[roleId].race === race ? roleId : undefined }));
+      const lv = parseInt(qs.get('lv') || '0', 10) || 0;
+      if (lv > 1) gainXp(hero, 80 * lv * (lv - 1) / 2, false); // 直升到 lv 级
+      if (qs.get('points')) hero.points = parseInt(qs.get('points'), 10) || 0;
+      if (SECTS[qs.get('sect')]) hero.sect = qs.get('sect');
+      if (qs.get('attr')) for (const k of (qs.get('attr') || '').split(',')) { if (ATTR_ORDER.includes(k)) allocAttr(hero, k); }
+      rebuildHeroSprites();
+    }
     if (['east', 'aolai', 'huaguo'].includes(qs.get('map'))) switchMap(qs.get('map'));
     hero.x = parseFloat(qs.get('x') || String(hero.x));
     hero.y = parseFloat(qs.get('y') || String(hero.y));
@@ -1062,11 +1318,38 @@ if (qs.get('debug') === '1') {
     if (qs.get('travel') === '1') openTravelConfirm(npcs.find(n => n.travel) || npcs[0]);
     if (qs.get('worldmap') === '1') G.worldMap = true;
     if (qs.get('panel') === 'guardians') G.panel = 'guardians';
-    if (qs.get('panel') === 'guardians') G.panel = 'guardians';
     if (qs.get('panel') === 'shop' && npcs.length) openShop(shopNpc());
+    if (qs.get('sect') === '1') openSectPick(); // 拜师面板
+    // v0.27.0 调试注入：gold / bank / hp / items=名:数,名:数 / guards=N / panel=bank|pawn / inn=1
+    if (qs.get('gold')) hero.gold = parseInt(qs.get('gold'), 10) || 0;
+    if (qs.get('bank')) hero.bank = parseInt(qs.get('bank'), 10) || 0;
+    if (qs.get('hp')) hero.hp = Math.max(1, Math.min(hero.maxHp, parseInt(qs.get('hp'), 10) || hero.hp));
+    if (qs.get('mp')) hero.mp = Math.max(0, Math.min(hero.maxMp, parseInt(qs.get('mp'), 10) || 0));
+    for (const pair of (qs.get('items') || '').split(',')) {
+      const [nm, n] = pair.split(':');
+      if (nm) hero.items[nm] = parseInt(n || '1', 10) || 1;
+    }
+    {
+      const extra = Math.min(6, parseInt(qs.get('guards') || '0', 10) || 0);
+      const pool = [['treant', '树妖'], ['wildDog', '野狗'], ['toad', '蛤蟆精'], ['turtle', '海龟'], ['spider', '蜘蛛精'], ['bandit', '山贼']];
+      for (let i = 0; i < extra; i++) roster.push(attachActorFields(makeGuardian(pool[i][0], pool[i][1], 2), hero.x + 30, hero.y + 12));
+    }
+    if (qs.get('panel') === 'bank') G.panel = 'bank';
+    if (qs.get('panel') === 'pawn') G.panel = 'pawn';
+    if (qs.get('inn') === '1') openInn();
   } else if (st === 'battle') {
     startGame('云飞扬', false);
     chat.length = 0;
+    // 三界归宗调试注入：race / role / sect / lv（战斗中验证门派法术）
+    {
+      const race = RACE_ORDER.includes(qs.get('race')) ? qs.get('race') : sel.race;
+      const roleId = qs.get('role');
+      Object.assign(hero, makeHeroState(hero.name, { race, role: ROLES[roleId] && ROLES[roleId].race === race ? roleId : undefined }));
+      const lv = parseInt(qs.get('lv') || '0', 10) || 0;
+      if (lv > 1) gainXp(hero, 80 * lv * (lv - 1) / 2, false);
+      if (SECTS[qs.get('sect')]) hero.sect = qs.get('sect');
+      if (qs.get('mp')) hero.mp = parseInt(qs.get('mp'), 10) || hero.mp;
+    }
     switchMap(qs.get('zone') || 'east');
     enterBattle([
       { id: qs.get('e1') || 'treant', lv: parseInt(qs.get('lv1') || '1', 10) || 1, boss: qs.get('boss') === '1' },

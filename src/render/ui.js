@@ -8,6 +8,9 @@ import { dayTint } from '../core/daycycle.js';
 import {
   WORLD_MAP_BOX, ATLAS_NODES, ATLAS_LINKS, GATE_GUIDE, atlasCard, mapBtnRect,
 } from '../core/atlas.js';
+import {
+  RACES, SECTS, BASE_SPELLS, JOIN_LV, ATTR_ORDER, ATTRS, attrGain, rolesFor, sectsFor, raceOf, sectOf, roleOf, canJoin,
+} from '../core/sect.js';
 
 const FONT = '"KaiTi", "STKaiti", "FangSong", "SimSun", serif';
 
@@ -137,11 +140,13 @@ export function drawHUD(ctx, G) {
   ctx.fillText(heroName || '剑侠客', 45, 21);
   ctx.font = `8px ${FONT}`;
   ctx.fillStyle = '#b8a882';
-  ctx.fillText('人族 · 大唐官府', 45, 31);
-  // 条
-  bar(ctx, 45, 35, 95, 8, PAL.hpRed, PAL.hpRedBg, 1, '气血 100/100', 7);
-  bar(ctx, 45, 44, 95, 8, PAL.mpBlue, PAL.mpBlueBg, 1, '法力 100/100', 7);
-  bar(ctx, 45, 53, 95, 3, PAL.xpGold, PAL.xpBg, 0.12, '', 7);
+  // 种族 · 门派（v0.26.0 三界归宗；未拜师显示无门派）
+  ctx.fillText(`${raceOf(hero).name} · ${sectOf(hero) ? sectOf(hero).name : '无门派'}`, 45, 31);
+  // 条（读取真实气血 / 法力 / 经验；此前文案与比例写死为 100/100）
+  const need = hero.lv * 80;
+  bar(ctx, 45, 35, 95, 8, PAL.hpRed, PAL.hpRedBg, hero.hp / (hero.maxHp || 1), `气血 ${hero.hp}/${hero.maxHp}`, 7);
+  bar(ctx, 45, 44, 95, 8, PAL.mpBlue, PAL.mpBlueBg, hero.mp / (hero.maxMp || 1), `法力 ${hero.mp}/${hero.maxMp}`, 7);
+  bar(ctx, 45, 53, 95, 3, PAL.xpGold, PAL.xpBg, Math.min(1, hero.xp / need), '', 7);
 
   /* 右上：小地图（0.75× 缩放，面板仅 98×88，不再占掉右上角一大块） */
   const mw = world.w, mh = world.h;
@@ -345,8 +350,15 @@ export function drawDialog(ctx, npcName, line, idx, total, shopTip = false) {
   ctx.textAlign = 'left';
 }
 
-// —— 人物面板 ——
-export const PERSON_PANEL = { x: VIEW_W / 2 - 124, y: 30, w: 248, h: 216 };
+// —— 人物面板（v0.26.0：加高以容纳潜能 / 属性分配） ——
+export const PERSON_PANEL = { x: VIEW_W / 2 - 124, y: 22, w: 248, h: 300 };
+// 属性「+」按钮命中区（两列两行：根骨 / 灵性 · 力量 / 敏捷）
+export function attrPlusRect(key) {
+  const col = (key === 'gut' || key === 'str') ? 0 : 1;
+  const row = (key === 'gut' || key === 'spirit') ? 0 : 1;
+  return { x: PERSON_PANEL.x + 18 + col * 110 + 88, y: PERSON_PANEL.y + 232 + row * 20, w: 18, h: 15 };
+}
+const ATTR_COL = { gut: 0, spirit: 1, str: 0, agi: 1 };
 
 export function drawPersonPanel(ctx, hero) {
   const { x, y, w, h } = PERSON_PANEL;
@@ -357,9 +369,11 @@ export function drawPersonPanel(ctx, hero) {
   ctx.strokeStyle = 'rgba(110,86,40,0.7)';
   ctx.beginPath(); ctx.moveTo(x + 14, y + 30); ctx.lineTo(x + w - 14, y + 30); ctx.stroke();
   ctx.font = `11px ${FONT}`;
+  const points = hero.points || 0;
   const rows = [
-    ['门派', '大唐官府'],
-    ['等级', 'Lv.' + hero.lv],
+    ['门派', `${raceOf(hero).name} · ${sectOf(hero) ? sectOf(hero).name : '无门派'}`],
+    ['等级', 'Lv.' + hero.lv + ' · ' + roleOf(hero).name],
+    ['潜能', points > 0 ? `${points} 点可分配` : '0 点'],
     ['气血', `${hero.hp} / ${hero.maxHp}`],
     ['法力', `${hero.mp} / ${hero.maxMp}`],
     ['攻击', String(hero.atk)],
@@ -372,8 +386,8 @@ export function drawPersonPanel(ctx, hero) {
     const yy = y + 48 + i * 17;
     ctx.fillStyle = '#a8956a';
     ctx.fillText(k, x + 18, yy);
-    ctx.fillStyle = '#ece2c8';
-    ctx.fillText(v, x + 96, yy);
+    ctx.fillStyle = (k === '潜能' && points > 0) ? '#ffd070' : '#ece2c8';
+    ctx.fillText(v, x + 66, yy);
   });
   // —— 装备栏（右列五槽位）——
   const gear = hero.gear || {};
@@ -390,6 +404,39 @@ export function drawPersonPanel(ctx, hero) {
     const shown = id ? (id.length > 4 ? id.slice(0, 4) : id) + (lv ? '+' + lv : '') : '空';
     ctx.fillStyle = lv ? '#ffb44a' : (id ? '#e8dcbc' : '#6e665a');
     ctx.fillText(shown, x + 182, yy);
+  });
+  // —— 属性分配（根骨 / 灵性 / 力量 / 敏捷；每点加成随种族）——
+  ctx.font = `10px ${FONT}`;
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText('— 属 性 —', x + 18, y + 222);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = points > 0 ? '#ffd070' : '#77705c';
+  ctx.fillText(points > 0 ? `潜能 ${points} 点 · 点击 + 分配` : '升级得 4 点潜能', x + w - 14, y + 222);
+  ctx.textAlign = 'left';
+  ATTR_ORDER.forEach((key, i) => {
+    const def = ATTRS[key], gain = attrGain(raceOf(hero).id, key) || {};
+    const cx = x + 18 + ATTR_COL[key] * 110;
+    const cy = y + 242 + (i >= 2 ? 20 : 0);
+    ctx.font = `11px ${FONT}`;
+    ctx.fillStyle = '#ece2c8';
+    ctx.fillText(def.name, cx, cy);
+    ctx.fillStyle = '#f4df9a';
+    ctx.fillText(String((hero.attrs && hero.attrs[key]) || 0), cx + 30, cy);
+    ctx.font = `8.5px ${FONT}`;
+    ctx.fillStyle = '#8a7a5c';
+    const gainTxt = Object.entries(gain).map(([k, v]) => `${k === 'maxHp' ? '气血' : k === 'maxMp' ? '法力' : k === 'atk' ? '攻击' : '敏捷'}+${v}`).join(' ');
+    ctx.fillText('/点 ' + gainTxt, cx + 44, cy);
+    // 加号按钮
+    const r = attrPlusRect(key);
+    ctx.fillStyle = points > 0 ? 'rgba(120,60,26,0.85)' : 'rgba(30,26,18,0.6)';
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = points > 0 ? 'rgba(255,208,112,0.9)' : 'rgba(110,100,80,0.4)';
+    ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+    ctx.font = `bold 12px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = points > 0 ? '#ffe9a0' : '#6e665a';
+    ctx.fillText('+', r.x + r.w / 2, r.y + 12);
+    ctx.textAlign = 'left';
   });
   ctx.font = `10px ${FONT}`;
   ctx.textAlign = 'center';
@@ -532,15 +579,37 @@ export const GUARD_PANEL = { x: VIEW_W / 2 - 136, y: 30, w: 272, h: 214 };
 export function guardRowRect(i) {
   return { x: GUARD_PANEL.x + 8, y: GUARD_PANEL.y + 38 + i * 38, w: GUARD_PANEL.w - 16, h: 34 };
 }
-export function drawGuardiansPanel(ctx, roster, activePet) {
+// v0.27.0 守护栏翻页：每页 4 只；放生按钮（非出战守护才显示）
+export const GUARD_PER_PAGE = 4;
+export function guardPageCount(n) { return Math.max(1, Math.ceil(n / GUARD_PER_PAGE)); }
+export const GUARD_PAGE = {
+  prev: { x: GUARD_PANEL.x + GUARD_PANEL.w - 74, y: GUARD_PANEL.y + 8, w: 22, h: 18 },
+  next: { x: GUARD_PANEL.x + GUARD_PANEL.w - 48, y: GUARD_PANEL.y + 8, w: 22, h: 18 },
+};
+export function guardReleaseRect(i) {
+  const r = guardRowRect(i);
+  return { x: r.x + r.w - 50, y: r.y + 3, w: 32, h: 14 };
+}
+export function drawGuardiansPanel(ctx, roster, activePet, G = {}) {
   const { x, y, w, h } = GUARD_PANEL;
   panel(ctx, x, y, w, h, 0.94);
   ctx.font = `bold 13px ${FONT}`;
   ctx.fillStyle = '#f4df9a';
   ctx.fillText('守护栏 · ' + roster.length + ' 只', x + 14, y + 23);
+  // 翻页（v0.27.0：超过 4 只时每页 4 只）
+  const pages = guardPageCount(roster.length);
+  const page = Math.min(G.guardPage || 0, pages - 1);
+  if (pages > 1) {
+    ctx.font = `10px ${FONT}`;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#a8956a';
+    ctx.fillText(`第 ${page + 1}/${pages} 页`, GUARD_PAGE.prev.x - 6, y + 21);
+    ctx.textAlign = 'left';
+    drawPageBtns(ctx, GUARD_PAGE);
+  }
   ctx.strokeStyle = 'rgba(110,86,40,0.7)';
   ctx.beginPath(); ctx.moveTo(x + 14, y + 30); ctx.lineTo(x + w - 14, y + 30); ctx.stroke();
-  roster.slice(0, 4).forEach((g, i) => {
+  roster.slice(page * GUARD_PER_PAGE, page * GUARD_PER_PAGE + GUARD_PER_PAGE).forEach((g, i) => {
     const r = guardRowRect(i);
     const active = g === activePet;
     const intim = g.intimacy || 0, loyal = g.loyalty == null ? 80 : g.loyalty;
@@ -570,8 +639,21 @@ export function drawGuardiansPanel(ctx, roster, activePet) {
     ctx.fillText(`亲密 ${intim} · ${tier.name}`, r.x + r.w - 10, r.y + 33);
     ctx.font = `10px ${FONT}`;
     ctx.fillStyle = active ? '#f4df9a' : '#a8956a';
-    ctx.fillText(active ? '点击喂养(10文)' : '点击出战', r.x + r.w - 10, r.y + 13);
+    ctx.fillText(active ? '点击喂养(10文)' : '点击出战', r.x + r.w - 58, r.y + 13);
     ctx.textAlign = 'left';
+    // 放生按钮（出战中的守护要先换将才能放生）
+    if (!active) {
+      const rb = guardReleaseRect(i);
+      const confirming = G.guardRelease === page * GUARD_PER_PAGE + i;
+      ctx.fillStyle = confirming ? 'rgba(140,40,30,0.9)' : 'rgba(0,0,0,0.4)';
+      ctx.fillRect(rb.x, rb.y, rb.w, rb.h);
+      ctx.strokeStyle = confirming ? '#ff9a8a' : 'rgba(201,162,39,0.6)';
+      ctx.strokeRect(rb.x + 0.5, rb.y + 0.5, rb.w - 1, rb.h - 1);
+      ctx.font = `9px ${FONT}`;
+      ctx.fillStyle = confirming ? '#ffd8d0' : '#c8b892';
+      ctx.fillText(confirming ? '确认放生' : '放生', rb.x + 3, rb.y + 11);
+      ctx.font = `10px ${FONT}`;
+    }
   });
   ctx.font = `10px ${FONT}`;
   ctx.textAlign = 'center';
@@ -697,9 +779,9 @@ export function drawTravelConfirm(ctx, G) {
     ctx.fillText(text.slice(i * 26, i * 26 + 26), x + 14, y + 40 + i * 13);
   }
   ctx.fillStyle = '#9ad06a';
-  ctx.fillText(`船资 ${t.cost} 文（现有 ${t.gold} 文）`, x + 14, y + 70);
+  ctx.fillText(`${t.costLabel || '船资'} ${t.cost} 文（现有 ${t.gold} 文）`, x + 14, y + 70);
   // 按钮
-  for (const [b, label, col] of [[TRAVEL_BTN.confirm, '出 发', '#4a7e34'], [TRAVEL_BTN.cancel, '再想想', '#6a5a3a']]) {
+  for (const [b, label, col] of [[TRAVEL_BTN.confirm, t.confirmLabel || '出 发', '#4a7e34'], [TRAVEL_BTN.cancel, t.cancelLabel || '再想想', '#6a5a3a']]) {
     ctx.fillStyle = col;
     ctx.fillRect(b.x, b.y, b.w, b.h);
     ctx.fillStyle = 'rgba(255,255,255,0.18)';
@@ -864,38 +946,146 @@ export function drawWorldMap(ctx, G) {
 
 /* ================= v0.21.0 追加：人物技能面板 ================= */
 
-import { HERO_SKILLS, heroSkillsFor } from '../core/skill.js';
+import { spellDef, spellsFor } from '../core/sect.js';
 
 export const SKILL_PANEL = { x: VIEW_W / 2 - 130, y: 26, w: 260, h: 210 };
+
+// 目标类型说明（技能面板 / 拜师面板用）
+const TARGET_DESC = { enemy: '单体敌人', enemies: '敌方全体', ally: '我方单体', allies: '我方全体', self: '自身' };
 
 export function drawSkillPanel(ctx, hero) {
   const { x, y, w, h } = SKILL_PANEL;
   panel(ctx, x, y, w, h, 0.94);
   ctx.font = `bold 13px ${FONT}`;
   ctx.fillStyle = '#f4df9a';
-  ctx.fillText('技能 · 大唐官府', x + 14, y + 23);
+  const sect = sectOf(hero);
+  ctx.fillText('技能 · ' + (sect ? sect.name : '无门派'), x + 14, y + 23);
   ctx.strokeStyle = 'rgba(110,86,40,0.7)';
   ctx.beginPath(); ctx.moveTo(x + 14, y + 30); ctx.lineTo(x + w - 14, y + 30); ctx.stroke();
-  ctx.font = `11px ${FONT}`;
-  const unlocked = heroSkillsFor(hero.lv);
-  Object.keys(HERO_SKILLS).forEach((id, i) => {
-    const def = HERO_SKILLS[id];
+  ctx.font = `10px ${FONT}`;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#a8956a';
+  ctx.fillText(sect ? `师承${sect.master} · ${sect.tag}` : `修到 ${JOIN_LV} 级可去东市拜师`, x + w - 14, y + 23);
+  ctx.textAlign = 'left';
+  // 全部招式 / 法术（含未解锁的，灰显解锁等级）
+  const ids = spellsFor(hero, 99);
+  const unlocked = spellsFor(hero);
+  ids.forEach((id, i) => {
+    const def = spellDef(id);
     const ok2 = unlocked.includes(id);
-    const yy = y + 44 + i * 44;
+    const yy = y + 48 + i * 40;
     ctx.fillStyle = ok2 ? '#f4df9a' : '#77705c';
-    ctx.fillText(def.name + (ok2 ? '' : `（Lv.${def.unlockLv} 解锁）`), x + 16, yy);
+    ctx.fillText(def.name, x + 16, yy);
+    ctx.fillStyle = ok2 ? '#c8b892' : '#5e6470';
+    ctx.fillText('· ' + (TARGET_DESC[def.target] || ''), x + 16 + def.name.length * 11 + 4, yy);
+    ctx.textAlign = 'right';
     ctx.fillStyle = ok2 ? '#9cc4ff' : '#5e6470';
-    ctx.fillText(def.mp + ' MP', x + w - 60, yy);
-    ctx.fillStyle = ok2 ? '#c8b892' : '#6e6a5c';
+    ctx.fillText(def.mp ? def.mp + ' MP' : '不耗蓝', x + w - 16, yy);
+    ctx.textAlign = 'left';
     ctx.font = `10px ${FONT}`;
-    ctx.fillText(def.desc.slice(0, 20), x + 16, yy + 15);
-    ctx.font = `11px ${FONT}`;
+    ctx.fillStyle = ok2 ? '#c8b892' : '#6e6a5c';
+    ctx.fillText(ok2 ? def.desc.slice(0, 21) : `Lv.${def.unlockLv} 解锁 · ${def.desc.slice(0, 12)}`, x + 16, yy + 15);
+    ctx.font = `10px ${FONT}`;
   });
   ctx.font = `10px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.fillStyle = '#a8956a';
-  ctx.fillText('战斗中点击「技能」可施展', x + w / 2, y + h - 10);
+  ctx.fillText('战斗中点击「法术」可施展', x + w / 2, y + h - 10);
   ctx.textAlign = 'left';
+}
+
+
+/* ================= v0.26.0 追加：拜师面板（师门传送仙） ================= */
+
+export const SECT_PANEL = { x: VIEW_W / 2 - 150, y: 20, w: 300, h: 300 };
+export const SECT_JOIN_BTN = { x: SECT_PANEL.x + 90, y: SECT_PANEL.y + SECT_PANEL.h - 34, w: 120, h: 24 };
+// 第 i 个门派卡片命中区（2×2）
+export function sectCardRect(i) {
+  return { x: SECT_PANEL.x + 12 + (i % 2) * 140, y: SECT_PANEL.y + 40 + Math.floor(i / 2) * 106, w: 136, h: 98 };
+}
+// 卡片是否可选（不可选时给出原因）
+export function sectCardState(hero, sect) {
+  const c = canJoin(hero, sect.id);
+  return { ok: c.ok, reason: c.msg };
+}
+
+/** 拜师面板：当前种族的四个门派卡片 + 拜入门下按钮。G.sectPick = { sel } */
+export function drawSectPanel(ctx, hero, G) {
+  const { x, y, w, h } = SECT_PANEL;
+  const race = raceOf(hero);
+  const sects = sectsFor(race.id);
+  const sel = G.sectPick ? G.sectPick.sel : null;
+  panel(ctx, x, y, w, h, 0.96);
+  ctx.font = `bold 14px ${FONT}`;
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText('拜 师 · ' + race.name + '门派', x + 14, y + 24);
+  ctx.font = `10px ${FONT}`;
+  ctx.textAlign = 'right';
+  const joined = sectOf(hero);
+  ctx.fillStyle = joined ? '#ffb44a' : hero.lv < JOIN_LV ? '#ff9a8a' : '#a8956a';
+  ctx.fillText(joined ? `你已是${joined.name}弟子` : `Lv.${hero.lv} · 一经拜入不可更改`, x + w - 14, y + 24);
+  ctx.textAlign = 'left';
+  ctx.strokeStyle = 'rgba(110,86,40,0.7)';
+  ctx.beginPath(); ctx.moveTo(x + 14, y + 31.5); ctx.lineTo(x + w - 14, y + 31.5); ctx.stroke();
+  sects.forEach((s, i) => {
+    const r = sectCardRect(i);
+    const st = sectCardState(hero, s);
+    const on = sel === s.id;
+    ctx.fillStyle = on ? 'rgba(201,162,39,0.30)' : 'rgba(201,162,39,0.08)';
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = on ? '#ffe9a0' : st.ok ? 'rgba(201,162,39,0.55)' : 'rgba(110,100,80,0.4)';
+    ctx.lineWidth = on ? 2 : 1;
+    ctx.strokeRect(r.x + (on ? 1 : 0.5), r.y + (on ? 1 : 0.5), r.w - (on ? 2 : 1), r.h - (on ? 2 : 1));
+    ctx.lineWidth = 1;
+    // 门派名 + 定位标签
+    ctx.font = `bold 12px ${FONT}`;
+    ctx.fillStyle = st.ok || joined ? '#f4df9a' : '#8a8068';
+    ctx.fillText(s.name, r.x + 9, r.y + 18);
+    ctx.font = `9px ${FONT}`;
+    ctx.fillStyle = '#8ae08a';
+    ctx.fillText('「' + s.tag + '」', r.x + 9 + s.name.length * 12 + 6, r.y + 18);
+    ctx.fillStyle = '#a8956a';
+    ctx.fillText('师父 ' + s.master, r.x + 9, r.y + 31);
+    // 简介（两行）
+    ctx.font = `9px ${FONT}`;
+    ctx.fillStyle = st.ok || joined ? '#c8bda0' : '#77705c';
+    wrapText(ctx, s.blurb, r.w - 18).slice(0, 2).forEach((ln, k) => ctx.fillText(ln, r.x + 9, r.y + 43 + k * 11));
+    // 门派法术（不含人人都会的基础招式；超过卡片宽度时截断）
+    ctx.font = `8.5px ${FONT}`;
+    ctx.fillStyle = '#8ab8ff';
+    const names = s.spells.filter(id => !BASE_SPELLS.includes(id)).map(id => spellDef(id).name).join('·');
+    ctx.fillText(names.length > 14 ? names.slice(0, 13) + '…' : names, r.x + 9, r.y + 72);
+    // 状态行
+    ctx.font = `9px ${FONT}`;
+    if (joined) {
+      const mine = joined.id === s.id;
+      ctx.fillStyle = mine ? '#ffb44a' : '#77705c';
+      ctx.fillText(mine ? '你的师门' : '已另投师门', r.x + 9, r.y + 88);
+    } else if (!st.ok) {
+      ctx.fillStyle = '#ff9a8a';
+      ctx.fillText(st.reason.slice(0, 15), r.x + 9, r.y + 88);
+    } else {
+      ctx.fillStyle = on ? '#ffe9a0' : '#8ae08a';
+      ctx.fillText(on ? '已选择 ▼' : '点击选择', r.x + 9, r.y + 88);
+    }
+  });
+  // 拜师按钮
+  const b = SECT_JOIN_BTN;
+  const can = sel && !joined && sectCardState(hero, SECTS[sel]).ok;
+  ctx.fillStyle = can ? '#4a7e34' : 'rgba(60,52,40,0.7)';
+  ctx.fillRect(b.x, b.y, b.w, b.h);
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.fillRect(b.x, b.y, b.w, 2);
+  ctx.strokeStyle = can ? 'rgba(201,162,39,0.9)' : 'rgba(110,100,80,0.5)';
+  ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+  ctx.font = `12px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = can ? '#f4e8c8' : '#77705c';
+  ctx.fillText(sel && SECTS[sel] ? `拜 入 ${SECTS[sel].name}` : '拜 入 门 下', b.x + b.w / 2, b.y + 16);
+  ctx.textAlign = 'left';
+  ctx.font = `9px ${FONT}`;
+  ctx.fillStyle = '#a8956a';
+  ctx.fillText('Esc / 点击空白关闭', x + 14, y + h - 18);
 }
 
 
@@ -923,5 +1113,176 @@ export function drawQuestTracker(ctx, book, autoQuest) {
   ctx.textAlign = 'right';
   ctx.fillStyle = autoQuest ? '#9a8a60' : '#8ae08a';
   ctx.fillText(autoQuest ? 'Esc取消' : '点击寻路', x + w - 8, y + 30);
+  ctx.textAlign = 'left';
+}
+
+
+/* ================= v0.27.0 追加：钱庄 / 当铺（长安西市三件套；客栈住店沿用传送确认框） ================= */
+
+import { BANK_STEPS, bankOf, bagEntries, storageEntries, PAWN_SLOTS, BAG_SLOTS } from '../core/economy.js';
+
+// 小翻页钮（◀ ▶）
+function drawPageBtns(ctx, pair) {
+  ctx.font = `10px ${FONT}`;
+  for (const [btn, ch] of [[pair.prev, '◀'], [pair.next, '▶']]) {
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+    ctx.strokeStyle = 'rgba(201,162,39,0.6)';
+    ctx.strokeRect(btn.x + 0.5, btn.y + 0.5, btn.w - 1, btn.h - 1);
+    ctx.fillStyle = '#f4df9a';
+    ctx.textAlign = 'center';
+    ctx.fillText(ch, btn.x + btn.w / 2, btn.y + Math.round(btn.h / 2) + 4);
+    ctx.textAlign = 'left';
+  }
+}
+function solidBtn(ctx, b, label, col) {
+  ctx.fillStyle = col;
+  ctx.fillRect(b.x, b.y, b.w, b.h);
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.fillRect(b.x, b.y, b.w, 2);
+  ctx.strokeStyle = 'rgba(201,162,39,0.7)';
+  ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+  ctx.font = `11px ${FONT}`;
+  ctx.fillStyle = '#f4e8c8';
+  ctx.textAlign = 'center';
+  ctx.fillText(label, b.x + b.w / 2, b.y + 17);
+  ctx.textAlign = 'left';
+}
+
+// —— 钱庄面板 ——
+export const BANK_PANEL = { x: VIEW_W / 2 - 124, y: 60, w: 248, h: 176 };
+export const BANK_BTN_LABEL = ['存 100', '存 1000', '存全部', '取 100', '取 1000', '取全部'];
+// 第 i 个存取按钮（上排存 / 下排取；列 = 100 / 1000 / 全部）
+export function bankBtnRect(i) {
+  return { x: BANK_PANEL.x + 10 + (i % 3) * 77, y: BANK_PANEL.y + 82 + Math.floor(i / 3) * 32, w: 70, h: 26 };
+}
+export function bankBtnAction(i) {
+  return { op: i < 3 ? 'deposit' : 'withdraw', amount: i % 3 < BANK_STEPS.length ? BANK_STEPS[i % 3] : 'all' };
+}
+export function drawBankPanel(ctx, hero) {
+  const { x, y, w, h } = BANK_PANEL;
+  panel(ctx, x, y, w, h, 0.94);
+  ctx.font = `bold 13px ${FONT}`;
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText('长安钱庄 · 孟长安', x + 14, y + 23);
+  ctx.strokeStyle = 'rgba(110,86,40,0.7)';
+  ctx.beginPath(); ctx.moveTo(x + 14, y + 30); ctx.lineTo(x + w - 14, y + 30); ctx.stroke();
+  ctx.font = `12px ${FONT}`;
+  ctx.fillStyle = '#e8dcc0'; ctx.fillText('随身银两', x + 14, y + 50);
+  ctx.textAlign = 'right'; ctx.fillStyle = '#f0c060'; ctx.fillText(hero.gold + ' 文', x + w - 14, y + 50);
+  ctx.textAlign = 'left'; ctx.fillStyle = '#e8dcc0'; ctx.fillText('钱庄存款', x + 14, y + 70);
+  ctx.textAlign = 'right'; ctx.fillStyle = '#9ad06a'; ctx.fillText(bankOf(hero) + ' 文', x + w - 14, y + 70);
+  ctx.textAlign = 'left';
+  BANK_BTN_LABEL.forEach((label, i) => solidBtn(ctx, bankBtnRect(i), label, i < 3 ? '#4a7e34' : '#6a5a3a'));
+  ctx.font = `10px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#a8956a';
+  ctx.fillText('战败只折损随身银两，存款无虞 · 点击空白处关闭', x + w / 2, y + h - 7);
+  ctx.textAlign = 'left';
+}
+
+// —— 当铺面板（出售 / 寄存两页签）——
+export const PAWN_PANEL = { x: VIEW_W / 2 - 136, y: 24, w: 272, h: 236 };
+export const PAWN_TAB = {
+  sell: { x: PAWN_PANEL.x + 12, y: PAWN_PANEL.y + 34, w: 56, h: 20 },
+  store: { x: PAWN_PANEL.x + 76, y: PAWN_PANEL.y + 34, w: 56, h: 20 },
+};
+export const PAWN_ROWS = 6;   // 出售页每页行数 / 寄存页每列行数
+// 出售页：行囊物品行
+export function pawnRowRect(i) { return { x: PAWN_PANEL.x + 8, y: PAWN_PANEL.y + 72 + i * 24, w: PAWN_PANEL.w - 16, h: 20 }; }
+// 寄存页：左列 = 行囊（点击寄存），右列 = 当铺库房（点击取回）
+export function pawnColRowRect(side, i) { return { x: PAWN_PANEL.x + 8 + (side === 'store' ? 136 : 0), y: PAWN_PANEL.y + 72 + i * 24, w: 120, h: 20 }; }
+// 翻页小钮：都在页签下方、物品行上方的说明行里（出售页靠右；寄存页各列自己一组的右端）
+export const PAWN_PAGE = {
+  sell: { prev: { x: PAWN_PANEL.x + 228, y: PAWN_PANEL.y + 56, w: 16, h: 12 }, next: { x: PAWN_PANEL.x + 244, y: PAWN_PANEL.y + 56, w: 16, h: 12 } },
+  bag: { prev: { x: PAWN_PANEL.x + 96, y: PAWN_PANEL.y + 56, w: 16, h: 12 }, next: { x: PAWN_PANEL.x + 112, y: PAWN_PANEL.y + 56, w: 16, h: 12 } },
+  store: { prev: { x: PAWN_PANEL.x + 232, y: PAWN_PANEL.y + 56, w: 16, h: 12 }, next: { x: PAWN_PANEL.x + 248, y: PAWN_PANEL.y + 56, w: 16, h: 12 } },
+};
+export function pawnPageCount(n) { return Math.max(1, Math.ceil(n / PAWN_ROWS)); }
+function itemRow(ctx, r, left, right, hot) {
+  ctx.fillStyle = hot ? 'rgba(201,162,39,0.30)' : 'rgba(201,162,39,0.12)';
+  ctx.fillRect(r.x, r.y, r.w, r.h);
+  ctx.strokeStyle = hot ? 'rgba(244,223,154,0.85)' : 'rgba(201,162,39,0.42)';
+  ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+  ctx.font = `11px ${FONT}`;
+  ctx.fillStyle = '#ece2c8';
+  ctx.fillText(left, r.x + 8, r.y + 15);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#f0c060';
+  ctx.fillText(right, r.x + r.w - 8, r.y + 15);
+  ctx.textAlign = 'left';
+}
+/** 当铺面板。G: { pawnTab: 'sell' | 'store', pawnPageBag, pawnPageStore, mouse } */
+export function drawPawnPanel(ctx, hero, G = {}) {
+  const { x, y, w, h } = PAWN_PANEL;
+  const tab = G.pawnTab === 'store' ? 'store' : 'sell';
+  const mouse = G.mouse || { inside: false, x: -1, y: -1 };
+  const hover = r => mouse.inside && mouse.x >= r.x && mouse.x <= r.x + r.w && mouse.y >= r.y && mouse.y <= r.y + r.h;
+  panel(ctx, x, y, w, h, 0.94);
+  ctx.font = `bold 13px ${FONT}`;
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText('长安当铺 · 九算子', x + 14, y + 23);
+  ctx.font = `11px ${FONT}`;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#e8dcbc';
+  ctx.fillText('银两 ' + hero.gold + ' 文', x + w - 14, y + 23);
+  ctx.textAlign = 'left';
+  ctx.strokeStyle = 'rgba(110,86,40,0.7)';
+  ctx.beginPath(); ctx.moveTo(x + 14, y + 30); ctx.lineTo(x + w - 14, y + 30); ctx.stroke();
+  // 页签
+  for (const [id, label] of [['sell', '出 售'], ['store', '寄 存']]) {
+    const b = PAWN_TAB[id], on = tab === id;
+    ctx.fillStyle = on ? 'rgba(120,84,30,0.95)' : 'rgba(42,32,16,0.92)';
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.strokeStyle = on ? '#ffe9a0' : 'rgba(201,162,39,0.6)';
+    ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+    ctx.font = `11px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = on ? '#ffe9a0' : '#e8dcbc';
+    ctx.fillText(label, b.x + b.w / 2, b.y + 15);
+    ctx.textAlign = 'left';
+  }
+  const bag = bagEntries(hero);
+  const bagPages = pawnPageCount(bag.length);
+  const bagPage = Math.min(G.pawnPageBag || 0, bagPages - 1);
+  const slicePage = (rows, page) => rows.slice(page * PAWN_ROWS, page * PAWN_ROWS + PAWN_ROWS);
+  if (tab === 'sell') {
+    ctx.font = `10px ${FONT}`;
+    ctx.fillStyle = '#a8956a';
+    ctx.fillText('行囊物品 · 点击卖出（按原价六成收）' + (bagPages > 1 ? ` · 第 ${bagPage + 1}/${bagPages} 页` : ''), x + 12, y + 65);
+    if (bagPages > 1) drawPageBtns(ctx, PAWN_PAGE.sell);
+    if (!bag.length) {
+      ctx.font = `11px ${FONT}`;
+      ctx.fillStyle = '#8a8068';
+      ctx.fillText('行囊空空如也，没什么可卖的。', x + 16, y + 88);
+    }
+    slicePage(bag, bagPage).forEach((it, i) => {
+      itemRow(ctx, pawnRowRect(i), `${it.name} ×${it.count}`, `${it.price} 文`, hover(pawnRowRect(i)));
+    });
+  } else {
+    const store = storageEntries(hero);
+    const storePages = pawnPageCount(store.length);
+    const storePage = Math.min(G.pawnPageStore || 0, storePages - 1);
+    ctx.font = `10px ${FONT}`;
+    ctx.fillStyle = '#a8956a';
+    ctx.fillText(bagPages > 1 ? `行囊 ${bag.length}/${BAG_SLOTS}` : `行囊 · 点击寄存`, x + 10, y + 65);
+    ctx.fillStyle = '#9ad06a';
+    ctx.fillText(storePages > 1 ? `库房 ${store.length}/${PAWN_SLOTS}` : `库房 ${store.length}/${PAWN_SLOTS} · 取回`, x + 146, y + 65);
+    if (bagPages > 1) drawPageBtns(ctx, PAWN_PAGE.bag);
+    if (storePages > 1) drawPageBtns(ctx, PAWN_PAGE.store);
+    ctx.font = `10px ${FONT}`;
+    if (!bag.length) { ctx.fillStyle = '#8a8068'; ctx.fillText('行囊空空', x + 16, y + 88); }
+    if (!store.length) { ctx.fillStyle = '#8a8068'; ctx.fillText('尚无寄存', x + 154, y + 88); }
+    slicePage(bag, bagPage).forEach((it, i) => {
+      itemRow(ctx, pawnColRowRect('bag', i), `${it.name} ×${it.count}`, '存 ▸', hover(pawnColRowRect('bag', i)));
+    });
+    slicePage(store, storePage).forEach((it, i) => {
+      itemRow(ctx, pawnColRowRect('store', i), `${it.name} ×${it.count}`, '◂ 取', hover(pawnColRowRect('store', i)));
+    });
+  }
+  ctx.font = `10px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#a8956a';
+  ctx.fillText('点击空白处关闭', x + w / 2, y + h - 7);
   ctx.textAlign = 'left';
 }
