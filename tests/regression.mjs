@@ -2077,7 +2077,7 @@ section('界面回归：三界归宗（布局 / 命中 / 徽记 / 立绘）');
   const within = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
   const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const view = { x: 0, y: 0, w: VIEW_W, h: VIEW_H };
-  ok(VERSION === '0.10.0' && RELEASE === '0.27.0' && RELEASE_NAME === '钱庄当铺', '发布版本号与版本名同步更新（当前 0.27.0），存档兼容版本保持 0.10.0');
+  ok(VERSION === '0.10.0' && RELEASE === '0.28.0' && RELEASE_NAME === '师门差事', '发布版本号与版本名同步更新（当前 0.28.0），存档兼容版本保持 0.10.0');
   // 创建角色
   ok(SELECT_RACE_TABS.length === 3 && SELECT_RACE_TABS.map(t => t.id).join() === RACE_ORDER.join() && SELECT_RACE_TABS.every(t => within(t, view)), '创建角色：人 / 仙 / 魔三个种族页签按序排列且在视口内');
   const info = { x: 236, y: 92, w: 268, h: 176 }; // drawSelect 右侧属性面板
@@ -2224,6 +2224,120 @@ section('钱庄当铺（v0.27.0：存取 / 出售寄存 / 住店 / 战败折损 
   const innNpc = CHANGAN_NPCS.find(n => n.inn), bankNpc = CHANGAN_NPCS.find(n => n.bank), pawnNpc = CHANGAN_NPCS.find(n => n.pawn);
   ok(!!innNpc && !!bankNpc && !!pawnNpc && innNpc.name.includes('客栈') && bankNpc.name.includes('钱庄') && pawnNpc.name.includes('当铺'), '长安西市：客栈 / 钱庄 / 当铺三位掌柜挂上了服务标记');
   ok(!bankNpc.dialog.join('').includes('日后开放') && !pawnNpc.dialog.join('').includes('暂不收当'), '钱庄 / 当铺台词不再是「日后开放」的占位');
+}
+
+import {
+  rollDay, tasksOf, syncDay, canTakeSectTask, rollSectTask, takeSectTask, sectTaskObjective, sectTaskProgress, sectTaskDone,
+  onSectKills, onSectVisit, turnInSectTask, giveUpSectTask, sectTaskDest, sectTaskWaypoint,
+  SECT_DAILY_LIMIT, SECT_BONUS_EVERY, SECT_KILL_POOL, SECT_VISIT_POOL, SECT_FETCH_POOL, SECT_GIVER, FETCH_SHOP,
+} from '../src/core/secttask.js';
+import { SECTTASK_PANEL, SECTTASK_BTN, SECT_TRACKER, sectTrackerRect } from '../src/render/ui.js';
+
+section('师门差事（v0.28.0：斩妖 / 寻物 / 拜山 · 每日限领 · 连续嘉奖）');
+{
+  const within = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+  const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const noPairOverlap = rs => !rs.some((a, i) => rs.some((b, j) => i < j && overlap(a, b)));
+  const DAY = '2026-12-19';
+  const mk = (extra = {}) => { const h = makeHeroState('弟子'); h.sect = 'datang'; h.gold = 0; h.items = {}; Object.assign(h, extra); return h; };
+  const seqRng = arr => () => (arr.length ? arr.shift() : 0.99);
+  // 门槛与差事簿
+  const layman = makeHeroState('散人');
+  ok(!canTakeSectTask(layman, DAY).ok && canTakeSectTask(layman, DAY).reason.includes('拜师'), '未拜师不能领师门差事');
+  const h = mk();
+  ok(tasksOf(h).cur === null && tasksOf(h).today === 0 && canTakeSectTask(h, DAY).ok, '差事簿缺省：无差事、今日 0 件、可领取');
+  const legacy = makeHeroState('旧档');
+  legacy.tasks = { cur: null };
+  ok(tasksOf(legacy).today === 0 && tasksOf(legacy).chain === 0 && tasksOf(legacy).total === 0, '旧档差事簿缺字段时安全补全');
+  // 生成
+  const t1 = rollSectTask(h, seqRng([0.10, 0.0]));
+  ok(t1.kind === 'kill' && t1.target === 'wildDog' && t1.need === 3 && t1.title === '师门·斩妖 野狗×3', '1 级弟子抽到斩妖：野狗×3（低等级只开放东郊低阶妖物）');
+  const t2 = rollSectTask(mk({ lv: 16 }), seqRng([0.10, 0.99]));
+  ok(t2.target === 'shanxiao' && t2.need === 3, '16 级可抽到高阶妖物山魈，数量随等级 +1');
+  ok(SECT_KILL_POOL.every(m => MONSTER_HUNTS[m.id]) && new Set(SECT_KILL_POOL.map(m => m.id)).size === SECT_KILL_POOL.length, '斩妖池每种怪物都有猎区可供指引');
+  const h3 = mk();
+  tasksOf(h3).last = 'kill';
+  const t3 = rollSectTask(h3, seqRng([0.10, 0.5]));
+  ok(t3.kind === 'fetch' && SECT_FETCH_POOL.some(f => f.id === t3.target), '不与上一件同类：再抽到斩妖顺延为寻物');
+  const t4 = rollSectTask(mk({ lv: 12 }), seqRng([0.90, 0.0]));
+  ok(t4.kind === 'visit' && t4.need === 1 && t4.title === '师门·拜山 ' + t4.target, '拜山差事：目标为各地 NPC，不带数量');
+  ok(SECT_VISIT_POOL.length >= 10 && new Set(SECT_VISIT_POOL.map(v => v.name)).size === SECT_VISIT_POOL.length, '拜山池目标互不重复');
+  // 目标表与世界一致
+  const npcsOf = {};
+  for (const m of ['changan', 'aolai', 'huaguo']) npcsOf[m] = buildWorld(m).npcs;
+  ok(SECT_VISIT_POOL.every(v => npcsOf[v.map].some(n => n.name === v.name)), '拜山目标都是对应地图上真实存在的 NPC');
+  ok(SECT_VISIT_POOL.every(v => { const n = npcsOf[v.map].find(x => x.name === v.name); return n && Math.abs(n.x / TILE - v.tx) < 0.01 && Math.abs(n.y / TILE - v.ty) < 0.01; }), '拜山坐标与 NPC 实际站位一致');
+  ok(npcsOf.changan.some(n => n.name === SECT_GIVER.name && n.sectGate) && Math.abs(npcsOf.changan.find(n => n.name === SECT_GIVER.name).x / TILE - SECT_GIVER.tx) < 0.01, '差事由东市师门传送仙发放');
+  ok(SECT_FETCH_POOL.every(f => SHOPS.grocery.goods.some(g => g.id === f.id)) && npcsOf.changan.some(n => n.name === FETCH_SHOP.npcName && n.shop === 'grocery'), '寻物目标都能在杂货铺买到');
+  // 领取与斩妖进度
+  const taken = takeSectTask(h, seqRng([0.10, 0.0]), DAY);
+  ok(taken.ok && tasksOf(h).cur.kind === 'kill' && taken.msg.includes('野狗'), '领取差事');
+  ok(!canTakeSectTask(h, DAY).ok && canTakeSectTask(h, DAY).reason.includes('手头'), '手头有差事时不能再领');
+  ok(onSectKills(h, ['treant', 'wildDog']).length === 1 && tasksOf(h).cur.cur === 1, '只有目标怪物计入进度');
+  const m2 = onSectKills(h, ['wildDog', 'wildDog', 'wildDog']);
+  ok(tasksOf(h).cur.cur === 3 && m2.length === 2 && m2[1].includes('复命'), '进度封顶于需求数量，完成时提示复命');
+  ok(!turnInSectTask(mk(), DAY).ok, '没有差事时不能交付');
+  const r1 = turnInSectTask(h, DAY);
+  const th = tasksOf(h);
+  ok(r1.ok && r1.gold === 41 && h.gold === 41 && r1.xp === 42 && h.xp === 0, '交付斩妖差事：银两 30 + 等级×5 +（数量−2）×6 入账；经验交由调用方走升级流程');
+  ok(th.cur === null && th.today === 1 && th.total === 1 && th.chain === 1 && th.last === 'kill', '交付后差事清空，今日 / 累计 / 连续各 +1');
+  // 寻物
+  const hf = mk({ lv: 8 });
+  takeSectTask(hf, seqRng([0.50, 0.0]), DAY);
+  const tf = tasksOf(hf).cur;
+  ok(tf.kind === 'fetch' && tf.need === 3 && sectTaskObjective(tf).includes('带回金创药 ×3'), '寻物差事：金创药×3（8 级起数量 +1）');
+  ok(!sectTaskDone(hf) && !turnInSectTask(hf, DAY).ok, '行囊不够时不能交付');
+  hf.items['金创药'] = 2;
+  ok(sectTaskProgress(hf, tf) === 2 && !sectTaskDone(hf), '寻物进度看行囊数量');
+  hf.items['金创药'] = 4;
+  const rf = turnInSectTask(hf, DAY);
+  ok(rf.ok && hf.items['金创药'] === 1 && rf.gold === 45 + 15 + 24 && rf.xp === 72, '交付寻物：扣除 3 个金创药，赏格报销成本并留利头');
+  // 拜山
+  const hv = mk();
+  takeSectTask(hv, seqRng([0.90, 0.0]), DAY);
+  ok(tasksOf(hv).cur.kind === 'visit' && onSectVisit(hv, '货郎·张').length === 0 && tasksOf(hv).cur.cur === 0, '拜会无关 NPC 不计入');
+  const mv = onSectVisit(hv, '钟馗·道陵');
+  ok(mv.length === 1 && tasksOf(hv).cur.cur === 1 && sectTaskDone(hv), '与目标 NPC 说上话即算拜会');
+  ok(onSectVisit(hv, '钟馗·道陵').length === 0 && sectTaskWaypoint(hv).npcName === SECT_GIVER.name, '重复拜会不重复提示；完成后指引目的地切回师门传送仙');
+  ok(turnInSectTask(hv, DAY).ok, '拜山差事交付');
+  // 连续嘉奖 / 放弃
+  const hb = mk();
+  Object.assign(tasksOf(hb), { chain: SECT_BONUS_EVERY - 1, day: DAY });
+  takeSectTask(hb, seqRng([0.90, 0.0]), DAY);
+  onSectVisit(hb, '钟馗·道陵');
+  const rb = turnInSectTask(hb, DAY);
+  ok(rb.bonus && hb.items['回魔丹'] === 2 && tasksOf(hb).chain === SECT_BONUS_EVERY && rb.msg.includes('师尊嘉奖'), `连续完成第 ${SECT_BONUS_EVERY} 件：师尊嘉奖回魔丹 ×2`);
+  takeSectTask(hb, () => 0.10, DAY);
+  ok(giveUpSectTask(hb).ok && tasksOf(hb).cur === null && tasksOf(hb).chain === 0 && !giveUpSectTask(hb).ok, '放弃差事：连续计数归零');
+  // 每日上限与跨天
+  const hd = mk();
+  Object.assign(tasksOf(hd), { day: DAY, today: SECT_DAILY_LIMIT });
+  ok(!canTakeSectTask(hd, DAY).ok && !takeSectTask(hd, Math.random, DAY).ok, `每日最多 ${SECT_DAILY_LIMIT} 件`);
+  ok(canTakeSectTask(hd, '2026-12-20').ok && tasksOf(hd).today === 0 && syncDay(hd, DAY).day === DAY, '跨天清零：次日可再领，差事簿记住当天日期');
+  ok(rollDay(new Date(2026, 11, 19)) === '2026-12-19' && rollDay(new Date(2026, 0, 3)) === '2026-01-03', '日期键按本地时间生成');
+  ok(JSON.parse(JSON.stringify(tasksOf(hf))).total === 1, '差事簿可 JSON 往返（存档友好）');
+  // 指引目的地
+  const dk = rollSectTask(mk(), () => 0.0);
+  const destK = sectTaskDest(dk);
+  ok(destK.kind === 'hunt' && destK.map === 'east' && planQuestRoute('aolai', destK).length === 3, '斩妖指引：傲来 → 长安 → 东郊猎区（跨图接力）');
+  const dv = rollSectTask(mk(), seqRng([0.90, 0.0]));
+  const destV = sectTaskDest(dv);
+  ok(destV.kind === 'giver' && destV.npcName === dv.target && planQuestRoute('changan', destV).length === 1, '拜山指引：走到目标 NPC 面前');
+  const destF = sectTaskDest({ kind: 'fetch', target: '金创药', need: 2 });
+  ok(destF.kind === 'giver' && destF.npcName === FETCH_SHOP.npcName, '寻物指引：指向杂货铺');
+  // v0.24 遗留：nearestWalkable 返回像素坐标，指引误乘 TILE → 目标落到地图外
+  const cw = buildWorld('changan');
+  const goal = nearestWalkable(cw, 96, 23);
+  const end = p => (p && p.path && p.path.length ? p.path[p.path.length - 1] : null);
+  const fixed = end(findPath(cw, 56 * TILE + 8, 79 * TILE + 8, goal.x, goal.y));
+  const broken = end(findPath(cw, 56 * TILE + 8, 79 * TILE + 8, goal.x * TILE + 8, goal.y * TILE + 8));
+  ok(goal.x === 96 * TILE + TILE / 2 && fixed && Math.abs(fixed.x - goal.x) < 2 && Math.abs(fixed.y - goal.y) < 2, '指引路径终点落在目标格（像素坐标直接使用）');
+  ok(broken && Math.hypot(broken.x - goal.x, broken.y - goal.y) > TILE * 20, '旧写法（误乘 TILE）的路径终点偏离目标数十格——修复前指引只会走到东南城角');
+  // 界面
+  const btns = [SECTTASK_BTN.guide, SECTTASK_BTN.turnin, SECTTASK_BTN.giveup];
+  ok(btns.every(b => within(b, SECTTASK_PANEL)) && noPairOverlap(btns) && within(SECTTASK_BTN.take, SECTTASK_PANEL), '师门差事面板：指引 / 交付 / 放弃 / 领取按钮都在面板内且互不重叠');
+  const tr0 = sectTrackerRect(false), tr1 = sectTrackerRect(true);
+  ok(tr0.y === QUEST_TRACKER.y && tr1.y === QUEST_TRACKER.y + QUEST_TRACKER.h + 4 && tr1.y + tr1.h <= VIEW_H, '师门追踪栏：无常规追踪时原位，有时下移一格且不出视口');
 }
 
 console.log('');

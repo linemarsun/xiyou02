@@ -1286,3 +1286,108 @@ export function drawPawnPanel(ctx, hero, G = {}) {
   ctx.fillText('点击空白处关闭', x + w / 2, y + h - 7);
   ctx.textAlign = 'left';
 }
+
+
+/* ================= v0.28.0 追加：师门差事面板 + 追踪栏 ================= */
+
+import { SECT_TASK_KIND, SECT_DAILY_LIMIT, SECT_BONUS_EVERY, sectTaskDone, sectTaskObjective, sectTaskProgress } from '../core/secttask.js';
+
+export const SECTTASK_PANEL = { x: VIEW_W / 2 - 136, y: 44, w: 272, h: 216 };
+// 有差事：指引 / 交付 / 放弃；无差事：领取
+export const SECTTASK_BTN = {
+  guide: { x: SECTTASK_PANEL.x + 12, y: SECTTASK_PANEL.y + 150, w: 70, h: 26 },
+  turnin: { x: SECTTASK_PANEL.x + 90, y: SECTTASK_PANEL.y + 150, w: 94, h: 26 },
+  giveup: { x: SECTTASK_PANEL.x + 192, y: SECTTASK_PANEL.y + 150, w: 68, h: 26 },
+  take: { x: SECTTASK_PANEL.x + 86, y: SECTTASK_PANEL.y + 118, w: 100, h: 28 },
+};
+const SECT_KIND_COLOR = { kill: '#ff9a7a', fetch: '#9ad0ff', visit: '#9ae08a' };
+
+/** 师门差事面板（模态）。hero.tasks 为差事簿；canTake: { ok, reason } */
+export function drawSectTaskPanel(ctx, hero, canTake) {
+  const { x, y, w, h } = SECTTASK_PANEL;
+  const t = hero.tasks || { today: 0, chain: 0, total: 0, cur: null };
+  const sj = sectOf(hero);
+  panel(ctx, x, y, w, h, 0.95);
+  ctx.font = `bold 13px ${FONT}`;
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText('师门差事 · ' + (sj ? sj.name : '无门派'), x + 14, y + 23);
+  ctx.font = `10px ${FONT}`;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#a8956a';
+  ctx.fillText(`今日 ${t.today}/${SECT_DAILY_LIMIT}`, x + w - 14, y + 23);
+  ctx.textAlign = 'left';
+  ctx.strokeStyle = 'rgba(110,86,40,0.7)';
+  ctx.beginPath(); ctx.moveTo(x + 14, y + 30); ctx.lineTo(x + w - 14, y + 30); ctx.stroke();
+  const task = t.cur;
+  ctx.font = `11px ${FONT}`;
+  if (task) {
+    const k = SECT_TASK_KIND[task.kind] || { name: '差事' };
+    const done = sectTaskDone(hero, task);
+    const cur = sectTaskProgress(hero, task);
+    const col = SECT_KIND_COLOR[task.kind] || '#e8dcbc';
+    // 类别小牌 + 标题
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.fillRect(x + 14, y + 40, 34, 16);
+    ctx.strokeStyle = col;
+    ctx.strokeRect(x + 14.5, y + 40.5, 33, 15);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = col;
+    ctx.fillText(k.name, x + 31, y + 52);
+    ctx.textAlign = 'left';
+    ctx.font = `bold 12px ${FONT}`;
+    ctx.fillStyle = '#f4df9a';
+    ctx.fillText(task.title, x + 56, y + 53);
+    ctx.font = `11px ${FONT}`;
+    ctx.fillStyle = '#e8dcc0';
+    ctx.fillText('差遣：' + sectTaskObjective(task), x + 14, y + 76);
+    ctx.fillStyle = done ? '#9ae08a' : '#c8bda0';
+    ctx.fillText(`进度 ${cur}/${task.need}` + (done ? '　✓ 已完成，可交付' : ''), x + 14, y + 98);
+    ctx.fillStyle = '#f0c060';
+    ctx.fillText(`赏格：银两 ${task.reward.gold} · 经验 ${task.reward.xp}`, x + 14, y + 118);
+    ctx.fillStyle = '#8a8068';
+    ctx.fillText(`连续完成每 ${SECT_BONUS_EVERY} 件，师尊另有嘉奖`, x + 14, y + 136);
+    solidBtn(ctx, SECTTASK_BTN.guide, '指 引', '#4a7e34');
+    solidBtn(ctx, SECTTASK_BTN.turnin, '交付差事', done ? '#4a7e34' : '#5a4a30');
+    solidBtn(ctx, SECTTASK_BTN.giveup, '放 弃', '#6a5a3a');
+  } else {
+    ctx.fillStyle = '#e8dcc0';
+    ctx.fillText(`师尊${sj ? sj.master : ''}差遣门下弟子历练：斩妖、寻物、拜山。`, x + 14, y + 58);
+    ctx.fillStyle = '#a8956a';
+    ctx.fillText(`每日可领 ${SECT_DAILY_LIMIT} 件，赏格随等级与连续件数上涨。`, x + 14, y + 78);
+    if (canTake && !canTake.ok) {
+      ctx.fillStyle = '#ff9a8a';
+      ctx.fillText(canTake.reason, x + 14, y + 98);
+    }
+    solidBtn(ctx, SECTTASK_BTN.take, '领取差事', canTake && canTake.ok ? '#4a7e34' : '#5a4a30');
+  }
+  ctx.font = `10px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#a8956a';
+  ctx.fillText(`累计完成 ${t.total} 件 · 连续 ${t.chain} 件 · 点击空白处关闭`, x + w / 2, y + h - 7);
+  ctx.textAlign = 'left';
+}
+
+// 师门追踪栏：挂在任务追踪栏下方（有常规追踪时下移一格）
+export const SECT_TRACKER = { x: QUEST_TRACKER.x, y: QUEST_TRACKER.y, w: QUEST_TRACKER.w, h: 52 };
+export function sectTrackerRect(withQuest) {
+  return { ...SECT_TRACKER, y: QUEST_TRACKER.y + (withQuest ? QUEST_TRACKER.h + 4 : 0) };
+}
+/** 师门追踪栏。dest: 指引目的地（sectTaskWaypoint）；autoOn: 正在指引 */
+export function drawSectTracker(ctx, hero, tasks, dest, autoOn, withQuest) {
+  const task = tasks && tasks.cur;
+  if (!task) return;
+  const { x, y, w } = sectTrackerRect(withQuest);
+  panel(ctx, x, y, w, SECT_TRACKER.h, 0.9);
+  ctx.font = `10px ${FONT}`;
+  ctx.fillStyle = '#e0b8f0';
+  ctx.fillText('师门 · ' + String(task.title || '').replace(/^师门·/, '').slice(0, 9), x + 9, y + 16);
+  ctx.font = `9px ${FONT}`;
+  ctx.fillStyle = '#c8bda0';
+  ctx.fillText(`进度 ${sectTaskProgress(hero, task)}/${task.need}`, x + 9, y + 30);
+  ctx.fillStyle = '#7ec8a0';
+  if (dest) ctx.fillText((autoOn ? '指引中▸' : '去处：') + String(dest.label).slice(0, 12), x + 9, y + 43);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = autoOn ? '#9a8a60' : '#8ae08a';
+  ctx.fillText(autoOn ? 'Esc取消' : '点击寻路', x + w - 8, y + 30);
+  ctx.textAlign = 'left';
+}

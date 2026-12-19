@@ -24,6 +24,11 @@ import {
   GUARD_PAGE, GUARD_PER_PAGE, guardPageCount, guardReleaseRect,
 } from './render/ui.js';
 import { deposit, withdraw, sellItem, storeItem, takeItem, stayInn, defeatLoss, innCost, bagEntries, storageEntries } from './core/economy.js';
+import { drawSectTaskPanel, SECTTASK_BTN, drawSectTracker, sectTrackerRect } from './render/ui.js';
+import {
+  tasksOf, syncDay, canTakeSectTask, takeSectTask, onSectKills, onSectVisit, turnInSectTask, giveUpSectTask,
+  sectTaskWaypoint, SECT_GIVER, SECT_TASK_KIND, sectTaskReward,
+} from './core/secttask.js';
 import { mapBtnRect, minimapRect } from './core/atlas.js';
 import { drawBattle, BATTLE_MENU, hitEnemy, hitAlly, SKILL_PICK, buildSkillPick } from './render/battle.js';
 import { drawTitle, drawSelect, paintTitleBackdrop, TITLE_BUTTONS, TITLE_BUTTONS_WITH_SAVE, NAME_BOX, SELECT_RACE_TABS, selectRoleRect } from './render/title.js';
@@ -128,6 +133,7 @@ const G = {
   guardRelease: null,   // 待确认放生的守护下标（再点一次确认；null = 无）
   pawnTab: 'sell',      // 当铺页签：'sell' 出售 | 'store' 寄存（v0.27.0）
   pawnPageBag: 0, pawnPageStore: 0, // 当铺行囊 / 库房分页
+  sectTask: false,     // 师门差事面板（模态，v0.28.0）
   worldMap: false,      // 天下舆图浮层（全局地图）
   fade: 0,              // 转场黑幕 alpha
 };
@@ -188,17 +194,36 @@ function applyPath(res, meta) {
 let autoQuest = null; // {questId, steps, idx}
 Object.defineProperty(G, 'autoQuest', { get() { return autoQuest; } });
 
-function startQuestAuto(questId) {
-  const q = questById(questId);
-  if (!q || !hero.quests) return;
-  if (autoQuest && autoQuest.questId === questId) { cancelQuestAuto('已停止指引。'); return; }
-  const dest = questDestination(hero.quests, q);
+function startQuestAuto(questId, alt = null) {
+  // alt（v0.28.0）：非任务簿目标 { key, dest, npcName } —— 师门差事的指引
+  let dest, key = questId, npcName = null;
+  if (alt) {
+    dest = alt.dest; key = alt.key; npcName = alt.npcName || null;
+  } else {
+    const q = questById(questId);
+    if (!q || !hero.quests) return;
+    dest = questDestination(hero.quests, q);
+    npcName = q.giver;
+  }
+  if (autoQuest && autoQuest.questId === key) { cancelQuestAuto('已停止指引。'); return; }
   if (!dest) { pushMsg('【指引】此任务暂无可指引的目标。', '#9a8a60'); return; }
   const steps = planQuestRoute(world.id, dest);
   if (!steps.length) { pushMsg('【指引】未能规划出路线。', '#9a8a60'); return; }
-  autoQuest = { questId, steps, idx: 0 };
+  autoQuest = { questId: key, steps, idx: 0, npcName };
   pushMsg('【指引】自动寻路启程：' + dest.label + '。', '#8ae08a');
   pathToQuestStep();
+}
+// 师门差事指引：未完成 → 去目的地；已完成 → 回师门传送仙复命
+function startSectAuto() {
+  const task = tasksOf(hero).cur;
+  if (!task) return;
+  const dest = sectTaskWaypoint(hero, task);
+  if (!dest) { pushMsg('【指引】这件差事暂无可指引的目标。', '#9a8a60'); return; }
+  startQuestAuto(null, { key: 'sect', dest, npcName: dest.npcName || null });
+}
+// 是否显示常规任务追踪栏（师门指引占用 autoQuest 时不算）
+function hasQuestTracker() {
+  return !!(hero.quests && (hero.quests.active || (autoQuest && autoQuest.questId !== 'sect')));
 }
 function cancelQuestAuto(msg) {
   autoQuest = null;
@@ -208,8 +233,10 @@ function cancelQuestAuto(msg) {
 function pathToQuestStep() {
   const st = autoQuest && autoQuest.steps[autoQuest.idx];
   if (!st) { cancelQuestAuto(); return; }
+  // nearestWalkable 返回的 x/y 已是像素坐标（格中心）：v0.24 起这里误乘了一次 TILE，
+  // 目标点被放大 16 倍落到地图外、钳制到右下角——指引不论去哪都只会走到东南城角（v0.28.0 修复）
   const goal = nearestWalkable(world, Math.floor(st.tx), Math.floor(st.ty));
-  const res = findPath(world, hero.x, hero.y, goal.x * TILE + 8, goal.y * TILE + 8);
+  const res = findPath(world, hero.x, hero.y, goal.x, goal.y);
   if (!applyPath(res, { kind: 'quest' })) G.path = null;
 }
 function updateQuestAuto(dt) {
@@ -229,7 +256,8 @@ function updateQuestAuto(dt) {
   if (d < 34 && !G.path) {
     const q = questById(autoQuest.questId);
     if (st.kind === 'giver') {
-      const npc = npcs.find(n => n.name === q.giver && Math.hypot(n.x - hero.x, n.y - hero.y) < 64);
+      const who = autoQuest.npcName || (q && q.giver);
+      const npc = who ? npcs.find(n => n.name === who && Math.hypot(n.x - hero.x, n.y - hero.y) < 64) : null;
       if (npc) { autoQuest = null; openDialog(npc); return; }
       cancelQuestAuto('指引目标就在附近，请自行寻找。');
     } else {
@@ -265,6 +293,7 @@ function saveGame() {
       gold: hero.gold, items: hero.items, weapon: hero.weapon, gear: hero.gear || null, quests: hero.quests,
       race: hero.race, role: hero.role, sect: hero.sect, attrs: hero.attrs, points: hero.points, // v0.26.0 三界归宗
       bank: hero.bank || 0, storage: hero.storage || {}, // v0.27.0 钱庄存款 / 当铺寄存
+      tasks: hero.tasks || null, // v0.28.0 师门差事簿
       v: VERSION, ts: Date.now(),
     }));
   } catch (e) { /* 忽略隐私模式 */ }
@@ -284,6 +313,7 @@ function applySave(save) {
   hero.items = save.items || hero.items;
   hero.bank = save.bank > 0 ? save.bank : 0;            // v0.27.0 钱庄存款（旧档无此字段 = 0）
   hero.storage = save.storage && typeof save.storage === 'object' ? save.storage : {}; // 当铺寄存
+  hero.tasks = save.tasks && typeof save.tasks === 'object' ? save.tasks : null; // 师门差事簿（旧档无）
   // 种族 / 角色 / 门派 / 潜能（v0.26.0；旧档由 migrateHero 补默认：人族·剑侠客·大唐官府）
   hero.race = save.race; hero.role = save.role; hero.sect = save.sect;
   hero.attrs = save.attrs; hero.points = save.points;
@@ -335,7 +365,7 @@ function startGame(name, fromSave) {
     if (name) { hero.name = name; G.heroName = name; }
     // 新档重置状态（按创建页选择的种族 / 角色）
     Object.assign(hero, makeHeroState(hero.name, { race: sel.race, role: sel.role }));
-    hero.bank = 0; hero.storage = {}; // 新档清空钱庄存款 / 当铺寄存（v0.27.0；hero 为长寿命对象需显式重置）
+    hero.bank = 0; hero.storage = {}; hero.tasks = null; // 新档清空钱庄存款 / 当铺寄存 / 师门差事簿（v0.27-0.28；hero 为长寿命对象需显式重置）
     hero.quests = makeQuestBook();
     roster = [makeGuardian('monkey', '猴精', 1)];
     activeGuard = 0;
@@ -391,6 +421,10 @@ function finishBattle() {
     // 任务击杀计数
     if (hero.quests && battle.kills && battle.kills.length) {
       for (const m of onKills(hero.quests, battle.kills)) pushMsg(m, '#ffb44a');
+    }
+    // 师门差事击杀计数（v0.28.0）
+    if (battle.kills && battle.kills.length) {
+      for (const m of onSectKills(hero, battle.kills)) pushMsg(m, '#e0b8f0');
     }
     // 战利品（v0.22.0）：额外银两 + 药品入包 + 装备自动判优劣（更好即穿 / 否则折银）
     if (battle.loot) {
@@ -456,6 +490,8 @@ function tryEncounter(dt) {
 function openDialog(npc) {
   G.dialog = { npc, idx: 0 };
   clearPath();
+  // 师门拜山：与目标 NPC 说上话即算拜会（v0.28.0）
+  for (const m of onSectVisit(hero, npc.name)) pushMsg(m, '#e0b8f0');
 }
 function advanceDialog() {
   if (!G.dialog) return;
@@ -485,7 +521,7 @@ function advanceDialog() {
       // BOSS 挑战：对话翻完即开战
       pushMsg('【挑战】' + npc.name + ' 睁开了双眼——大战一触即发！', '#ff9a5a');
       enterBattle([{ id: npc.boss, lv: 3, boss: true }]);
-    } else if (npc.sectGate) openSectPick(); // 师门传送仙 → 拜师面板（v0.26.0）
+    } else if (npc.sectGate) { if (sectOf(hero)) openSectTasks(); else openSectPick(); } // 师门传送仙 → 未拜师开拜师面板（v0.26.0），已拜师开师门差事（v0.28.0）
     else if (npc.bank) { G.panel = 'bank'; pushMsg('【钱庄】孟长安：存银取银，童叟无欺。', '#d8ccb0'); }        // v0.27.0 长安西市三件套
     else if (npc.pawn) { G.panel = 'pawn'; G.pawnTab = 'sell'; G.pawnPageBag = 0; G.pawnPageStore = 0; pushMsg('【当铺】九算子：卖出六成价，寄存不收保管费。', '#d8ccb0'); }
     else if (npc.inn) openInn();
@@ -549,6 +585,12 @@ function openInn() {
     cost, gold: hero.gold, costLabel: '房钱', confirmLabel: '住 店', cancelLabel: '不住',
   };
 }
+// 师门差事面板（v0.28.0）：已拜师弟子在师门传送仙处领差事
+function openSectTasks() {
+  syncDay(hero);
+  G.sectTask = true;
+}
+
 function confirmInn() {
   const res = stayInn(hero, roster, G.time / DAY_CYCLE);
   if (!res.ok) { pushMsg('【客栈】' + res.msg, '#9a8a60'); G.innConfirm = null; return; }
@@ -612,6 +654,7 @@ window.addEventListener('keydown', e => {
     if (G.worldMap) { G.worldMap = false; return; }
     if (state === 'battle') { G.targeting = null; G.skillPicking = false; return; }
     if (G.sectPick) { G.sectPick = null; return; } // 拜师面板
+    if (G.sectTask) { G.sectTask = false; return; } // 师门差事面板
     if (G.travelConfirm) { G.travelConfirm = null; return; }
     if (G.innConfirm) { G.innConfirm = null; return; }
     if (G.autoQuest) { cancelQuestAuto('指引已取消。'); return; }
@@ -712,6 +755,30 @@ canvas.addEventListener('mousedown', e => {
   if (state === 'battle') { handleBattleClick(p); return; }
   if (state !== 'game') return;
 
+  // 师门差事面板（模态，v0.28.0）
+  if (G.sectTask) {
+    const t = tasksOf(hero);
+    const say = (res, col) => pushMsg('【师门】' + res.msg, res.ok ? col : '#9a8a60');
+    if (t.cur) {
+      if (inR(SECTTASK_BTN.guide)) { G.sectTask = false; startSectAuto(); return; }
+      if (inR(SECTTASK_BTN.turnin)) {
+        const res = turnInSectTask(hero);
+        if (res.ok) {
+          pushMsg(res.msg, '#ffb44a');
+          for (const u of gainXp(hero, res.xp, true)) pushMsg('【升级】' + u + (u.startsWith(hero.name + ' 升到') ? '（潜能 +4，可在人物面板分配）' : ''), '#ffd700');
+          saveGame();
+        } else say(res);
+        return;
+      }
+      if (inR(SECTTASK_BTN.giveup)) { say(giveUpSectTask(hero)); saveGame(); return; }
+    } else if (inR(SECTTASK_BTN.take)) {
+      say(takeSectTask(hero, Math.random), '#e0b8f0');
+      saveGame();
+      return;
+    }
+    G.sectTask = false; // 点空白关闭
+    return;
+  }
   // 拜师面板（模态）
   if (G.sectPick) {
     if (inR(SECT_JOIN_BTN)) {
@@ -978,6 +1045,11 @@ canvas.addEventListener('mousedown', e => {
   }
   // 世界坐标（与 drawWorld 的镜头缩放一致）
   const wx = p.x / WORLD_ZOOM + G.cam.x, wy = p.y / WORLD_ZOOM + G.cam.y;
+  // 师门追踪栏点击（v0.28.0）：开始/取消差事指引
+  if (hero.tasks && hero.tasks.cur) {
+    const sr = sectTrackerRect(hasQuestTracker());
+    if (p.x >= sr.x && p.x <= sr.x + sr.w && p.y >= sr.y && p.y <= sr.y + sr.h) { startSectAuto(); return; }
+  }
   // 任务追踪栏点击（v0.24.0）：开始/取消指引
   if (hero.quests && p.x >= QUEST_TRACKER.x && p.x <= QUEST_TRACKER.x + QUEST_TRACKER.w && p.y >= QUEST_TRACKER.y && p.y <= QUEST_TRACKER.y + QUEST_TRACKER.h) {
     if (hero.quests.active) startQuestAuto(hero.quests.active.id);
@@ -1125,7 +1197,8 @@ function frame(now) {
     updateGame(dt);
     drawWorld(ctx, G);
     drawHUD(ctx, { ...G, heroName: G.heroName });
-    if (hero.quests) drawQuestTracker(ctx, hero.quests, G.autoQuest);
+    if (hero.quests) drawQuestTracker(ctx, hero.quests, hasQuestTracker() && G.autoQuest ? G.autoQuest : null);
+    if (hero.tasks && hero.tasks.cur && !G.sectTask) drawSectTracker(ctx, hero, hero.tasks, sectTaskWaypoint(hero), !!(G.autoQuest && G.autoQuest.questId === 'sect'), hasQuestTracker());
     // 面板与对话框画在 HUD 之上
     if (G.panel === 'person') drawPersonPanel(ctx, hero);
     else if (G.panel === 'skills') drawSkillPanel(ctx, hero);
@@ -1143,6 +1216,7 @@ function frame(now) {
     if (G.travelConfirm) drawTravelConfirm(ctx, G);
     if (G.innConfirm) drawTravelConfirm(ctx, { travelConfirm: G.innConfirm }); // 客栈住店（v0.27.0，同款确认框）
     if (G.sectPick) drawSectPanel(ctx, hero, G);
+    if (G.sectTask) drawSectTaskPanel(ctx, hero, canTakeSectTask(hero));
     if (G.worldMap) drawWorldMap(ctx, { world, hero, time: G.time });
     // 定时存档
     saveTimer += dt;
@@ -1337,6 +1411,19 @@ if (qs.get('debug') === '1') {
     if (qs.get('panel') === 'bank') G.panel = 'bank';
     if (qs.get('panel') === 'pawn') G.panel = 'pawn';
     if (qs.get('inn') === '1') openInn();
+    // v0.28.0 调试注入：st=1 打开师门差事面板；stkind=kill|fetch|visit&sttarget=…&stneed=N&stcur=N 预置一件差事；sttoday / stchain
+    if (qs.get('sttoday')) tasksOf(hero).today = parseInt(qs.get('sttoday'), 10) || 0;
+    if (qs.get('stchain')) tasksOf(hero).chain = parseInt(qs.get('stchain'), 10) || 0;
+    if (qs.get('stkind') && SECT_TASK_KIND[qs.get('stkind')]) {
+      const kind = qs.get('stkind'), target = qs.get('sttarget') || 'wildDog';
+      const need = parseInt(qs.get('stneed') || '1', 10) || 1;
+      const name = kind === 'kill' ? monsterAt(target, 1).name : target;
+      const task = { kind, target, name, need, cur: parseInt(qs.get('stcur') || '0', 10) || 0 };
+      task.title = '师门·' + SECT_TASK_KIND[kind].name + ' ' + name + (kind === 'visit' ? '' : '×' + need);
+      task.reward = sectTaskReward(hero, task, tasksOf(hero).chain);
+      tasksOf(hero).cur = task;
+    }
+    if (qs.get('st') === '1') { syncDay(hero); G.sectTask = true; }
   } else if (st === 'battle') {
     startGame('云飞扬', false);
     chat.length = 0;

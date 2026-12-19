@@ -2,8 +2,8 @@
 
 export const VERSION = '0.10.0';
 // 当前发布版本号与版本名（标题界面展示用；VERSION 为存档兼容版本，改动会使旧存档落回出生点）
-export const RELEASE = '0.27.0';
-export const RELEASE_NAME = '钱庄当铺';
+export const RELEASE = '0.28.0';
+export const RELEASE_NAME = '师门差事';
 
 // 内部渲染分辨率（4:3，贴近端游玩家的习惯视野），实际绘制时按整数倍设备像素渲染（高分字体）
 export const VIEW_W = 512;
