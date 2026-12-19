@@ -63,12 +63,27 @@ export function makeHeroState(name) {
 // 守护成长曲线（每级：气血+15 法力+5 攻+2 防+1 敏+1）——全部守护通用
 export const GUARDIAN_GROWTH = { maxHp: 15, maxMp: 5, atk: 2, def: 1, spd: 1 };
 
+// —— 亲密度体系（v0.23.0）——
+export const INTIMACY_TIERS = [
+  { min: 80, name: '心有灵犀' },
+  { min: 50, name: '亲密无间' },
+  { min: 20, name: '日渐熟悉' },
+  { min: 0,  name: '初识磨合' },
+];
+export function intimacyTier(v) { return INTIMACY_TIERS.find(t => v >= t.min) || INTIMACY_TIERS[3]; }
+// 天生技触发率：30% 起步，随亲密度线性至 70%
+export function skillTriggerRate(intimacy) { return Math.min(0.7, 0.30 + (intimacy || 0) * 0.004); }
+// 技能威力加成：+0.2%/点
+export function intimacyMult(intimacy) { return 1 + (intimacy || 0) * 0.002; }
+
 // 任意守护工厂：monkey = 猴精（初始守护）；怪物守护 id 同 MONSTERS
 export function makeGuardian(id = 'monkey', name = '猴精', lv = 1) {
   const g = {
     id, name,
     monsterId: id === 'monkey' ? null : id, // null → 用猴精多帧精灵渲染
     lv: 1, xp: 0,
+    intimacy: 20, loyalty: 80, // 亲密度（0-100）/ 忠诚度（0-100）：大话守护养成核心
+
     maxHp: PET_BASE.maxHp, maxMp: PET_BASE.maxMp, atk: PET_BASE.atk, def: PET_BASE.def, spd: PET_BASE.spd,
   };
   for (let i = 1; i < lv; i++) {
@@ -200,7 +215,7 @@ function weakestOf(B, side) {
 // 守护 AI：半数概率放天生技能（单体打血最少，AOE 全体），否则普通攻击
 function petAI(B, pet) {
   const sk = petSkillFor(pet.sprite) || (pet.sprite === 'pet' ? petSkillFor('monkey') : null);
-  if (sk && pet.mp >= sk.mp && B.rng() < 0.5) return { type: 'petskill', skill: sk };
+  if (sk && pet.mp >= sk.mp && B.rng() < skillTriggerRate(pet.intimacy)) return { type: 'petskill', skill: sk };
   return { type: 'attack' };
 }
 
@@ -230,7 +245,7 @@ export function command(B, cmd) {
 function doPetSkill(B, unit, sk, pickTarget) {
   if (unit.mp < sk.mp) return;
   unit.mp -= sk.mp;
-  const mult = sk.mult;
+  const mult = sk.mult * intimacyMult(unit.intimacy); // 亲密度提升天生技威力
   if (sk.kind === 'aoe') {
     unit.act = { kind: 'skill', t: 0, dur: 0.44 };
     B.fx.push({ kind: 'aoe', side: unit.side, t: 0, dur: 0.5 });
@@ -440,6 +455,11 @@ export function endBattle(B, hero, pet) {
     B.kills = B.units.filter(u => u.side === 'enemy' && !u.alive).map(u => u.sprite);
     // 战利品掉落（v0.22.0）：按怪物查掉落表，装备/药品/额外银两
     B.loot = rollLoot(B, B.rng);
+  }
+  // 守护养成（v0.23.0）：出战胜利亲密度 +1；倒地忠诚 -8（下限 0）
+  if (pet && petU) {
+    if (B.phase === 'win') pet.intimacy = Math.min(100, (pet.intimacy || 0) + 1);
+    if (!petU.alive) pet.loyalty = Math.max(0, (pet.loyalty || 0) - 8);
   }
   return ups;
 }

@@ -543,6 +543,8 @@ export function drawGuardiansPanel(ctx, roster, activePet) {
   roster.slice(0, 4).forEach((g, i) => {
     const r = guardRowRect(i);
     const active = g === activePet;
+    const intim = g.intimacy || 0, loyal = g.loyalty == null ? 80 : g.loyalty;
+    const tier = intimacyTier(intim);
     ctx.fillStyle = active ? 'rgba(201,162,39,0.28)' : 'rgba(201,162,39,0.12)';
     ctx.fillRect(r.x, r.y, r.w, r.h);
     ctx.strokeStyle = active ? 'rgba(244,223,154,0.85)' : 'rgba(201,162,39,0.42)';
@@ -552,17 +554,29 @@ export function drawGuardiansPanel(ctx, roster, activePet) {
     ctx.fillText(`${g.name} Lv.${g.lv}`, r.x + 10, r.y + 15);
     ctx.font = `10px ${FONT}`;
     ctx.fillStyle = '#b09a70';
-    ctx.fillText(`气血 ${g.hp}/${g.maxHp} · 攻击 ${g.atk}`, r.x + 10, r.y + 29);
-    ctx.font = `11px ${FONT}`;
+    ctx.fillText(`气血 ${g.hp}/${g.maxHp} · 忠诚 ${loyal}`, r.x + 10, r.y + 29);
+    // 亲密度条（右对齐 88px，档位配色）
+    const bx = r.x + r.w - 98, by = r.y + 24, bw = 88;
+    const tierColor = intim >= 80 ? '#c88ae0' : intim >= 50 ? '#f4df9a' : intim >= 20 ? '#8ae08a' : '#9a8a60';
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.fillRect(bx, by, bw, 5);
+    ctx.fillStyle = tierColor;
+    ctx.fillRect(bx, by, Math.round(bw * Math.min(1, intim / 100)), 5);
+    ctx.strokeStyle = 'rgba(201,162,39,0.5)';
+    ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, 4);
+    ctx.font = `9px ${FONT}`;
     ctx.textAlign = 'right';
+    ctx.fillStyle = tierColor;
+    ctx.fillText(`亲密 ${intim} · ${tier.name}`, r.x + r.w - 10, r.y + 33);
+    ctx.font = `10px ${FONT}`;
     ctx.fillStyle = active ? '#f4df9a' : '#a8956a';
-    ctx.fillText(active ? '出战中' : '点击出战', r.x + r.w - 10, r.y + 19);
+    ctx.fillText(active ? '点击喂养(10文)' : '点击出战', r.x + r.w - 10, r.y + 13);
     ctx.textAlign = 'left';
   });
   ctx.font = `10px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.fillStyle = '#a8956a';
-  ctx.fillText('战斗中捕捉妖物可扩充守护栏', x + w / 2, y + h - 9);
+  ctx.fillText('出战同行亲密渐长 · 喂养促亲近 · 天生技随亲密觉醒', x + w / 2, y + h - 9);
   ctx.textAlign = 'left';
 }
 
@@ -570,6 +584,7 @@ export function drawGuardiansPanel(ctx, roster, activePet) {
 
 import { questRows } from '../core/quest.js';
 import { forgeCost } from '../core/gear.js';
+import { intimacyTier } from '../core/battle.js';
 
 export const QUEST_PANEL = { x: VIEW_W / 2 - 130, y: 26, w: 260, h: 232 };
 

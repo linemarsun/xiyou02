@@ -630,8 +630,18 @@ canvas.addEventListener('mousedown', e => {
       for (let i = 0; i < roster.length; i++) {
         const r = guardRowRect(i);
         if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) {
-          const res = switchGuardian(i);
-          if (res.ok) pushMsg('【守护】' + res.msg, '#8ae08a');
+          if (roster[i] === pet) {
+            // 点击出战中的守护 = 喂养（10 文 +3 亲密 +2 忠诚）
+            if (hero.gold < 10) { pushMsg('【守护】喂养需 10 文，银两不足。', '#9a8a60'); return; }
+            hero.gold -= 10;
+            const g = roster[i];
+            g.intimacy = Math.min(100, (g.intimacy || 0) + 3);
+            g.loyalty = Math.min(100, (g.loyalty == null ? 80 : g.loyalty) + 2);
+            pushMsg(`【守护】给${g.name}喂了些鲜果，亲密 +3、忠诚 +2。`, '#8ae08a');
+          } else {
+            const res = switchGuardian(i);
+            if (res.ok) pushMsg('【守护】' + res.msg, '#8ae08a');
+          }
           saveGame();
           return;
         }

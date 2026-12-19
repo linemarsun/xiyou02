@@ -43,7 +43,7 @@ import { paintTreant, paintWildDog, paintBandit, MONSTER_ART } from '../src/core
 import { BATTLE_MENU, hitEnemy, unitPos, unitSlot, unitDrawSize, unitRole, ENEMY_SLOTS, ALLY_SLOTS, ALLY_CHAR_SLOTS, ALLY_PET_SLOTS } from '../src/render/battle.js';
 import { SHOPS, WEAPONS, buyItem, goodsLabel } from '../src/core/shop.js';
 import { makeGuardian, captureRate } from '../src/core/battle.js';
-import { QUESTS, makeQuestBook, questState, acceptQuest, onKills, deliverQuest, npcQuestAction, questRows } from '../src/core/quest.js';
+import { QUESTS, makeQuestBook, questState, acceptQuest, onKills, deliverQuest, npcQuestAction, questRows, questById } from '../src/core/quest.js';
 import { AOLAI_W, AOLAI_H, TRAVEL_ROUTES, routeForNpc, resolveTravel, AOLAI_POOL, EAST_POOL } from '../src/core/world.js';
 import { HUAGUO_W, HUAGUO_H, HUAGUO_POOL, HUAGUO_NPCS, T_ROCK, T_TRAIL } from '../src/core/world.js';
 import { paintMonkey, paintMonkeyKing } from '../src/core/art_monster.js';
@@ -206,9 +206,9 @@ ok(!isBlocked(world, Math.floor(world.petSpawn.x / TILE), Math.floor(world.petSp
   }
   ok(npcStandOk, '全部 NPC 站位可通行');
 }
-ok(world.npcs.length === 25, `长安 NPC 共 25 位（实际 ${world.npcs.length}）`);
+ok(world.npcs.length === 26, `长安 NPC 共 26 位（实际 ${world.npcs.length}）`);
 ok(world.npcs.every(n => n.dialog && n.dialog.length >= 2), '长安 NPC 台词齐备');
-ok(CHANGAN_NPCS.length === 25 && world.npcs.length === CHANGAN_NPCS.length, '长安 NPC 数据表与生成一致（含车夫 25 位）');
+ok(CHANGAN_NPCS.length === 26 && world.npcs.length === CHANGAN_NPCS.length, '长安 NPC 数据表与生成一致（含车夫/钟馗 26 位）');
 for (const [name, shop] of [['货郎·张', 'grocery'], ['回春堂·华重生', 'medicine'], ['张铁匠·老邱', 'smith']]) {
   const n = world.npcs.find(x => x.name === name);
   ok(n && n.shop === shop, `商店 NPC「${name}」关联 ${shop}`);
@@ -718,7 +718,7 @@ section('长安东郊与多地图');
   ok(!isBlocked(ca, Math.floor(backSouth.sx / TILE), Math.floor(backSouth.sy / TILE)) && exitAt(ca, Math.floor(backSouth.sx / TILE), Math.floor(backSouth.sy / TILE)) === null, '东郊南口回城落点在明德门内广场且不落传送区');
   const caBackAolai = buildWorld('aolai').exits.find(e => e.to === 'changan');
   ok(caBackAolai && !isBlocked(ca, Math.floor(caBackAolai.sx / TILE), Math.floor(caBackAolai.sy / TILE)) && exitAt(ca, Math.floor(caBackAolai.sx / TILE), Math.floor(caBackAolai.sy / TILE)) === null, '傲来西渡口回城落点在金光门内石街且不落传送区');
-  ok(ca.npcs.length === 25 && ca.npcs.every(n => n.dialog && n.dialog.length >= 2), '长安 NPC 25 位、台词齐备');
+  ok(ca.npcs.length === 26 && ca.npcs.every(n => n.dialog && n.dialog.length >= 2), '长安 NPC 26 位、台词齐备');
   ok(ca.npcs.filter(n => n.shop).length === 3 && ['grocery', 'medicine', 'smith'].every(id => ca.npcs.some(n => n.shop === id)), '商店 NPC 开店关联（杂货/回春堂/铁匠）');
   ok(!inBattleZone(ca, 56, 30), '城内安全区不遇敌');
   ok(Object.keys(MAPS).length === 4 && MAPS.changan.w === MAP_W && MAPS.huaguo && MAPS.aolai, '地图注册表尺寸与常量一致（含傲来/花果山）');
@@ -850,8 +850,8 @@ section('战斗界面与面板布局');
 
 section('任务系统');
 {
-  ok(QUESTS.length === 5 && QUESTS.every(q => q.giver && q.title && q.give && q.done && q.reward), '任务注册表五条齐备');
-  ok(new Set(QUESTS.map(q => q.giver)).size === 5, '五位发布人各一任务');
+  ok(QUESTS.length === 6 && QUESTS.every(q => q.giver && q.title && q.give && q.done && q.reward), '任务注册表六条齐备（含钟馗捉鬼日常）');
+  ok(new Set(QUESTS.map(q => q.giver)).size === 6, '六位发布人各一任务');
   ok(QUESTS[2].prereq === QUESTS[0].id, '缉拿山贼前置链挂在东郊除患');
 
   const book = makeQuestBook();
@@ -874,7 +874,7 @@ section('任务系统');
   onKills(book, ['bandit']);
   ok(book.active.cur === 1, '山贼计数正常');
   ok(npcQuestAction(book, '镖师·赛天威') === null, '已领赏 NPC 无动作');
-  ok(questRows(book).length === 5 && questRows(book)[2].state === 'active', '面板行数据状态正确（5 条任务）');
+  ok(questRows(book).length === 6 && questRows(book)[2].state === 'active', '面板行数据状态正确（6 条任务）');
 }
 
 /* ================= v0.3.0 集市与驯守：商店 / 捕捉 / 守护栏 ================= */
@@ -1076,6 +1076,7 @@ import { HELMETS, ARMORS, BOOTS, TRINKETS, GEAR_KINDS, makeGear, equipGear, gear
 import { forgeItem, forgeCost, forgePerLevel, FORGE_CAP } from '../src/core/gear.js';
 import { equipLoot } from '../src/core/gear.js';
 import { DROP_TABLE, rollLoot } from '../src/core/battle.js';
+import { intimacyTier, skillTriggerRate, intimacyMult } from '../src/core/battle.js';
 import { HERO_SKILLS, PET_SKILLS, heroSkillsFor, skillMult, petSkillFor } from '../src/core/skill.js';
 import { paintShanXiao, paintSpider, paintTurtle } from '../src/core/art_monster.js';
 
@@ -1684,6 +1685,57 @@ section('战利品掉落系统');
   ok(!r8b.ok && r8b.convert === 20 && h8.gear.helmet === '精铁头盔' && h8.gold === 120, '拾取更差装备折银 +20 入账');
   const r8c = equipLoot(h8, 'weapon', '青锋剑');
   ok(r8c.ok && h8.gear.weapon === '青锋剑' && h8.atk === 14 + 14, '空槽拾取直接穿上');
+}
+
+/* ================= v0.23.0 心有灵犀：亲密度体系 / 捉鬼日常 ================= */
+
+section('守护亲密度与忠诚度');
+{
+  const g9 = makeGuardian('monkey', '猴精', 1);
+  ok(g9.intimacy === 20 && g9.loyalty === 80, '新守护初始亲密 20 / 忠诚 80');
+  ok(intimacyTier(20).name === '日渐熟悉' && intimacyTier(50).name === '亲密无间' && intimacyTier(85).name === '心有灵犀', '亲密度档位名称');
+  ok(Math.abs(skillTriggerRate(0) - 0.30) < 1e-9 && Math.abs(skillTriggerRate(100) - 0.70) < 1e-9, '天生技触发率 30%~70% 随亲密度');
+  ok(Math.abs(intimacyMult(100) - 1.2) < 1e-9, '亲密度 100 天生技威力 +20%');
+  // 旧档兼容：undefined 亲密度不炸
+  const g9b = { name: '旧猴', intimacy: undefined, loyalty: undefined };
+  ok(skillTriggerRate(g9b.intimacy) === 0.30 && intimacyMult(g9b.intimacy) === 1, '旧档无亲密度字段安全回退');
+
+  // 战斗结算：胜利 +1 亲密 / 倒地忠诚 -8
+  const h10 = makeHeroState('同行者');
+  const g10 = makeGuardian('monkey', '猴精', 2);
+  const B10 = startBattle(h10, g10, [monsterAt('wildDog', 1)], 7);
+  B10.rng = () => 0.99;
+  for (const u of B10.units) if (u.side === 'enemy') { u.hp = 1; }
+  command(B10, { type: 'attack', target: B10.units[2] });
+  if (B10.phase === 'command') { B10.rng = () => 0.99; command(B10, { type: 'attack', target: B10.units.find(u => u.side === 'enemy' && u.alive) || B10.units[2] }); }
+  for (let k = 0; k < 6 && B10.phase === 'command'; k++) { B10.rng = () => 0.99; command(B10, { type: 'attack', target: B10.units.find(u => u.side === 'enemy' && u.alive) || B10.units[2] }); }
+  endBattle(B10, h10, g10);
+  ok(g10.intimacy === 21, `胜利出战亲密 +1（实际 ${g10.intimacy}）`);
+
+  const h11 = makeHeroState('同行者');
+  const g11 = makeGuardian('monkey', '猴精', 2);
+  const B11 = startBattle(h11, g11, [monsterAt('bandit', 9)], 7);
+  B11.units[1].hp = 1; B11.units[1].atk = -1000; B11.rng = () => 0.5;
+  command(B11, { type: 'guard' });
+  ok(B11.phase === 'lose' || !B11.units[1].alive, '守护倒地场景成立');
+  endBattle(B11, h11, g11);
+  ok(g11.loyalty === 72, `守护倒地忠诚 -8（实际 ${g11.loyalty}）`);
+}
+
+section('钟馗捉鬼日常');
+{
+  const zq = questById('zhongkuiGhosts');
+  ok(zq && zq.repeatable && zq.target === 'shanxiao' && zq.need === 3, '捉鬼任务注册（山魈×3 可重复）');
+  const book2 = makeQuestBook();
+  acceptQuest(book2, zq);
+  onKills(book2, ['shanxiao', 'shanxiao', 'shanxiao']);
+  ok(questState(book2, zq) === 'done', '三只山魈计数完成');
+  deliverQuest(book2, zq, { gold: 0, xp: 0, items: {} });
+  ok(questState(book2, zq) === 'available' && !book2.done.includes('zhongkuiGhosts'), '日常交付后重新可接');
+  acceptQuest(book2, zq);
+  onKills(book2, ['shanxiao', 'shanxiao', 'shanxiao']);
+  const r9 = deliverQuest(book2, zq, { gold: 0, xp: 0, items: {} });
+  ok(r9.msg.includes('第 2 次'), '第二次交付标注次数');
 }
 
 console.log('');

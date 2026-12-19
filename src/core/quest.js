@@ -37,6 +37,17 @@ export const QUESTS = [
     prereq: 'escortWolves',
   },
   {
+    id: 'zhongkuiGhosts',
+    giver: '钟馗·道陵',
+    title: '捉鬼·祟影缠身',
+    give: '长安虽太平，山野间妖祟未绝。听闻花果山有山魈作乱，少侠替我拿下三只，功德无量！',
+    running: '祟影未除，山魈仍在林间作乱，请少侠再走一遭。',
+    done: '干得好！此等妖祟，正该形神俱灭。这是镇邪的谢仪，请收下。',
+    type: 'kill', target: 'shanxiao', need: 3, repeatable: true,
+    reward: { gold: 180, xp: 70, items: { '回魔丹': 2 } },
+    prereq: null,
+  },
+  {
     id: 'seaWormHunt',
     giver: '鱼贩·阿螺',
     title: '沙滩清虫',
@@ -62,7 +73,7 @@ export const QUESTS = [
 
 // —— 存档友好的任务簿（挂 hero.quests）——
 export function makeQuestBook() {
-  return { active: null, done: [] }; // active: {id, cur} | null；done: 已领赏 id 列表
+  return { active: null, done: [], repeats: {} }; // active: {id, cur} | null；done: 已领赏 id；repeats: 日常完成次数
 }
 
 export function questById(id) {
@@ -71,7 +82,7 @@ export function questById(id) {
 
 // 状态：locked / available / active / done / rewarded
 export function questState(book, q) {
-  if (book.done.includes(q.id)) return 'rewarded';
+  if (book.done.includes(q.id)) return q.repeatable ? 'available' : 'rewarded'; // 日常任务可反复接
   if (book.active && book.active.id === q.id) {
     return book.active.cur >= q.need ? 'done' : 'active';
   }
@@ -112,8 +123,11 @@ export function deliverQuest(book, q, hero) {
   if (r.xp) { hero.xp += r.xp; lines.push(`经验 +${r.xp}`); }
   if (r.items) for (const [k, v] of Object.entries(r.items)) { hero.items[k] = (hero.items[k] || 0) + v; lines.push(`${k} ×${v}`); }
   book.done.push(q.id);
+  if (q.repeatable && q.id in book.repeats) book.repeats[q.id] += 1;
+  else if (q.repeatable) { book.repeats[q.id] = 1; book.done = book.done.filter(x => x !== q.id); }
   book.active = null;
-  return { ok: true, msg: `【任务】「${q.title}」完成！${lines.join('，')}` };
+  const rep = q.repeatable && book.repeats[q.id] > 1 ? `（第 ${book.repeats[q.id]} 次）` : '';
+  return { ok: true, msg: `【任务】「${q.title}」完成！${rep}${lines.join('，')}` };
 }
 
 // 某 NPC 可交互的任务动作（对话结束时调用）：优先交付，其次接取

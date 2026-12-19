@@ -77,6 +77,7 @@ export const NPC_SKINS = {
     hair: '#1a140e', bandRed: '#3a2c1a', bandRedDark: '#2a2012', boot: '#2e261a',
     sheath: '#241c12', sheathDark: '#18120c', trouser: '#3a3226', trouserDark: '#2c261c',
   },
+  zhongkui: { role: 'zhongkui', beard: '#a8342c', cap: '#171420', robe: '#2a2434', robeDark: '#1c1826', robeHi: '#3e3650', beltBlue: '#6e1e16', beltBlueHi: '#94342a', bandRed: '#1c1826', bandRedDark: '#12101a', skin: '#d8b088', skinDark: '#b89068', hair: '#0e0c12', hairHi: '#241e2c', boot: '#14121a', bootHi: '#2a2634' },
   escort: {
     role: 'escort', cape: '#7a2a24',
     robeHi: '#7a8c9e', robe: '#5a6a7a', robeDark: '#46566a', robeDeep: '#2e3a4a',

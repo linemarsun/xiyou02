@@ -1340,6 +1340,34 @@ function roleOverlay(dir, o, C, ov, sw) {
       }
       break;
     }
+    case 'zhongkui': {
+      // 乌纱帽（黑帽 + 帽翅）
+      const HAT = ov.cap || '#171420', HH = tintHex(HAT, 1.5), HD = tintHex(HAT, 0.7);
+      if (dir === 'side') {
+        P(o, 6, 1, 10, 2, HAT); P(o, 6, 3, 12, 2, HAT); P(o, 6, 5, 12, 1, HD);
+        P(o, 1, 3, 4, 2, HAT); P(o, 19, 3, 4, 2, HAT); // 帽翅两侧
+      } else {
+        P(o, 7, 0, 10, 2, HAT); P(o, 5, 2, 14, 3, HAT); P(o, 5, 5, 14, 1, HH);
+        P(o, 2, 3, 3, 2, HAT); P(o, 19, 3, 3, 2, HAT);
+      }
+      // 朱红络腮髯（满颊 + 下颌垂须）
+      const BEARD = ov.beard || '#a8342c', BD = tintHex(BEARD, 0.7);
+      if (dir === 'down') {
+        P(o, 6, 11, 12, 3, BEARD); P(o, 8, 14, 8, 4, BEARD);
+        P(o, 10, 18, 4, 2, BD);
+        P(o, 7, 11, 2, 1, tintHex(BEARD, 1.3));
+      } else if (dir === 'up') {
+        P(o, 9, 13, 6, 3, BEARD); P(o, 10, 16, 4, 2, BD); // 脑后须
+      } else {
+        P(o, 5, 11, 9, 3, BEARD); P(o, 6, 14, 6, 4, BEARD); P(o, 8, 18, 3, 2, BD);
+      }
+      // 怒目（浓眉压眼）
+      if (dir === 'down') {
+        P(o, 8, 8, 3, 1, '#1c1420'); P(o, 12, 8, 3, 1, '#1c1420');
+        P(o, 8, 9, 2, 1, C.eye); P(o, 13, 9, 2, 1, C.eye);
+      }
+      break;
+    }
     default: break;
   }
 }

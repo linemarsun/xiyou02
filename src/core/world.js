@@ -85,6 +85,9 @@ export const ARCHWAYS = [
 
 // NPC 数据（skin 复用剑侠客骨架换装；dialog 为逐句台词；shop 关联商店）
 export const CHANGAN_NPCS = [
+  { name: '钟馗·道陵', skin: 'zhongkui', x: 64.5, y: 22.5, dir: 'left', quest: 'zhongkuiGhosts', x: 64.5, y: 22.5, dir: 'left', quest: 'zhongkuiGhosts',
+    dialog: ['吾乃钟馗，专管天下妖祟。长安城外，魑魅魍魉蠢蠢欲动。',
+             '少侠若有胆魄，替我下山捉几只山魈，镇邪谢仪绝不含糊。'] },
   { name: '车夫·赵长运', skin: 'vendor', x: 10.5, y: 50.5, dir: 'down', travel: true,
     dialog: ['这位少侠，去傲来国可要坐俺的牛车？二十文一位，童叟无欺！',
              '出了金光门一路向东，海边换海船，风平浪静半日就到。'] },
