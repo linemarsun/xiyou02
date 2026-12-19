@@ -8,11 +8,11 @@ import {
   SKILL, ITEMS, useItem, gainXp,
 } from './core/battle.js';
 import { SHOPS, goodsLabel, buyItem } from './core/shop.js';
-import { makeQuestBook, onKills, npcQuestAction, deliverQuest, acceptQuest } from './core/quest.js';
+import { makeQuestBook, onKills, npcQuestAction, deliverQuest, acceptQuest, questById, questDestination, planQuestRoute, questRows } from './core/quest.js';
 import { routeForNpc, resolveTravel } from './core/world.js';
-import { findPath, pathToNpc, pathToExit, pathToBuilding } from './core/pathfind.js';
+import { findPath, pathToNpc, pathToExit, pathToBuilding , nearestWalkable } from './core/pathfind.js';
 import { DAY_CYCLE } from './core/daycycle.js';
-import { drawQuestPanel, drawTravelConfirm, TRAVEL_BTN, SHOP_PAGE, forgeBtnRect, FORGE_SLOTS, shopPageCount } from './render/ui.js';
+import { drawQuestPanel, drawTravelConfirm, TRAVEL_BTN, SHOP_PAGE, forgeBtnRect, FORGE_SLOTS, shopPageCount, drawQuestTracker, QUEST_PANEL, questGuideRect, QUEST_TRACKER } from './render/ui.js';
 import { drawSkillPanel } from './render/ui.js';
 import { gearTintFor, makeGear, equipLoot } from './core/gear.js';
 import { forgeItem } from './core/gear.js';
@@ -161,6 +161,63 @@ function applyPath(res, meta) {
   G.pathStuck = 0;
   G.pathRetry = 0;
   return true;
+}
+
+/* ---------- 任务自动寻路（v0.24.0 指引明路） ---------- */
+let autoQuest = null; // {questId, steps, idx}
+Object.defineProperty(G, 'autoQuest', { get() { return autoQuest; } });
+
+function startQuestAuto(questId) {
+  const q = questById(questId);
+  if (!q || !hero.quests) return;
+  if (autoQuest && autoQuest.questId === questId) { cancelQuestAuto('已停止指引。'); return; }
+  const dest = questDestination(hero.quests, q);
+  if (!dest) { pushMsg('【指引】此任务暂无可指引的目标。', '#9a8a60'); return; }
+  const steps = planQuestRoute(world.id, dest);
+  if (!steps.length) { pushMsg('【指引】未能规划出路线。', '#9a8a60'); return; }
+  autoQuest = { questId, steps, idx: 0 };
+  pushMsg('【指引】自动寻路启程：' + dest.label + '。', '#8ae08a');
+  pathToQuestStep();
+}
+function cancelQuestAuto(msg) {
+  autoQuest = null;
+  clearPath();
+  if (msg) pushMsg('【指引】' + msg, '#d8ccb0');
+}
+function pathToQuestStep() {
+  const st = autoQuest && autoQuest.steps[autoQuest.idx];
+  if (!st) { cancelQuestAuto(); return; }
+  const goal = nearestWalkable(world, Math.floor(st.tx), Math.floor(st.ty));
+  const res = findPath(world, hero.x, hero.y, goal.x * TILE + 8, goal.y * TILE + 8);
+  if (!applyPath(res, { kind: 'quest' })) G.path = null;
+}
+function updateQuestAuto(dt) {
+  if (!autoQuest) return;
+  const st = autoQuest.steps[autoQuest.idx];
+  if (!st) { cancelQuestAuto(); return; }
+  if (world.id !== st.map) {
+    const ni = autoQuest.steps.findIndex((s2, i2) => i2 >= autoQuest.idx && s2.map === world.id);
+    if (ni < 0) { cancelQuestAuto('指引目标在别处，已停止。'); return; }
+    autoQuest.idx = ni;
+    pathToQuestStep();
+    return;
+  }
+  const tc = { x: st.tx * TILE + 8, y: st.ty * TILE + 8 };
+  const d = Math.hypot(hero.x - tc.x, hero.y - tc.y);
+  if (st.kind === 'exit') return;
+  if (d < 34 && !G.path) {
+    const q = questById(autoQuest.questId);
+    if (st.kind === 'giver') {
+      const npc = npcs.find(n => n.name === q.giver && Math.hypot(n.x - hero.x, n.y - hero.y) < 64);
+      if (npc) { autoQuest = null; openDialog(npc); return; }
+      cancelQuestAuto('指引目标就在附近，请自行寻找。');
+    } else {
+      pushMsg('【指引】已抵达猎区，留心妖物出没。', '#8ae08a');
+      cancelQuestAuto();
+    }
+    return;
+  }
+  if (!G.path) pathToQuestStep();
 }
 
 function centerCam(snap = false) {
@@ -480,6 +537,7 @@ window.addEventListener('keydown', e => {
     if (G.worldMap) { G.worldMap = false; return; }
     if (state === 'battle') { G.targeting = null; G.skillPicking = false; return; }
     if (G.travelConfirm) { G.travelConfirm = null; return; }
+    if (G.autoQuest) { cancelQuestAuto('指引已取消。'); return; }
     if (G.dialog) { G.dialog = null; return; }
     if (G.panel) { G.panel = null; return; }
     if (G.path) { clearPath(); return; }
@@ -570,6 +628,18 @@ canvas.addEventListener('mousedown', e => {
   if (G.dialog) { advanceDialog(); return; }
   // 面板内点击
   if (G.panel) {
+    if (G.panel === 'quest') {
+      const rows = (hero.quests ? questRows(hero.quests) : []);
+      for (let i = 0; i < rows.length; i++) {
+        const gr = questGuideRect(i);
+        if (p.x >= gr.x && p.x <= gr.x + gr.w && p.y >= gr.y && p.y <= gr.y + gr.h) {
+          startQuestAuto(rows[i].q.id);
+          return;
+        }
+      }
+      G.panel = null;
+      return;
+    }
     if (G.panel === 'person') { G.panel = null; return; }
     if (G.panel === 'bag') {
       const items = Object.entries(hero.items || {}).filter(([, n]) => n > 0);
@@ -670,6 +740,12 @@ canvas.addEventListener('mousedown', e => {
   }
   // 世界坐标（与 drawWorld 的镜头缩放一致）
   const wx = p.x / WORLD_ZOOM + G.cam.x, wy = p.y / WORLD_ZOOM + G.cam.y;
+  // 任务追踪栏点击（v0.24.0）：开始/取消指引
+  if (hero.quests && p.x >= QUEST_TRACKER.x && p.x <= QUEST_TRACKER.x + QUEST_TRACKER.w && p.y >= QUEST_TRACKER.y && p.y <= QUEST_TRACKER.y + QUEST_TRACKER.h) {
+    if (hero.quests.active) startQuestAuto(hero.quests.active.id);
+    else pushMsg('【指引】先接一个任务再来追踪吧。', '#d8ccb0');
+    return;
+  }
   // 点击 NPC → 自动寻路走到身边并交谈
   for (const n of npcs) {
     if (Math.abs(wx - n.x) < 18 && wy > n.y - 56 && wy < n.y + 8) {
@@ -734,6 +810,7 @@ canvas.addEventListener('mousedown', e => {
   }
   // 点击地面 → A* 自动寻路（点中建筑/障碍时自动吸附到最近可走格）
   if (wx >= 0 && wy >= 0 && wx < world.w * TILE && wy < world.h * TILE) {
+    if (autoQuest) cancelQuestAuto();
     const res = findPath(world, hero.x, hero.y, wx, wy);
     if (!applyPath(res, { kind: 'ground' })) {
       clearPath();
@@ -809,6 +886,7 @@ function frame(now) {
     updateGame(dt);
     drawWorld(ctx, G);
     drawHUD(ctx, { ...G, heroName: G.heroName });
+    if (hero.quests) drawQuestTracker(ctx, hero.quests, G.autoQuest);
     // 面板与对话框画在 HUD 之上
     if (G.panel === 'person') drawPersonPanel(ctx, hero);
     else if (G.panel === 'skills') drawSkillPanel(ctx, hero);
@@ -919,6 +997,8 @@ function updateWorldTick(dt) {
     fadeTo(() => { switchMap(ex.to, ex.sx, ex.sy, ex.sdir); centerCam(true); });
     return;
   }
+  // 任务自动寻路推进（v0.24.0）
+  updateQuestAuto(dt);
   // 相机平滑跟随
   const vw = VIEW_W / WORLD_ZOOM, vh = VIEW_H / WORLD_ZOOM;
   const tcx = clamp(hero.x - vw / 2, 0, world.w * TILE - vw);
@@ -977,6 +1057,7 @@ if (qs.get('debug') === '1') {
     if (qs.get('panel') === 'person') G.panel = 'person';
     if (qs.get('panel') === 'bag') G.panel = 'bag';
     if (qs.get('panel') === 'quest') G.panel = 'quest';
+    if (qs.get('track') === '1' && hero.quests) acceptQuest(hero.quests, questById(qs.get('trackq') || 'zhongkuiGhosts'));
     if (qs.get('panel') === 'skills') G.panel = 'skills';
     if (qs.get('travel') === '1') openTravelConfirm(npcs.find(n => n.travel) || npcs[0]);
     if (qs.get('worldmap') === '1') G.worldMap = true;

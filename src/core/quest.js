@@ -148,3 +148,74 @@ export function questRows(book) {
     cur: book.active && book.active.id === q.id ? book.active.cur : (book.done.includes(q.id) ? q.need : 0),
   }));
 }
+
+
+/* ================= v0.24.0 指引明路：任务地点 / 跨图自动寻路 ================= */
+
+// 任务地点表：spot = 发布人所在图/格；hunt = 杀怪猎区中心（tile 坐标，含小数）
+export const QUEST_SPOTS = {
+  escortWolves:   { spot: { map: 'changan', tx: 8.5,  ty: 62.5 },  hunt: { map: 'east',   tx: 31,   ty: 25 } },
+  herbGather:     { spot: { map: 'changan', tx: 90.5, ty: 14.2 },  hunt: { map: 'east',   tx: 31,   ty: 25 } },
+  doctorTreant:   { spot: { map: 'changan', tx: 90.5, ty: 14.2 },  hunt: { map: 'east',   tx: 31,   ty: 25 } },
+  guardBandit:    { spot: { map: 'changan', tx: 52.2, ty: 84.6 },  hunt: { map: 'east',   tx: 31,   ty: 25 } },
+  zhongkuiGhosts: { spot: { map: 'changan', tx: 64.5, ty: 22.5 },  hunt: { map: 'huaguo', tx: 30,   ty: 33 } },
+  seaWormHunt:    { spot: { map: 'aolai',   tx: 20.5, ty: 27.5 },  hunt: { map: 'aolai',  tx: 46,   ty: 25 } },
+  toadPatrol:     { spot: { map: 'aolai',   tx: 6.2,  ty: 24.8 },  hunt: { map: 'aolai',  tx: 46,   ty: 25 } },
+};
+
+const ROUTE_MAP_NAMES = { changan: '长安城', east: '长安东郊', aolai: '傲来国', huaguo: '花果山' };
+
+// 跨图边表（全部为免费步行出口；中心 tile 为寻路落点）
+const ROUTE_EDGES = [
+  { a: 'changan', b: 'east',   aExit: { tx: 109.5, ty: 45.5 }, bExit: { tx: 0.5, ty: 26 } },
+  { a: 'changan', b: 'aolai',  aExit: { tx: 0.5,   ty: 45.5 }, bExit: { tx: 0.5, ty: 24.5 } },
+  { a: 'aolai',   b: 'huaguo', aExit: { tx: 62.5,  ty: 26 },   bExit: { tx: 0.5, ty: 26 } },
+];
+
+// 任务当前应去的目的地：可接/可交付 → 发布人；进行中杀怪任务 → 猎区
+export function questDestination(book, q) {
+  const sp = QUEST_SPOTS[q.id];
+  if (!sp) return null;
+  const st = questState(book, q);
+  if (st === 'active' && q.type === 'kill' && sp.hunt) {
+    return { ...sp.hunt, kind: 'hunt', label: ROUTE_MAP_NAMES[sp.hunt.map] + '·猎区' };
+  }
+  if (st === 'locked' || st === 'rewarded') return null;
+  return { ...sp.spot, kind: 'giver', label: ROUTE_MAP_NAMES[sp.spot.map] + '·' + q.giver };
+}
+
+// 跨图路线规划（BFS 最少跳数）：返回 steps [{map, tx, ty, kind}]，中间步为出口 tile
+export function planQuestRoute(curMap, dest) {
+  if (!dest) return [];
+  if (curMap === dest.map) return [{ map: dest.map, tx: dest.tx, ty: dest.ty, kind: dest.kind }];
+  // BFS
+  const prev = { [curMap]: null };
+  const queue = [curMap];
+  while (queue.length) {
+    const m = queue.shift();
+    if (m === dest.map) break;
+    for (const e of ROUTE_EDGES) {
+      const other = e.a === m ? e.b : (e.b === m ? e.a : null);
+      if (other && !(other in prev)) { prev[other] = { from: m, edge: e }; queue.push(other); }
+    }
+  }
+  if (!(dest.map in prev)) return [];
+  // 回溯边序列（从 dest 回到 cur）
+  const hops = [];
+  let m = dest.map;
+  while (prev[m]) {
+    hops.unshift({ at: m, edge: prev[m].edge });
+    m = prev[m].from;
+  }
+  // 展开成 steps：每跳走本图出口 → 落点在下一图（下一跳出口或终点）
+  const steps = [];
+  let cur = curMap;
+  for (const hop of hops) {
+    const e = hop.edge;
+    const exit = e.a === cur ? e.aExit : e.bExit;
+    steps.push({ map: cur, tx: exit.tx, ty: exit.ty, kind: 'exit' });
+    cur = e.a === cur ? e.b : e.a;
+  }
+  steps.push({ map: dest.map, tx: dest.tx, ty: dest.ty, kind: dest.kind });
+  return steps;
+}

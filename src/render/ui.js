@@ -582,11 +582,17 @@ export function drawGuardiansPanel(ctx, roster, activePet) {
 
 /* ================= v0.11.0 追加：任务面板 ================= */
 
-import { questRows } from '../core/quest.js';
+import { questRows, questDestination } from '../core/quest.js';
 import { forgeCost } from '../core/gear.js';
 import { intimacyTier } from '../core/battle.js';
 
-export const QUEST_PANEL = { x: VIEW_W / 2 - 130, y: 26, w: 260, h: 232 };
+export const QUEST_PANEL = { x: VIEW_W / 2 - 130, y: 12, w: 260, h: 358 };
+// 每行「指引」按钮命中区（v0.24.0）
+export function questGuideRect(i) {
+  return { x: QUEST_PANEL.x + QUEST_PANEL.w - 56, y: QUEST_PANEL.y + 28 + i * 52 + 28, w: 46, h: 16 };
+}
+// 任务追踪栏（罗盘下方；点击开始/取消指引）
+export const QUEST_TRACKER = { x: VIEW_W - 140, y: 114, w: 136, h: 52 };
 
 // 状态徽记文案与配色
 const QUEST_BADGE = {
@@ -599,67 +605,74 @@ const QUEST_BADGE = {
 
 export function drawQuestPanel(ctx, book) {
   const { x, y, w, h } = QUEST_PANEL;
-  panel(ctx, x, y, w, h, 0.92);
+  panel(ctx, x, y, w, h, 0.94);
   ctx.font = '12px "KaiTi", "SimSun", serif';
   ctx.fillStyle = '#f4df9a';
   ctx.fillText('任 务 卷 轴', x + 12, y + 20);
-  // 完成度
   const rows = questRows(book);
-  const finished = rows.filter(r => r.state === 'rewarded').length;
+  const finished = rows.filter(r => r.state === 'rewarded' && !r.q.repeatable).length;
   ctx.font = '9px "KaiTi", "SimSun", serif';
   ctx.fillStyle = '#9a8a60';
   ctx.fillText(`${finished}/${rows.length}`, x + w - 34, y + 19);
 
   rows.forEach((r, i) => {
     const q = r.q;
-    const ry = y + 30 + i * 66;
+    const ry = y + 28 + i * 52;
     const badge = QUEST_BADGE[r.state] || QUEST_BADGE.locked;
-    // 任务卡底
     ctx.fillStyle = r.state === 'done' ? 'rgba(255,180,74,0.10)' : 'rgba(201,162,39,0.07)';
-    ctx.fillRect(x + 8, ry, w - 16, 60);
+    ctx.fillRect(x + 8, ry, w - 16, 46);
     ctx.strokeStyle = r.state === 'done' ? 'rgba(255,180,74,0.45)' : 'rgba(201,162,39,0.3)';
-    ctx.strokeRect(x + 8.5, ry + 0.5, w - 17, 59);
-    // 标题 + 发布人
-    ctx.font = '11px "KaiTi", "SimSun", serif';
+    ctx.strokeRect(x + 8.5, ry + 0.5, w - 17, 45);
+    // 标题 + 发布人 + 徽记
+    ctx.font = '10px "KaiTi", "SimSun", serif';
     ctx.fillStyle = r.state === 'locked' ? '#77705c' : '#e8dcc0';
-    ctx.fillText(q.title, x + 14, ry + 15);
+    ctx.fillText(q.title.slice(0, 8), x + 13, ry + 14);
     ctx.font = '9px "KaiTi", "SimSun", serif';
     ctx.fillStyle = '#9a8a60';
-    ctx.fillText(q.giver, x + 76, ry + 15);
-    // 状态徽记
+    ctx.fillText(q.giver, x + 84, ry + 14);
     ctx.fillStyle = badge.fg;
-    ctx.fillText(badge.text, x + w - 46, ry + 15);
-    // 描述 / 进度
+    ctx.fillText(badge.text, x + w - 48, ry + 14);
+    // 第二行：状态文案（左）+ 去处（右对齐）
     ctx.fillStyle = '#c8bda0';
-    if (r.state === 'active' || r.state === 'done') {
-      ctx.fillText(`${q.running}（${r.cur}/${q.need}）`.slice(0, 26), x + 14, ry + 30);
-    } else if (r.state === 'available') {
-      ctx.fillText(q.give.slice(0, 26), x + 14, ry + 30);
-    } else if (r.state === 'rewarded') {
-      ctx.fillText('谢仪已领，江湖再会。', x + 14, ry + 30);
-    } else {
-      ctx.fillText(`听说${q.giver}有事相求……`, x + 14, ry + 30);
+    let line2 = '';
+    if (r.state === 'active' || r.state === 'done') line2 = `${q.running}（${r.cur}/${q.need}）`;
+    else if (r.state === 'available') line2 = q.give;
+    else if (r.state === 'rewarded') line2 = '谢仪已领，江湖再会。';
+    else line2 = `完成「${(QUEST_SPOTS_PREREQ[q.prereq] || '前置任务')}」后开放`;
+    ctx.fillText(line2.slice(0, 11), x + 13, ry + 28);
+    const dest = questDestination(book, q);
+    ctx.textAlign = 'right';
+    if (dest && r.state !== 'locked') {
+      ctx.fillStyle = '#7ec8a0';
+      ctx.fillText('去处：' + dest.label.slice(0, 10), x + w - 14, ry + 28);
     }
-    // 第三行：奖励预览 / 交付指引
+    ctx.textAlign = 'left';
+    // 第三行：赏格（左）+ 指引按钮（右）
     const rw = q.reward || {};
     const parts = [];
     if (rw.gold) parts.push(`银两${rw.gold}`);
     if (rw.xp) parts.push(`经验${rw.xp}`);
     if (rw.items) for (const [k, v] of Object.entries(rw.items)) parts.push(`${k}×${v}`);
     ctx.fillStyle = '#8a7442';
-    ctx.fillText((parts.length ? '赏：' + parts.join('　') : ''), x + 14, ry + 45);
-    if (r.state === 'done') {
-      ctx.fillStyle = '#ffb44a';
-      ctx.fillText(`→ 回去找${q.giver}交付`, x + 14, ry + 56);
-    } else if (r.state === 'available') {
+    ctx.fillText(parts.length ? '赏：' + parts.join('　').slice(0, 16) : '', x + 13, ry + 41);
+    if (dest && r.state !== 'locked') {
+      const gr = questGuideRect(i);
+      ctx.fillStyle = 'rgba(142,232,138,0.15)';
+      ctx.fillRect(gr.x, gr.y, gr.w, gr.h);
+      ctx.strokeStyle = 'rgba(142,232,138,0.55)';
+      ctx.strokeRect(gr.x + 0.5, gr.y + 0.5, gr.w - 1, gr.h - 1);
       ctx.fillStyle = '#8ae08a';
-      ctx.fillText(`→ 找${q.giver}接任务`, x + 14, ry + 56);
+      ctx.fillText('指引▸', gr.x + 8, gr.y + 12);
     }
   });
   ctx.font = '9px "KaiTi", "SimSun", serif';
+  ctx.textAlign = 'center';
   ctx.fillStyle = '#77705c';
-  ctx.fillText('与发布人交谈可接取或交付任务', x + 12, y + h - 8);
+  ctx.fillText('与发布人交谈接取/交付 · 点击指引▸自动寻路', x + w / 2, y + h - 7);
+  ctx.textAlign = 'left';
 }
+const QUEST_SPOTS_PREREQ = { escortWolves: '东郊除患' };
+
 
 /* ================= v0.12.0 追加：传送确认框 ================= */
 
@@ -882,5 +895,31 @@ export function drawSkillPanel(ctx, hero) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#a8956a';
   ctx.fillText('战斗中点击「技能」可施展', x + w / 2, y + h - 10);
+  ctx.textAlign = 'left';
+}
+
+
+/* ================= v0.24.0 追加：任务追踪栏 ================= */
+
+export function drawQuestTracker(ctx, book, autoQuest) {
+  if (!book) return;
+  const active = book.active ? questRows(book).find(r => r.q.id === book.active.id) : null;
+  if (!active && !autoQuest) return;
+  const { x, y, w, h } = QUEST_TRACKER;
+  panel(ctx, x, y, w, h, 0.9);
+  ctx.font = '10px "KaiTi", "SimSun", serif';
+  const q = active ? active.q : questRows(book).find(r => r.q.id === autoQuest.questId).q;
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText('追踪 · ' + q.title.slice(0, 7), x + 9, y + 16);
+  ctx.font = '9px "KaiTi", "SimSun", serif';
+  ctx.fillStyle = '#c8bda0';
+  if (active) ctx.fillText(`进度 ${active.cur}/${active.q.need}`, x + 9, y + 30);
+  const dest = questDestination(book, q);
+  ctx.fillStyle = '#7ec8a0';
+  if (dest) ctx.fillText((autoQuest && autoQuest.questId === q.id ? '指引中▸' : '去处：') + dest.label.slice(0, 12), x + 9, y + 43);
+  ctx.font = '9px "KaiTi", "SimSun", serif';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = autoQuest ? '#9a8a60' : '#8ae08a';
+  ctx.fillText(autoQuest ? 'Esc取消' : '点击寻路', x + w - 8, y + 30);
   ctx.textAlign = 'left';
 }

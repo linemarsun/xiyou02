@@ -44,6 +44,8 @@ import { BATTLE_MENU, hitEnemy, unitPos, unitSlot, unitDrawSize, unitRole, ENEMY
 import { SHOPS, WEAPONS, buyItem, goodsLabel } from '../src/core/shop.js';
 import { makeGuardian, captureRate } from '../src/core/battle.js';
 import { QUESTS, makeQuestBook, questState, acceptQuest, onKills, deliverQuest, npcQuestAction, questRows, questById } from '../src/core/quest.js';
+import { QUEST_SPOTS, questDestination, planQuestRoute } from '../src/core/quest.js';
+import { QUEST_PANEL, questGuideRect, QUEST_TRACKER } from '../src/render/ui.js';
 import { AOLAI_W, AOLAI_H, TRAVEL_ROUTES, routeForNpc, resolveTravel, AOLAI_POOL, EAST_POOL } from '../src/core/world.js';
 import { HUAGUO_W, HUAGUO_H, HUAGUO_POOL, HUAGUO_NPCS, T_ROCK, T_TRAIL } from '../src/core/world.js';
 import { paintMonkey, paintMonkeyKing } from '../src/core/art_monster.js';
@@ -1736,6 +1738,40 @@ section('钟馗捉鬼日常');
   onKills(book2, ['shanxiao', 'shanxiao', 'shanxiao']);
   const r9 = deliverQuest(book2, zq, { gold: 0, xp: 0, items: {} });
   ok(r9.msg.includes('第 2 次'), '第二次交付标注次数');
+}
+
+/* ================= v0.24.0 指引明路：任务地点 / 跨图路线 ================= */
+
+section('任务自动寻路');
+{
+  // 地点表覆盖全部任务
+  const missing = QUESTS.filter(q => !QUEST_SPOTS[q.id]).map(q => q.id);
+  ok(missing.length === 0, `全部任务都有指引地点（缺 ${missing.join(',') || '无'}）`);
+
+  const book3 = makeQuestBook();
+  const zq3 = questById('zhongkuiGhosts');
+  const d1 = questDestination(book3, zq3);
+  ok(d1 && d1.kind === 'giver' && d1.map === 'changan' && d1.label === '长安城·钟馗·道陵', '可接状态指引到发布人');
+  acceptQuest(book3, zq3);
+  const d2 = questDestination(book3, zq3);
+  ok(d2 && d2.kind === 'hunt' && d2.map === 'huaguo' && d2.label === '花果山·猎区', '进行中杀怪任务指引到猎区');
+
+  // 同图：单步
+  const r1 = planQuestRoute('changan', d1);
+  ok(r1.length === 1 && r1[0].map === 'changan' && r1[0].kind === 'giver', '同图路线单步直达');
+  // 跨图：长安→花果山 经傲来两跳
+  const r2 = planQuestRoute('changan', d2);
+  ok(r2.length === 3 && r2[0].kind === 'exit' && r2[0].map === 'changan' && r2[1].map === 'aolai' && r2[1].kind === 'exit' && r2[2].kind === 'hunt', '跨图路线经傲来中转（出口步+猎区步）');
+  // 反向：花果山→长安
+  const r3 = planQuestRoute('huaguo', { map: 'changan', tx: 8.5, ty: 62.5, kind: 'giver' });
+  ok(r3.length === 3 && r3[0].map === 'huaguo' && r3[1].map === 'aolai' && r3[2].map === 'changan', '反向跨图路线对称');
+  // 未知地图安全
+  ok(planQuestRoute('nowhere', d1).length === 0, '未知当前地图安全返回空');
+
+  // UI 命中区在面板/视口内
+  const gr0 = questGuideRect(0);
+  ok(gr0.x > QUEST_PANEL.x && gr0.x + gr0.w < QUEST_PANEL.x + QUEST_PANEL.w && gr0.y + gr0.h < QUEST_PANEL.y + QUEST_PANEL.h, '指引按钮命中区在面板内');
+  ok(QUEST_PANEL.y + QUEST_PANEL.h <= VIEW_H && QUEST_TRACKER.y + QUEST_TRACKER.h <= VIEW_H, '任务面板与追踪栏都在视口内');
 }
 
 console.log('');
