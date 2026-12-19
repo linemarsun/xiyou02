@@ -3,6 +3,7 @@
 
 import { seeded } from './pixel.js';
 import { HERO_SKILLS, PET_SKILLS, petSkillFor, skillMult } from './skill.js';
+import { makeGear } from './gear.js';
 
 // —— 数值配置 ——
 export const HERO_BASE = { lv: 1, xp: 0, maxHp: 100, maxMp: 50, atk: 14, def: 6, spd: 10 };
@@ -56,7 +57,7 @@ export function monsterAt(id, lv) {
 
 // —— 我方状态工厂（hero/pet 长期状态，战斗内外共用）——
 export function makeHeroState(name) {
-  return { name: name || '剑侠客', ...HERO_BASE, hp: HERO_BASE.maxHp, mp: HERO_BASE.maxMp, gold: 50, items: { '金创药': 3, '回魔丹': 1 }, weapon: null, roster: null };
+  return { name: name || '剑侠客', ...HERO_BASE, hp: HERO_BASE.maxHp, mp: HERO_BASE.maxMp, gold: 50, items: { '金创药': 3, '回魔丹': 1 }, weapon: null, roster: null, gear: makeGear() };
 }
 
 // 守护成长曲线（每级：气血+15 法力+5 攻+2 防+1 敏+1）——全部守护通用
@@ -394,6 +395,38 @@ export function battleTick(B, dt) {
 }
 
 // 战斗结束回写长期状态（胜利时结算经验金币）
+// —— 战利品掉落表（v0.22.0）：怪物 id → [{kind, id, w 权重=概率%}]；gear 走 equipLoot 自动判优劣 ——
+export const DROP_TABLE = {
+  wildDog:  [{ kind: 'item', id: '金创药', w: 22 }],
+  treant:   [{ kind: 'item', id: '金创药', w: 18 }, { kind: 'gear', kind2: 'armor', id: '粗布长衫', w: 6 }],
+  bandit:   [{ kind: 'item', id: '金创药', w: 16 }, { kind: 'gear', kind2: 'helmet', id: '粗布头巾', w: 8 }, { kind: 'gear', kind2: 'weapon', id: '铁剑', w: 5 }],
+  seaWorm:  [{ kind: 'item', id: '回魔丹', w: 20 }],
+  toad:     [{ kind: 'item', id: '金创药', w: 16 }, { kind: 'gear', kind2: 'boots', id: '草鞋', w: 5 }],
+  shanxiao: [{ kind: 'item', id: '金创药', w: 14 }, { kind: 'gear', kind2: 'armor', id: '硬皮甲', w: 6 }, { kind: 'gear', kind2: 'boots', id: '鹿皮靴', w: 4 }],
+  spider:   [{ kind: 'item', id: '回魔丹', w: 16 }, { kind: 'gear', kind2: 'trinket', id: '平安符', w: 6 }],
+  turtle:   [{ kind: 'item', id: '金创药', w: 14 }, { kind: 'gear', kind2: 'trinket', id: '长命锁', w: 5 }],
+  monkey:   [{ kind: 'item', id: '回魔丹', w: 14 }, { kind: 'gear', kind2: 'weapon', id: '铁剑', w: 6 }, { kind: 'gear', kind2: 'armor', id: '硬皮甲', w: 5 }],
+  stoneMonkey: [{ kind: 'item', id: '金创药', w: 14 }, { kind: 'gear', kind2: 'helmet', id: '粗布头巾', w: 6 }],
+  monkeyKing: [{ kind: 'item', id: '蟠桃', w: 100 }, { kind: 'gear', kind2: 'weapon', id: '青锋剑', w: 30 }, { kind: 'gear', kind2: 'helmet', id: '精铁头盔', w: 25 }, { kind: 'gear', kind2: 'armor', id: '硬皮甲', w: 25 }],
+};
+
+// 结算一次掉落（rng 返回 [0,1)，概率=权重%）
+export function rollLoot(B, rng) {
+  const loot = { gold: 0, items: {}, gear: [] };
+  for (const u of B.units) {
+    if (u.side !== 'enemy' || u.alive) continue;
+    const table = DROP_TABLE[u.sprite] || [];
+    for (const d of table) {
+      if (rng() * 100 >= d.w) continue;
+      if (d.kind === 'item') loot.items[d.id] = (loot.items[d.id] || 0) + 1;
+      else loot.gear.push({ kind: d.kind2, id: d.id });
+    }
+    // 山贼额外钱袋
+    if (u.sprite === 'bandit') loot.gold += 15 + Math.floor(rng() * 20);
+  }
+  return loot;
+}
+
 export function endBattle(B, hero, pet) {
   const heroU = B.units[0], petU = B.units[1] || null;
   hero.hp = heroU.hp; hero.mp = heroU.mp;
@@ -405,6 +438,8 @@ export function endBattle(B, hero, pet) {
     if (petU && pet) ups = ups.concat(gainXp(pet, Math.round(B.rewards.xp * 0.8), true).map(lv => `${pet.name} 升到 ${lv} 级！`));
     // 任务计数：被击倒敌人的精灵 id 列表（main 层交给任务簿）
     B.kills = B.units.filter(u => u.side === 'enemy' && !u.alive).map(u => u.sprite);
+    // 战利品掉落（v0.22.0）：按怪物查掉落表，装备/药品/额外银两
+    B.loot = rollLoot(B, B.rng);
   }
   return ups;
 }

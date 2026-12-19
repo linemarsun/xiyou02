@@ -90,6 +90,41 @@ export function forgeCost(slot, lv) {
 }
 
 // 锻造：hero 为长期状态（gear/gearLv 与属性都在其上）
+// 拾取装备（免费）：主属性（含现有锻造加成）优于 current 才穿，否则折半换银
+export function equipLoot(hero, kind, id) {
+  const reg = GEAR_KINDS[kind];
+  if (!reg) return { ok: false, convert: 0 };
+  const def = reg.table[id];
+  if (!def) return { ok: false, convert: 0 };
+  if (!hero.gear) hero.gear = makeGear();
+  const cur = hero.gear[reg.slot];
+  const pv = def[PRIMARY[kind]] || 0;
+  const convert = Math.max(1, Math.floor(def.price / 2));
+  if (cur) {
+    const curDef = reg.table[cur];
+    const cv = (curDef[PRIMARY[kind]] || 0) + forgePerLevel(kind, cur) * (hero.gear[reg.slot + 'Lv'] || 0);
+    if (cv >= pv) return { ok: false, convert, msg: `${id} 折银 +${convert} 文` };
+    // 卸旧（含锻造加成），锻造清零
+    const oldLv = hero.gear[reg.slot + 'Lv'] || 0;
+    if (oldLv > 0) applyBonus(hero, kind, -forgePerLevel(kind, cur) * oldLv);
+    hero.gear[reg.slot + 'Lv'] = 0;
+    for (const k of ['atk', 'def', 'spd']) {
+      if (curDef[k]) hero[k] -= curDef[k];
+    }
+    for (const k of ['hp', 'mp']) {
+      if (curDef[k]) { hero['max' + (k === 'hp' ? 'Hp' : 'Mp')] -= curDef[k]; hero[k === 'hp' ? 'hp' : 'mp'] = Math.min(hero[k === 'hp' ? 'hp' : 'mp'], hero['max' + (k === 'hp' ? 'Hp' : 'Mp')]); }
+    }
+  }
+  hero.gear[reg.slot] = id;
+  for (const k of ['atk', 'def', 'spd']) {
+    if (def[k]) hero[k] += def[k];
+  }
+  for (const k of ['hp', 'mp']) {
+    if (def[k]) { hero['max' + (k === 'hp' ? 'Hp' : 'Mp')] += def[k]; hero[k === 'hp' ? 'hp' : 'mp'] += def[k]; }
+  }
+  return { ok: true, convert: 0, msg: `拾取并穿上${id}！` };
+}
+
 export function forgeItem(hero, slot) {
   if (!hero.gear || !hero.gear[slot]) return { ok: false, msg: '这个部位还没有穿戴装备' };
   const kind = Object.keys(GEAR_KINDS).find(k => GEAR_KINDS[k].slot === slot);

@@ -1074,6 +1074,8 @@ section('水波动画帧');
 
 import { HELMETS, ARMORS, BOOTS, TRINKETS, GEAR_KINDS, makeGear, equipGear, gearTintFor } from '../src/core/gear.js';
 import { forgeItem, forgeCost, forgePerLevel, FORGE_CAP } from '../src/core/gear.js';
+import { equipLoot } from '../src/core/gear.js';
+import { DROP_TABLE, rollLoot } from '../src/core/battle.js';
 import { HERO_SKILLS, PET_SKILLS, heroSkillsFor, skillMult, petSkillFor } from '../src/core/skill.js';
 import { paintShanXiao, paintSpider, paintTurtle } from '../src/core/art_monster.js';
 
@@ -1640,6 +1642,48 @@ section('守护天生技能与战斗 AI');
   command(B9, { type: 'guard' });
   endBattle(B9, h9, p9);
   ok(p9.mp === B9.units[1].mp, '战斗结束守护法力回写');
+}
+
+/* ================= v0.22.0 战利品：掉落表 / 拾取穿戴 ================= */
+
+section('战利品掉落系统');
+{
+  // 掉落表合法性：装备 id 都在对应表、物品 id 都在 ITEMS、主力怪物都有表
+  const { GEAR_KINDS } = await import('../src/core/gear.js');
+  const badIds = [];
+  for (const [mid, drops] of Object.entries(DROP_TABLE)) {
+    ok(MONSTERS[mid], `掉落表怪物 ${mid} 已注册`);
+    for (const d of drops) {
+      if (d.kind === 'item') { if (!ITEMS[d.id]) badIds.push(mid + ':' + d.id); }
+      else if (!GEAR_KINDS[d.kind2] || !GEAR_KINDS[d.kind2].table[d.id]) badIds.push(mid + ':' + d.id);
+    }
+  }
+  ok(badIds.length === 0, `掉落表引用全部有效（坏项 ${badIds.length}）`);
+  ok((DROP_TABLE.monkeyKing || []).some(d => d.id === '蟠桃' && d.w === 100), '美猴王必掉蟠桃');
+  ok(Object.keys(DROP_TABLE).length >= 10, `掉落表覆盖 ${Object.keys(DROP_TABLE).length} 种怪物`);
+
+  // rollLoot 确定性：rng 恒 0 → 所有掉落全中
+  const h7 = makeHeroState('掉落侠');
+  const B7 = startBattle(h7, null, [monsterAt('monkeyKing', 3)], 7);
+  for (const u of B7.units) if (u.side === 'enemy') { u.hp = 0; u.alive = false; }
+  B7.phase = 'win';
+  const loot = rollLoot(B7, () => 0);
+  ok(loot.items['蟠桃'] === 1, '必掉蟠桃结算');
+  ok(loot.gear.length === 3, `BOSS 三件装备全中（${loot.gear.length}）`);
+  endBattle(B7, h7, null);
+  ok(B7.loot && B7.loot.items['蟠桃'] === 1, 'endBattle 挂载战利品');
+
+  // equipLoot：更好即免费穿（不扣银），更差折银
+  const h8 = makeHeroState('拾取侠');
+  h8.gold = 100;
+  h8.gear = makeGear();
+  const r8a = equipLoot(h8, 'helmet', '精铁头盔');
+  ok(r8a.ok && h8.gear.helmet === '精铁头盔' && h8.def === 6 + 6 && h8.gold === 100, '拾取更好装备免费穿上（银两不动）');
+  const r8b = equipLoot(h8, 'helmet', '粗布头巾');
+  if (!r8b.ok) h8.gold += r8b.convert; // 模拟 main 层战利品折银入账
+  ok(!r8b.ok && r8b.convert === 20 && h8.gear.helmet === '精铁头盔' && h8.gold === 120, '拾取更差装备折银 +20 入账');
+  const r8c = equipLoot(h8, 'weapon', '青锋剑');
+  ok(r8c.ok && h8.gear.weapon === '青锋剑' && h8.atk === 14 + 14, '空槽拾取直接穿上');
 }
 
 console.log('');

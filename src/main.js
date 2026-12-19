@@ -14,7 +14,7 @@ import { findPath, pathToNpc, pathToExit, pathToBuilding } from './core/pathfind
 import { DAY_CYCLE } from './core/daycycle.js';
 import { drawQuestPanel, drawTravelConfirm, TRAVEL_BTN, SHOP_PAGE, forgeBtnRect, FORGE_SLOTS, shopPageCount } from './render/ui.js';
 import { drawSkillPanel } from './render/ui.js';
-import { gearTintFor, makeGear } from './core/gear.js';
+import { gearTintFor, makeGear, equipLoot } from './core/gear.js';
 import { forgeItem } from './core/gear.js';
 import { buildSprites, drawWorld } from './render/game.js';
 import { drawHUD, buildMinimap, ACTION_BAR, drawDialog, drawPersonPanel, drawBagPanel, bagItemRect, drawShopPanel, drawGuardiansPanel, shopRowRect, guardRowRect, drawWorldMap } from './render/ui.js';
@@ -292,10 +292,21 @@ function finishBattle() {
     if (hero.quests && battle.kills && battle.kills.length) {
       for (const m of onKills(hero.quests, battle.kills)) pushMsg(m, '#ffb44a');
     }
-    // BOSS 首胜掉落蟠桃（每次挑战成功都有，可用于永久强化）
-    if (battle.units.some(u => u.side === 'enemy' && u.boss)) {
-      hero.items['蟠桃'] = (hero.items['蟠桃'] || 0) + 1;
-      pushMsg('【战利品】美猴王掷下蟠桃！服用可永久提升气血上限。', '#ffd700');
+    // 战利品（v0.22.0）：额外银两 + 药品入包 + 装备自动判优劣（更好即穿 / 否则折银）
+    if (battle.loot) {
+      const L = battle.loot;
+      if (L.gold) { hero.gold += L.gold; pushMsg('【战利品】额外银两 +' + L.gold + ' 文。', '#d8ccb0'); }
+      for (const [name, n] of Object.entries(L.items)) {
+        hero.items[name] = (hero.items[name] || 0) + n;
+        pushMsg('【战利品】' + name + ' ×' + n, '#8ae08a');
+      }
+      let looted = false;
+      for (const g of L.gear) {
+        const r = equipLoot(hero, g.kind, g.id);
+        if (r.ok) { pushMsg('【战利品】' + r.msg, '#ffd700'); looted = true; }
+        else { hero.gold += r.convert; pushMsg('【战利品】拾得' + g.id + '，' + r.msg, '#d8ccb0'); }
+      }
+      if (looted) rebuildHeroSprites(); // 穿戴外观即时生效
     }
   } else if (battle.phase === 'fled') {
     pushMsg('【战斗】成功脱离战斗。', '#d8ccb0');
@@ -990,6 +1001,12 @@ if (qs.get('debug') === '1') {
         const id = wild[i % wild.length];
         battle.units.push(mkUnit('enemy', id, 1, null, charIds[id] ? 'char' : 'pet'));
       }
+    }
+    // 一键胜利（验证战利品链路）：autowin=1 直接触发结算
+    if (qs.get('autowin') === '1' && battle) {
+      for (const u of battle.units) if (u.side === 'enemy') { u.hp = 0; u.alive = false; }
+      battle.phase = 'win';
+      finishBattle();
     }
     // 动作特效预置（截图验证用）：attack=突进 / slash=斩光 / rope=捕捉绳索
     const fx = qs.get('fx');
