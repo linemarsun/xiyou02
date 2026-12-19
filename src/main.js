@@ -13,12 +13,14 @@ import { routeForNpc, resolveTravel } from './core/world.js';
 import { findPath, pathToNpc, pathToExit, pathToBuilding } from './core/pathfind.js';
 import { DAY_CYCLE } from './core/daycycle.js';
 import { drawQuestPanel, drawTravelConfirm, TRAVEL_BTN, SHOP_PAGE, forgeBtnRect, FORGE_SLOTS, shopPageCount } from './render/ui.js';
+import { drawSkillPanel } from './render/ui.js';
 import { gearTintFor, makeGear } from './core/gear.js';
 import { forgeItem } from './core/gear.js';
 import { buildSprites, drawWorld } from './render/game.js';
 import { drawHUD, buildMinimap, ACTION_BAR, drawDialog, drawPersonPanel, drawBagPanel, bagItemRect, drawShopPanel, drawGuardiansPanel, shopRowRect, guardRowRect, drawWorldMap } from './render/ui.js';
 import { mapBtnRect, minimapRect } from './core/atlas.js';
-import { drawBattle, BATTLE_MENU, hitEnemy } from './render/battle.js';
+import { drawBattle, BATTLE_MENU, hitEnemy, SKILL_PICK, buildSkillPick } from './render/battle.js';
+import { HERO_SKILLS, heroSkillsFor } from './core/skill.js';
 import { drawTitle, drawSelect, paintTitleBackdrop, TITLE_BUTTONS, TITLE_BUTTONS_WITH_SAVE, NAME_BOX } from './render/title.js';
 import { makeSprite, normalize } from './render/sprites.js';
 
@@ -104,6 +106,8 @@ const G = {
   shopRows: null,       // 商店行渲染数据
   battle: null,         // 战斗状态
   targeting: null,      // 'attack' | 'skill' | 'capture'
+  skillPicking: false,  // 战斗中技能选择子菜单
+  skillId: null,        // 待施展的人物技能 id
   travelConfirm: null,  // {npc, route, title, intro, cost, gold}
   worldMap: false,      // 天下舆图浮层（全局地图）
   fade: 0,              // 转场黑幕 alpha
@@ -463,7 +467,7 @@ window.addEventListener('keydown', e => {
   }
   if (e.code === 'Escape') {
     if (G.worldMap) { G.worldMap = false; return; }
-    if (state === 'battle') { G.targeting = null; return; }
+    if (state === 'battle') { G.targeting = null; G.skillPicking = false; return; }
     if (G.travelConfirm) { G.travelConfirm = null; return; }
     if (G.dialog) { G.dialog = null; return; }
     if (G.panel) { G.panel = null; return; }
@@ -631,11 +635,11 @@ canvas.addEventListener('mousedown', e => {
   const id = hitBtn(ACTION_BAR.btns, p.x, p.y);
   if (id) {
     const tips = {
-      skill: '【系统】门派技能面板将在后续版本开放（大唐官府·横扫千军）。',
 
       system: '【系统】存档已保存。',
     };
     if (id === 'person') G.panel = G.panel === 'person' ? null : 'person';
+    else if (id === 'skill') G.panel = G.panel === 'skills' ? null : 'skills';
     else if (id === 'bag') G.panel = G.panel === 'bag' ? null : 'bag';
     else if (id === 'quest') G.panel = G.panel === 'quest' ? null : 'quest';
     else if (id === 'pet') G.panel = G.panel === 'guardians' ? null : 'guardians';
@@ -720,10 +724,25 @@ canvas.addEventListener('mousedown', e => {
 function handleBattleClick(p) {
   if (!battle) return;
   if (battle.phase === 'command') {
+    if (G.skillPicking) {
+      const b2 = SKILL_PICK.btns.find(bb => p.x >= bb.x && p.x <= bb.x + bb.w && p.y >= bb.y && p.y <= bb.y + bb.h);
+      if (b2) {
+        if (!b2.ok) { pushMsg('【技能】法力不足，无法施展' + b2.name + '！', '#9a8a60'); return; }
+        const def = HERO_SKILLS[b2.id];
+        G.skillPicking = false;
+        if (def.kind === 'single') { G.targeting = 'skill'; G.skillId = b2.id; }
+        else command(battle, { type: 'skill', skillId: b2.id });
+      } else {
+        G.skillPicking = false; // 点击空白取消
+      }
+      return;
+    }
     if (G.targeting) {
       const enemy = hitEnemy(battle, p.x, p.y, sprites);
       if (enemy) {
-        command(battle, { type: G.targeting, target: enemy });
+        const cmd2 = { type: G.targeting, target: enemy };
+        if (G.targeting === 'skill') cmd2.skillId = G.skillId;
+        command(battle, cmd2);
         G.targeting = null;
       } else if (hitBtn(BATTLE_MENU.btns, p.x, p.y)) {
         G.targeting = null; // 点菜单取消选目标
@@ -732,7 +751,8 @@ function handleBattleClick(p) {
     }
     const id = hitBtn(BATTLE_MENU.btns, p.x, p.y);
     if (!id) return;
-    if (id === 'attack' || id === 'skill' || id === 'capture') { G.targeting = id; return; }
+    if (id === 'skill') { buildSkillPick(hero.lv, battle.units[0] ? battle.units[0].mp : 0); G.skillPicking = true; return; }
+    if (id === 'attack' || id === 'capture') { G.targeting = id; return; }
     if (id === 'item') {
       if (!hero.items['金创药']) { pushMsg('【战斗】金创药用完了！', '#9a8a60'); return; }
       command(battle, { type: 'item', item: '金创药', inv: hero.items });
@@ -770,6 +790,7 @@ function frame(now) {
     drawHUD(ctx, { ...G, heroName: G.heroName });
     // 面板与对话框画在 HUD 之上
     if (G.panel === 'person') drawPersonPanel(ctx, hero);
+    else if (G.panel === 'skills') drawSkillPanel(ctx, hero);
     else if (G.panel === 'bag') drawBagPanel(ctx, hero);
     else if (G.panel === 'shop') drawShopPanel(ctx, G);
     else if (G.panel === 'quest') drawQuestPanel(ctx, hero.quests || makeQuestBook());
@@ -935,6 +956,7 @@ if (qs.get('debug') === '1') {
     if (qs.get('panel') === 'person') G.panel = 'person';
     if (qs.get('panel') === 'bag') G.panel = 'bag';
     if (qs.get('panel') === 'quest') G.panel = 'quest';
+    if (qs.get('panel') === 'skills') G.panel = 'skills';
     if (qs.get('travel') === '1') openTravelConfirm(npcs.find(n => n.travel) || npcs[0]);
     if (qs.get('worldmap') === '1') G.worldMap = true;
     if (qs.get('panel') === 'guardians') G.panel = 'guardians';
@@ -976,6 +998,8 @@ if (qs.get('debug') === '1') {
       const tgt = ei >= 0 ? battle.units[ei] : null;
       if (fx === 'attack' && tgt) battle.units[0].act = { kind: 'attack', to: ei, t: 0.19, dur: 0.38 };
       else if (fx === 'slash' && tgt) { battle.units[0].act = { kind: 'skill', to: ei, t: 0.2, dur: 0.44 }; battle.fx.push({ kind: 'slash', from: 0, to: ei, t: 0.2, dur: 0.4 }); }
+      else if (fx === 'aoe') { battle.units[0].act = { kind: 'skill', t: 0.2, dur: 0.44 }; battle.fx.push({ kind: 'aoe', side: 'enemy', t: 0.12, dur: 0.5 }); }
+      else if (fx === 'shield') { battle.units[0].act = { kind: 'skill', t: 0.2, dur: 0.44 }; battle.fx.push({ kind: 'shield', side: 'ally', t: 0.15, dur: 0.55 }); }
       else if (fx === 'rope' && tgt) battle.fx.push({ kind: 'rope', from: 0, to: ei, t: 0.27, dur: 0.55 });
     }
     if (qs.get('phase') && battle) battle.phase = qs.get('phase');

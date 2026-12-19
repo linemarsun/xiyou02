@@ -1074,6 +1074,7 @@ section('水波动画帧');
 
 import { HELMETS, ARMORS, BOOTS, TRINKETS, GEAR_KINDS, makeGear, equipGear, gearTintFor } from '../src/core/gear.js';
 import { forgeItem, forgeCost, forgePerLevel, FORGE_CAP } from '../src/core/gear.js';
+import { HERO_SKILLS, PET_SKILLS, heroSkillsFor, skillMult, petSkillFor } from '../src/core/skill.js';
 import { paintShanXiao, paintSpider, paintTurtle } from '../src/core/art_monster.js';
 
 section('装备防具体系');
@@ -1562,6 +1563,83 @@ section('天下舆图与城门出路（全局地图 / 三座城门皆可出城�
   const mr = minimapRect(ca), mb = mapBtnRect(ca);
   ok(mr.x >= 0 && mr.y >= 0 && mr.x + mr.w <= VIEW_W && mr.y + mr.h <= VIEW_H, '小地图热区在画布内');
   ok(mb.x >= 0 && mb.x + mb.w <= VIEW_W && mb.y >= mr.y + mr.h && mb.y + mb.h <= 351, '天下舆图按钮紧贴小地图下方且不遮操作栏');
+}
+
+/* ================= v0.21.0 技能觉醒：门派技能 / 守护天生技 / 战斗 AI ================= */
+
+section('人物门派技能');
+{
+  ok(JSON.stringify(heroSkillsFor(1)) === JSON.stringify(['wushuang']), 'Lv.1 仅解锁无双一击');
+  ok(heroSkillsFor(5).length === 3, 'Lv.5 三技能全解锁');
+  ok(Math.abs(skillMult(HERO_SKILLS.wushuang, 5) - 1.96) < 1e-9, '技能倍率随等级成长（1.8+0.16）');
+  const h1 = makeHeroState('剑客');
+  h1.lv = 5;
+  const B1 = startBattle(h1, null, [monsterAt('wildDog', 1)], 7);
+  const hp0 = B1.units[1].hp;
+  B1.rng = () => 0.9;
+  command(B1, { type: 'skill', skillId: 'wushuang', target: B1.units[1] });
+  ok(B1.units[1].hp < hp0 && B1.units[0].mp === h1.mp - 15, '无双一击单体伤害并耗蓝 15');
+  ok(B1.log.some(t => t.includes('无双一击')), '战报含技能名');
+  // 横扫千军（全体）
+  const h2 = makeHeroState('群侠'); h2.lv = 5;
+  const B2 = startBattle(h2, null, [monsterAt('wildDog', 1), monsterAt('treant', 1)], 7);
+  const e0 = B2.units[1].hp + B2.units[2].hp;
+  B2.rng = () => 0.9;
+  command(B2, { type: 'skill', skillId: 'hengsao' });
+  ok(B2.units[1].hp + B2.units[2].hp < e0 && B2.log.filter(t => t.includes('横扫千军')).length >= 2, '横扫千军全体命中');
+  // 安神诀
+  const h3 = makeHeroState('道人'); h3.lv = 5; h3.mp = 10;
+  const B3 = startBattle(h3, null, [monsterAt('wildDog', 1)], 7);
+  B3.rng = () => 0.9;
+  command(B3, { type: 'skill', skillId: 'anshen' });
+  ok(B3.units[0].mp === 40, '安神诀回复 30 法力（上限截断 10+30）');
+  // MP 不足回退
+  const h4 = makeHeroState('穷人'); h4.lv = 5; h4.mp = 5;
+  const B4 = startBattle(h4, null, [monsterAt('wildDog', 1)], 7);
+  B4.rng = () => 0.9;
+  command(B4, { type: 'skill', skillId: 'hengsao' });
+  ok(B4.log.some(t => t.includes('法力不足')), '法力不足回退普通攻击');
+}
+
+section('守护天生技能与战斗 AI');
+{
+  ok(petSkillFor('monkey').name === '突击' && petSkillFor('turtle').kind === 'guard', '守护天生技映射齐备');
+  ok(!petSkillFor('bandit'), '人形山贼无天生技');
+  // 猴精突击（rng 钉死触发）
+  const h5 = makeHeroState('驯兽师');
+  const p5 = makeGuardian('monkey', '猴精', 1);
+  const B5 = startBattle(h5, p5, [monsterAt('wildDog', 1)], 7);
+  B5.rng = () => 0.1; // petAI 0.1<0.5 触发突击；dealDamage 内 rng 0.1 无会心
+  command(B5, { type: 'guard' });
+  ok(B5.log.some(t => t.includes('突击')), '守护 AI 触发天生技能突击');
+  ok(B5.units[0].guarding === false, '龟甲标记回合后清理');
+  // 树妖汲取消耗回血
+  const p6 = makeGuardian('treant', '树妖', 2);
+  p6.hp = 20;
+  const B6 = startBattle(makeHeroState('木灵'), p6, [monsterAt('wildDog', 1)], 7);
+  const before = B6.units[1].hp;
+  B6.rng = () => 0.1;
+  command(B6, { type: 'guard' });
+  ok(B6.log.some(t => t.includes('汲取气血 +')) && B6.units[1].mp === p6.mp - 12, '根须汲取吸血回蓝扣减（吸取 +5，反击伤害不干扰断言）');
+  // 海龟龟甲：全队防御标记
+  const p7 = makeGuardian('turtle', '玄龟', 2);
+  const B7 = startBattle(makeHeroState('守御'), p7, [monsterAt('wildDog', 1)], 7);
+  B7.rng = () => 0.1;
+  command(B7, { type: 'attack', target: B7.units[2] });
+  ok(B7.log.some(t => t.includes('龟甲护身')), '龟甲护身施展');
+  // BOSS 如意金箍（AOE 打我方全体）
+  const B8 = startBattle(makeHeroState('闯宫'), null, [{ ...monsterAt('monkeyKing', 3), boss: true }], 7);
+  const a0 = B8.units[0].hp;
+  B8.rng = () => 0.1;
+  command(B8, { type: 'guard' });
+  ok(B8.units[0].hp < a0 && B8.log.some(t => t.includes('如意金箍')), '美猴王 BOSS 施展如意金箍（全体）');
+  // endBattle 回写守护法力
+  const h9 = makeHeroState('回蓝'); const p9 = makeGuardian('monkey', '猴精', 1);
+  const B9 = startBattle(h9, p9, [monsterAt('wildDog', 1)], 7);
+  B9.rng = () => 0.1;
+  command(B9, { type: 'guard' });
+  endBattle(B9, h9, p9);
+  ok(p9.mp === B9.units[1].mp, '战斗结束守护法力回写');
 }
 
 console.log('');

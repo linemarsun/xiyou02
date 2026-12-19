@@ -833,3 +833,39 @@ export function drawWorldMap(ctx, G) {
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
 }
+
+/* ================= v0.21.0 追加：人物技能面板 ================= */
+
+import { HERO_SKILLS, heroSkillsFor } from '../core/skill.js';
+
+export const SKILL_PANEL = { x: VIEW_W / 2 - 130, y: 26, w: 260, h: 210 };
+
+export function drawSkillPanel(ctx, hero) {
+  const { x, y, w, h } = SKILL_PANEL;
+  panel(ctx, x, y, w, h, 0.94);
+  ctx.font = `bold 13px ${FONT}`;
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText('技能 · 大唐官府', x + 14, y + 23);
+  ctx.strokeStyle = 'rgba(110,86,40,0.7)';
+  ctx.beginPath(); ctx.moveTo(x + 14, y + 30); ctx.lineTo(x + w - 14, y + 30); ctx.stroke();
+  ctx.font = `11px ${FONT}`;
+  const unlocked = heroSkillsFor(hero.lv);
+  Object.keys(HERO_SKILLS).forEach((id, i) => {
+    const def = HERO_SKILLS[id];
+    const ok2 = unlocked.includes(id);
+    const yy = y + 44 + i * 44;
+    ctx.fillStyle = ok2 ? '#f4df9a' : '#77705c';
+    ctx.fillText(def.name + (ok2 ? '' : `（Lv.${def.unlockLv} 解锁）`), x + 16, yy);
+    ctx.fillStyle = ok2 ? '#9cc4ff' : '#5e6470';
+    ctx.fillText(def.mp + ' MP', x + w - 60, yy);
+    ctx.fillStyle = ok2 ? '#c8b892' : '#6e6a5c';
+    ctx.font = `10px ${FONT}`;
+    ctx.fillText(def.desc.slice(0, 20), x + 16, yy + 15);
+    ctx.font = `11px ${FONT}`;
+  });
+  ctx.font = `10px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#a8956a';
+  ctx.fillText('战斗中点击「技能」可施展', x + w / 2, y + h - 10);
+  ctx.textAlign = 'left';
+}

@@ -2,11 +2,12 @@
 // 纯逻辑，Node 可直测。渲染表现（飘字/闪白）由 battle.floats 与 unit.flash 驱动。
 
 import { seeded } from './pixel.js';
+import { HERO_SKILLS, PET_SKILLS, petSkillFor, skillMult } from './skill.js';
 
 // —— 数值配置 ——
 export const HERO_BASE = { lv: 1, xp: 0, maxHp: 100, maxMp: 50, atk: 14, def: 6, spd: 10 };
 export const PET_BASE = { lv: 1, xp: 0, maxHp: 70, maxMp: 20, atk: 12, def: 4, spd: 12 };
-export const SKILL = { id: 'swordQuad', name: '剑荡四方', mp: 12, mult: 1.6, desc: '剑气纵横，1.6 倍伤害' };
+export const SKILL = { id: 'swordQuad', name: '剑荡四方', mp: 12, mult: 1.6, unlockLv: 1, kind: 'single', desc: '剑气纵横，1.6 倍伤害' };
 export const FLEE_RATE = 0.7;
 export const CRIT_RATE = 0.08, CRIT_MULT = 1.5;
 // 捕捉：基础概率 + 残血加成；山贼（人形）不可捕捉
@@ -156,7 +157,7 @@ export function startBattle(hero, pet, enemies, seed = 20260101) {
   mkUnit(null, 'ally', hero.name, hero.lv, { hp: hero.hp, maxHp: hero.maxHp, mp: hero.mp, maxMp: hero.maxMp, atk: hero.atk, def: hero.def, spd: hero.spd }, 'hero', 'char');
   if (pet && pet.hp > 0) mkUnit(null, 'ally', pet.name, pet.lv, { hp: pet.hp, maxHp: pet.maxHp, mp: pet.mp, maxMp: pet.maxMp, atk: pet.atk, def: pet.def, spd: pet.spd }, pet.monsterId || 'pet', 'pet');
   for (const e of enemies) {
-    mkUnit(null, 'enemy', e.name, e.lv, { hp: e.maxHp, maxHp: e.maxHp, mp: 10, maxMp: 10, atk: e.atk, def: e.def, spd: e.spd, boss: !!e.boss }, e.id);
+    mkUnit(null, 'enemy', e.name, e.lv, { hp: e.maxHp, maxHp: e.maxHp, mp: e.boss ? 30 : 10, maxMp: e.boss ? 30 : 10, atk: e.atk, def: e.def, spd: e.spd, boss: !!e.boss }, e.id);
     B.rewards.xp += e.xp; B.rewards.gold += e.gold;
   }
   pushLog(B, `遭遇 ${enemies.map(e => e.name).join('、')}！`);
@@ -184,6 +185,29 @@ function dealDamage(B, from, to, mult = 1, tag = '') {
   rollFloat(B, to, (tag ? tag + ' ' : '') + dmg + (crit ? '！' : ''), crit ? '#ff9a3c' : '#ffdca8');
   const act = `${from.name}${tag ? '施展' + tag : '攻击'} → ${to.name}，伤害 ${dmg}${crit ? '（会心）' : ''}`;
   if (to.hp <= 0) { to.hp = 0; to.alive = false; pushLog(B, act + '，击倒！'); }
+  else pushLog(B, act);
+  return dmg;
+}
+
+// 某侧血最少单位（守护单体技能 / 敌方 AI 共用）
+function weakestOf(B, side) {
+  const arr = B.units.filter(u => u.side === side && u.alive);
+  if (!arr.length) return null;
+  return arr.reduce((a, b) => (a.hp <= b.hp ? a : b));
+}
+
+// 守护 AI：半数概率放天生技能（单体打血最少，AOE 全体），否则普通攻击
+function petAI(B, pet) {
+  const sk = petSkillFor(pet.sprite) || (pet.sprite === 'pet' ? petSkillFor('monkey') : null);
+  if (sk && pet.mp >= sk.mp && B.rng() < 0.5) return { type: 'petskill', skill: sk };
+  return { type: 'attack' };
+}
+
+// 敌方 AI：BOSS 半数概率放天生技能，普通怪平攻
+function enemyAI(B, enemy) {
+  const sk = enemy.boss ? petSkillFor(enemy.sprite) : null;
+  if (sk && enemy.mp >= sk.mp && B.rng() < 0.5) return { type: 'petskill', skill: sk };
+  return { type: 'attack' };
 }
 
 // 敌方 AI：60% 打血最少的我方，否则随机
@@ -201,6 +225,40 @@ export function command(B, cmd) {
   resolveRound(B);
 }
 
+// 守护 / BOSS 天生技能结算（single 单体 | drain 吸血 | aoe 全体 | guard 全队防御）
+function doPetSkill(B, unit, sk, pickTarget) {
+  if (unit.mp < sk.mp) return;
+  unit.mp -= sk.mp;
+  const mult = sk.mult;
+  if (sk.kind === 'aoe') {
+    unit.act = { kind: 'skill', t: 0, dur: 0.44 };
+    B.fx.push({ kind: 'aoe', side: unit.side, t: 0, dur: 0.5 });
+    for (const e of B.units.filter(u => u.side !== unit.side && u.alive)) {
+      dealDamage(B, unit, e, mult, sk.name);
+    }
+    pushLog(B, `${unit.name} 施展${sk.name}，横扫全场！`);
+    return;
+  }
+  if (sk.kind === 'guard') {
+    unit.act = { kind: 'skill', t: 0, dur: 0.44 };
+    B.fx.push({ kind: 'shield', side: unit.side, t: 0, dur: 0.55 });
+    for (const a of B.units.filter(u => u.side === unit.side && u.alive)) a.guarding = true;
+    for (const a of B.units.filter(u => u.side === unit.side && u.alive)) rollFloat(B, a, '御敌', '#8ac8ff');
+    pushLog(B, `${unit.name} 施展${sk.name}，我方全体进入防御！`);
+    return;
+  }
+  const tgt = pickTarget(unit);
+  if (!tgt) return;
+  unit.act = { kind: 'skill', to: B.units.indexOf(tgt), t: 0, dur: 0.44 };
+  B.fx.push({ kind: 'slash', from: B.units.indexOf(unit), to: B.units.indexOf(tgt), t: 0, dur: 0.4 });
+  const dealt = dealDamage(B, unit, tgt, mult, sk.name) || 0;
+  if (sk.drain) {
+    const healed = Math.min(unit.maxHp - unit.hp, Math.max(1, Math.round(dealt * sk.drain)));
+    if (healed > 0) { unit.hp += healed; rollFloat(B, unit, '+' + healed, '#8ae08a'); }
+    pushLog(B, `${unit.name} 汲取气血 +${healed}`);
+  }
+}
+
 // 整回合结算：敏序行动（我方指令 + 敌方 AI）
 export function resolveRound(B) {
   const hero = B.units[0], pet = B.units[1] || null;
@@ -210,32 +268,55 @@ export function resolveRound(B) {
   // 组装行动序列 [{unit, act}]
   const acts = [];
   if (hero.alive) acts.push({ unit: hero, act: B.pending || { type: 'attack' } });
-  if (pet && pet.alive) acts.push({ unit: pet, act: { type: 'attack' } });
-  for (const e of aliveEnemies()) acts.push({ unit: e, act: { type: 'enemy' } });
+  if (pet && pet.alive) acts.push({ unit: pet, act: petAI(B, pet) });
+  for (const e of aliveEnemies()) acts.push({ unit: e, act: enemyAI(B, e) });
   acts.sort((a, b) => b.unit.spd - a.unit.spd);
 
   let fled = false;
   for (const { unit, act } of acts) {
     if (!unit.alive) continue;
     if (unit.side === 'enemy') {
+      if (act.type === 'petskill') { doPetSkill(B, unit, act.skill, enemyPickTarget.bind(null, B)); continue; }
       const tgt = enemyPickTarget(B, unit);
       if (tgt) dealDamage(B, unit, tgt);
       continue;
     }
     switch (act.type) {
+      case 'petskill': {
+        doPetSkill(B, unit, act.skill, (u) => (u.side === 'enemy' ? weakestOf(B, 'ally') : weakestOf(B, 'enemy')));
+        break;
+      }
       case 'attack': {
         const tgt = act.target && act.target.alive ? act.target : aliveEnemies()[0];
         if (tgt) { unit.act = { kind: 'attack', to: B.units.indexOf(tgt), t: 0, dur: 0.38 }; dealDamage(B, unit, tgt); }
         break;
       }
       case 'skill': {
-        if (unit.mp < SKILL.mp) { pushLog(B, `${unit.name} 法力不足，改为普通攻击`); const tgt = aliveEnemies()[0]; if (tgt) dealDamage(B, unit, tgt); break; }
-        unit.mp -= SKILL.mp;
+        const def = act.skillId ? HERO_SKILLS[act.skillId] : SKILL;
+        if (!def) { pushLog(B, '未知技能'); break; }
+        if (unit.mp < def.mp) { pushLog(B, `${unit.name} 法力不足，改为普通攻击`); const tgt = aliveEnemies()[0]; if (tgt) dealDamage(B, unit, tgt); break; }
+        unit.mp -= def.mp;
+        const mult = def.kind === 'mana' ? 0 : skillMult(def, unit.lv);
+        if (def.kind === 'mana') {
+          const healed = Math.min(unit.maxMp - unit.mp, def.heal);
+          unit.mp += healed;
+          unit.act = { kind: 'skill', t: 0, dur: 0.44 };
+          rollFloat(B, unit, '+' + healed + ' MP', '#8ab8ff');
+          pushLog(B, `${unit.name} 施展${def.name}，法力恢复 ${healed} 点`);
+          break;
+        }
+        if (def.kind === 'aoe') {
+          unit.act = { kind: 'skill', t: 0, dur: 0.44 };
+          B.fx.push({ kind: 'aoe', side: unit.side, t: 0, dur: 0.5 });
+          for (const e of B.units.filter(u => u.side !== unit.side && u.alive)) dealDamage(B, unit, e, mult, def.name);
+          pushLog(B, `${unit.name} 施展${def.name}，剑气纵横！`);
+          break;
+        }
         const tgt = act.target && act.target.alive ? act.target : aliveEnemies()[0];
         if (tgt) {
           unit.act = { kind: 'skill', to: B.units.indexOf(tgt), t: 0, dur: 0.44 };
           B.fx.push({ kind: 'slash', from: B.units.indexOf(unit), to: B.units.indexOf(tgt), t: 0, dur: 0.4 });
-          dealDamage(B, unit, tgt, SKILL.mult, SKILL.name);
+          dealDamage(B, unit, tgt, mult, def.name);
         }
         break;
       }
@@ -316,7 +397,7 @@ export function battleTick(B, dt) {
 export function endBattle(B, hero, pet) {
   const heroU = B.units[0], petU = B.units[1] || null;
   hero.hp = heroU.hp; hero.mp = heroU.mp;
-  if (pet && petU) pet.hp = petU.hp;
+  if (pet && petU) { pet.hp = petU.hp; pet.mp = petU.mp; }
   let ups = [];
   if (B.phase === 'win') {
     hero.gold += B.rewards.gold;

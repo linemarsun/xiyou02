@@ -4,6 +4,7 @@
 
 import { VIEW_W, VIEW_H } from '../core/constants.js';
 import { SKILL, defaultRole } from '../core/battle.js';
+import { HERO_SKILLS, heroSkillsFor } from '../core/skill.js';
 import { seeded } from '../core/pixel.js';
 import { drawVignette } from './game.js';
 
@@ -133,6 +134,10 @@ export function hitEnemy(B, mx, my, S) {
 
 // —— 底部命令菜单（几何保持不变，命中检测在 main.js）——
 export const BATTLE_MENU = { x: VIEW_W / 2 - 238, y: VIEW_H - 66, w: 476, h: 60, btns: [] };
+
+// 技能选择子菜单（命令菜单上方；heroSkillsFor 解锁 + MP 灰化）
+export const SKILL_PICK = { x: 0, y: 0, w: 0, h: 0, btns: [] };
+
 {
   const defs = [
     { id: 'attack', label: '攻击' },
@@ -813,10 +818,12 @@ function drawActionArrow(ctx, g, time) {
 
 function drawFx(ctx, B, geo) {
   for (const e of B.fx || []) {
+    const t = Math.min(1, e.t / e.dur);
+    if (e.kind === 'aoe') { drawAoe(ctx, sideCenter(B, e.side), t); continue; }
+    if (e.kind === 'shield') { drawShield(ctx, sideCenter(B, e.side), t); continue; }
     const a = B.units[e.from], b = B.units[e.to];
     const ga = geo.get(a), gb = geo.get(b);
     if (!a || !b || !ga || !gb) continue;
-    const t = Math.min(1, e.t / e.dur);
     if (e.kind === 'slash') drawSlash(ctx, ga, gb, t);
     else if (e.kind === 'rope') drawRope(ctx, ga, gb, t);
   }
@@ -880,6 +887,60 @@ function drawSlash(ctx, ga, gb, t) {
   ctx.restore();
 }
 
+// 阵营阵心（AOE / 护盾特效中心）：按该侧存活单位几何平均
+function sideCenter(B, side) {
+  const us = B.units.filter(u => u.side === side && u.alive);
+  if (!us.length) us.push(...B.units.filter(u => u.side === side));
+  if (!us.length) return { x: VIEW_W / 2, y: VIEW_H / 2 };
+  const pts = us.map(u => geoPos(B, u));
+  return {
+    x: pts.reduce((s2, p) => s2 + p.x, 0) / pts.length,
+    y: pts.reduce((s2, p) => s2 + p.y, 0) / pts.length - 30,
+  };
+}
+function geoPos(B, unit) {
+  const p = unitPos(B, unit);
+  return { x: p.x, y: p.y, w: 40, h: 40 };
+}
+function drawAoe(ctx, c, t) {
+  const env = Math.sin(Math.PI * Math.min(1, t * 1.05));
+  const r = 26 + t * 74;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.strokeStyle = `rgba(255,170,80,${(0.85 * env).toFixed(3)})`;
+  ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = `rgba(255,235,170,${(0.9 * env).toFixed(3)})`;
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(c.x, c.y, r * 0.72, 0, Math.PI * 2); ctx.stroke();
+  // 四向斩光
+  ctx.lineWidth = 3;
+  for (const rot of [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4]) {
+    ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(rot);
+    ctx.beginPath(); ctx.moveTo(-r * 0.95, 0); ctx.lineTo(r * 0.95, 0); ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+function drawShield(ctx, c, t) {
+  const env = Math.sin(Math.PI * Math.min(1, t * 1.1));
+  const r = 44 + Math.sin(t * 9) * 3;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.strokeStyle = `rgba(120,190,255,${(0.75 * env).toFixed(3)})`;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  for (let i = 0; i <= 6; i++) {
+    const a = (Math.PI / 3) * i - Math.PI / 2;
+    const x = c.x + Math.cos(a) * r, y = c.y + Math.sin(a) * r * 0.62;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.strokeStyle = `rgba(210,238,255,${(0.9 * env).toFixed(3)})`;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.arc(c.x, c.y, r * 0.62, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+}
 function drawRope(ctx, ga, gb, t) {
   const hand = { x: ga.p.x - ga.w * 0.34 + (ga.ox || 0), y: ga.p.y - ga.h * 0.56 + (ga.oy || 0) };
   const tgt = { x: gb.p.x + (gb.ox || 0) * 0.5, y: gb.p.y - gb.h * 0.48 + (gb.oy || 0) * 0.4 };
@@ -1048,6 +1109,39 @@ function drawBattleUI(ctx, B, G, time) {
   else if (B.phase === 'win' || B.phase === 'lose' || B.phase === 'fled') drawResultPanel(ctx, B, time);
 }
 
+export function buildSkillPick(heroLv, heroMp) {
+  SKILL_PICK.btns = [];
+  const skills = heroSkillsFor(heroLv);
+  SKILL_PICK.x = BATTLE_MENU.x + 10;
+  SKILL_PICK.y = BATTLE_MENU.y - 46;
+  SKILL_PICK.w = BATTLE_MENU.w - 20;
+  SKILL_PICK.h = 40;
+  skills.forEach((id, i) => {
+    const def = HERO_SKILLS[id];
+    SKILL_PICK.btns.push({ id, name: def.name, mp: def.mp, ok: heroMp >= def.mp,
+      x: SKILL_PICK.x + 6 + i * 152, y: SKILL_PICK.y + 7, w: 146, h: 27 });
+  });
+  return SKILL_PICK;
+}
+
+function drawSkillPick(ctx, B, G) {
+  const P = SKILL_PICK;
+  if (!P.btns.length) return;
+  bevelPanel(ctx, P.x, P.y, P.w, P.h, 6, 'rgba(46,34,20,0.97)', 'rgba(14,10,6,0.97)', 'rgba(160,130,60,0.8)');
+  for (const b of P.btns) {
+    ctx.fillStyle = b.ok ? 'rgba(201,162,39,0.16)' : 'rgba(60,52,40,0.6)';
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.strokeStyle = b.ok ? 'rgba(201,162,39,0.75)' : 'rgba(110,100,80,0.5)';
+    ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+    ctx.font = `11px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = b.ok ? '#f4df9a' : '#8a8068';
+    ctx.fillText(b.name, b.x + 8, b.y + 17);
+    ctx.fillStyle = b.ok ? '#9cc4ff' : '#6e88a0';
+    ctx.fillText(b.mp + ' MP', b.x + b.w - 8, b.y + 17);
+  }
+}
+
 function drawCommandPanel(ctx, B, G) {
   const M = BATTLE_MENU;
   const mouse = G.mouse || { inside: false, x: -1, y: -1 };
@@ -1063,9 +1157,11 @@ function drawCommandPanel(ctx, B, G) {
   // 提示行
   ctx.font = `10.5px ${FONT}`;
   ctx.textAlign = 'left';
-  const tip = G.targeting
-    ? (G.targeting === 'capture' ? '请点击要捕捉的妖物（残血更容易收服）……' : '请点击要攻击的敌人……')
-    : `${G.heroName || ''} 的回合，请下达指令`;
+  const tip = G.skillPicking
+    ? '选择要施展的门派技能……（点击空白处取消）'
+    : G.targeting
+      ? (G.targeting === 'capture' ? '请点击要捕捉的妖物（残血更容易收服）……' : '请点击要攻击的敌人……')
+      : `${G.heroName || ''} 的回合，请下达指令`;
   ctx.fillStyle = G.targeting ? '#ffe08a' : '#c8b282';
   ctx.fillText(tip, M.x + 14, M.y + 17);
   // 右侧 MP 条 + 数值
@@ -1130,6 +1226,7 @@ function drawCommandPanel(ctx, B, G) {
     ctx.fillText(label, b.x + b.w / 2, b.y + 17);
     ctx.textAlign = 'left';
   }
+  if (G.skillPicking) drawSkillPick(ctx, B, G);
 }
 
 function drawResultPanel(ctx, B, time) {
