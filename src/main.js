@@ -2,7 +2,7 @@
 
 import { VIEW_W, VIEW_H, TILE, VERSION, WORLD_ZOOM } from './core/constants.js';
 import { buildWorld, isBlocked, exitAt, inBattleZone, rollEncounter } from './core/world.js';
-import { makeActor, makeFollower, moveActor, seekVector, updateFollower, PET_FRAME_T } from './core/actors.js';
+import { makeActor, makeFollower, moveActor, seekVector, updateFollower, pushTrail, PET_FRAME_T } from './core/actors.js';
 import {
   makeHeroState, makePetState, makeGuardian, monsterAt, startBattle, command, battleTick, endBattle,
   SKILL, ITEMS, useItem, gainXp,
@@ -1275,8 +1275,8 @@ function updateGame(dt) {
   }
   const bx = hero.x, by = hero.y;
   const moved = moveActor(hero, vx, vy, world, dt);
-  if (moved && Math.floor(hero.animT * 30) % 2 === 0) trail.push({ x: hero.x, y: hero.y });
-  if (trail.length > 160) trail.splice(0, trail.length - 160);
+  // 足迹每帧采样并带时间戳，守护按「0.85 秒前的位置」插值随行（v0.28.1：替代按动画奇偶的成对采样）
+  if (moved) pushTrail(trail, hero.x, hero.y, G.time);
 
   // 寻路防卡死：有路径却几乎原地不动时重算一次路径；连续仍受阻则停下
   if (G.path && G.path.length) {
@@ -1302,7 +1302,7 @@ function updateGame(dt) {
 }
 
 function updateWorldTick(dt) {
-  updateFollower(pet, trail, dt);
+  updateFollower(pet, trail, dt, G.time);
   for (const n of npcs) n.animT += dt;
   // 转场中冻结世界（防重复触发/镜头漂移）
   if (fadePhase) return;
@@ -1344,6 +1344,8 @@ function fadeTo(cb) {
 /* ---------- 调试注入（截图/回归用，不落盘不写存档；必须在启动 switchMap 之后执行） ---------- */
 if (qs.get('debug') === '1') {
   const st = qs.get('state') || 'title';
+  // 调试探针：供自动化读取主角 / 守护位置与足迹（验证随行平滑等运动学问题，不落盘）
+  window.__dbg = { get hero() { return hero; }, get pet() { return pet; }, get trail() { return trail; } };
   if (st === 'select') {
     toSelect();
     nameInput.value = qs.get('name') || '';

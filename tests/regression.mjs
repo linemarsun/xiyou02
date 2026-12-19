@@ -2077,7 +2077,7 @@ section('界面回归：三界归宗（布局 / 命中 / 徽记 / 立绘）');
   const within = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
   const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const view = { x: 0, y: 0, w: VIEW_W, h: VIEW_H };
-  ok(VERSION === '0.10.0' && RELEASE === '0.28.0' && RELEASE_NAME === '师门差事', '发布版本号与版本名同步更新（当前 0.28.0），存档兼容版本保持 0.10.0');
+  ok(VERSION === '0.10.0' && RELEASE === '0.28.1' && RELEASE_NAME === '随行平滑', '发布版本号与版本名同步更新（当前 0.28.1），存档兼容版本保持 0.10.0');
   // 创建角色
   ok(SELECT_RACE_TABS.length === 3 && SELECT_RACE_TABS.map(t => t.id).join() === RACE_ORDER.join() && SELECT_RACE_TABS.every(t => within(t, view)), '创建角色：人 / 仙 / 魔三个种族页签按序排列且在视口内');
   const info = { x: 236, y: 92, w: 268, h: 176 }; // drawSelect 右侧属性面板
@@ -2338,6 +2338,80 @@ section('师门差事（v0.28.0：斩妖 / 寻物 / 拜山 · 每日限领 · �
   ok(btns.every(b => within(b, SECTTASK_PANEL)) && noPairOverlap(btns) && within(SECTTASK_BTN.take, SECTTASK_PANEL), '师门差事面板：指引 / 交付 / 放弃 / 领取按钮都在面板内且互不重叠');
   const tr0 = sectTrackerRect(false), tr1 = sectTrackerRect(true);
   ok(tr0.y === QUEST_TRACKER.y && tr1.y === QUEST_TRACKER.y + QUEST_TRACKER.h + 4 && tr1.y + tr1.h <= VIEW_H, '师门追踪栏：无常规追踪时原位，有时下移一格且不出视口');
+}
+
+import { pushTrail, FOLLOW_GAP, FOLLOW_KEEP_T } from '../src/core/actors.js';
+
+section('守护随行平滑（v0.28.1：时间插值目标点，主角低于满速时不再顿挫）');
+{
+  // 与主循环一致的时域仿真：主角按 pos(t) 行走、每移动一帧记一个带时间戳的足迹，守护从主角身旁起步
+  const sim = (fps, pos, seconds, jitter = 0) => {
+    const dt = 1 / fps;
+    const p0 = pos(0);
+    const pet = makeFollower(p0.x + 26, p0.y + 10);
+    const trail = [];
+    const rows = [];
+    let now = 0, seed = 20261219;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    for (let i = 0; i < Math.round(seconds * fps); i++) {
+      const d = jitter ? dt * (0.7 + rnd() * 0.6) : dt;
+      now += d;
+      const h = pos(now);
+      pushTrail(trail, h.x, h.y, now);
+      const px = pet.x, py = pet.y;
+      updateFollower(pet, trail, d, now);
+      rows.push({ t: now, dt: d, step: Math.hypot(pet.x - px, pet.y - py), dist: Math.hypot(pet.x - h.x, pet.y - h.y) });
+    }
+    return { rows, pet, trail };
+  };
+  const win = (rows, a, b) => rows.filter(r => r.t >= a && r.t <= b);
+  const SLIDE = 96 * Math.SQRT1_2; // 斜向贴墙滑行：只有一个轴向在动
+  // 旧版（2px 死区 + 固定步长）在主角低于满速时每 4 帧停 1 帧；新版步长 = 目标点位移本身
+  for (const fps of [60, 144]) {
+    const { rows } = sim(fps, t => ({ x: 400 + SLIDE * t, y: 300 }), 4);
+    ok(win(rows, 2.5, 4).every(r => Math.abs(r.step - SLIDE * r.dt) < 0.02), `${fps}fps 主角贴墙滑行（七成速）：守护逐帧位移恒等于主角，无「追上—停—再追」顿挫`);
+  }
+  {
+    const { rows } = sim(60, t => ({ x: 400 + SLIDE * t, y: 300 }), 4, 1);
+    ok(win(rows, 2.5, 4).every(r => Math.abs(r.step - SLIDE * r.dt) < 0.02), '帧时抖动（±30%）下贴墙滑行仍然逐帧同步');
+    const half = sim(60, t => ({ x: 400 + 48 * t, y: 300 }), 4).rows;
+    ok(win(half, 2.5, 4).every(r => Math.abs(r.step - 48 * r.dt) < 0.02), '主角半速时守护同样逐帧同步（不再一半帧数在停）');
+    const full = sim(60, t => ({ x: 400 + 96 * t, y: 300 }), 4).rows;
+    ok(win(full, 1, 4).every(r => Math.abs(r.step - 96 * r.dt) < 0.02), '起步 1 秒后满速直线：逐帧位移恒为 96×dt（含起步阶段，零停顿）');
+  }
+  // 帧率无关
+  {
+    const xs = [30, 60, 144].map(fps => sim(fps, t => ({ x: 400 + 96 * t, y: 300 }), 4).pet.x);
+    ok(Math.max(...xs) - Math.min(...xs) < 0.5, `帧率无关：30 / 60 / 144fps 仿真 4 秒后守护位置一致（相差 ${(Math.max(...xs) - Math.min(...xs)).toFixed(3)}px）`);
+  }
+  // 停步：守护走到主角身旁 FOLLOW_GAP 处站定并切 idle
+  {
+    const { rows, pet } = sim(60, t => ({ x: 400 + 96 * Math.min(t, 5), y: 300 }), 8);
+    const last = rows[rows.length - 1];
+    ok(last.dist >= FOLLOW_GAP - 0.5 && last.dist <= FOLLOW_GAP + 2 && pet.state === 'idle', `主角停步后守护走到身旁站定（距离 ${last.dist.toFixed(1)}px ≥ 间距 ${FOLLOW_GAP}）并切回 idle`);
+    ok(win(rows, 1, 5).every(r => pet.state !== 'x' && r.step > 96 * r.dt * 0.999), '主角行走期间守护每帧都在走（不原地踏步）');
+  }
+  // 折返：主角迎面走来时守护让路，不被踩过去
+  {
+    const { rows } = sim(60, t => (t < 4 ? { x: 400 + 96 * t, y: 300 } : { x: 400 + 96 * 4 - 96 * (t - 4), y: 300 }), 8);
+    const minD = Math.min(...win(rows, 2, 8).map(r => r.dist));
+    ok(minD >= FOLLOW_GAP - 0.5, `主角折返迎面走来：守护让路，主客最近 ${minD.toFixed(1)}px（旧版 0.5px 被踩过去）`);
+    ok(Number.isFinite(rows[rows.length - 1].step), '折返后守护继续随行（数值有限）');
+  }
+  // 足迹与边界
+  {
+    const { trail } = sim(60, t => ({ x: 400 + 96 * t, y: 300 }), 10);
+    ok(trail.length <= Math.ceil(FOLLOW_KEEP_T * 60) + 2 && trail.length > FOLLOW_KEEP_T * 60 - 4, `足迹按时间裁剪：10 秒后保留约 ${FOLLOW_KEEP_T} 秒（${trail.length} 个采样）`);
+    const idle = makeFollower(100, 100);
+    updateFollower(idle, [], 0.016, 5);
+    ok(idle.x === 100 && idle.y === 100 && idle.state === 'idle', '没有足迹（刚切换地图）时守护原地不动');
+    const far = makeFollower(100, 100);
+    const farTrail = [];
+    pushTrail(farTrail, 300, 300, 0);
+    updateFollower(far, farTrail, 0.016, 100); // 主角 100 秒前停步在 282px 外：目标点 = 停步位置
+    const moved = Math.hypot(far.x - 100, far.y - 100);
+    ok(moved > 2.2 && moved <= 96 * 1.5 * 0.016 + 1e-6, `主角早已停步且距离很远时不瞬移（单帧走近 ${moved.toFixed(2)}px = 1.5 倍速上限）`);
+  }
 }
 
 console.log('');

@@ -8,6 +8,14 @@ export const WALK_FRAME_T = 0.13;
 export const PET_FRAME_T = 0.2;
 // 守护停稳去抖：短暂追上延迟目标时保持行走状态（避免 walk/idle 每几帧来回切，精灵帧乱跳像抽动）
 export const FOLLOW_IDLE_HOLD = 0.26; // s，连续静止超过此时长才切回 idle
+// 随行目标（v0.28.1）：目标点 = 主角「FOLLOW_DELAY_T 秒前」在轨迹上的位置（按时间线性插值）。
+// 旧版取「第 N 个采样点」，而采样由主角动画计时的奇偶决定（连采两帧、停两帧成对出现），
+// 目标点呈 1.6px / 3.2px 的阶梯推进；守护一旦贴到目标点（起步后很快如此），位移就成了
+// 「走两帧、停两帧」的 15Hz 顿挫——相对平滑跟随的镜头即高频抖动。改为时间插值后目标点连续移动。
+export const FOLLOW_DELAY_T = 0.85;   // s：随行时间延迟（96px/s 下约落后主角 82px）
+export const FOLLOW_GAP = 22;         // px：守护与主角保持的最近间距（主角停下时走到身旁站定，折返迎面时让路）
+export const FOLLOW_KEEP_T = 1.6;     // s：轨迹至少保留的时长（供插值回看）
+const LEGACY_DELAY = 26;              // 旧调用（采样无时间戳）沿用的采样点数
 
 export function makeActor(x, y, dir = 'down') {
   return { x, y, dir, state: 'idle', animT: 0 };
@@ -54,35 +62,77 @@ export function seekVector(a, tx, ty, dead = 2) {
   return { vx: dx / d, vy: dy / d };
 }
 
-/** 守护跟随：主角轨迹延迟跟随（端游守护随行手感） */
+/** 守护跟随：主角轨迹延迟跟随（端游守护随行手感）
+ *  trail: [{x, y, t?}] 主角历史（头部最新）。带时间戳且传入 now 时按时间插值取目标点；
+ *  否则退回按采样序号取点（兼容旧调用）。 */
 export function makeFollower(x, y) {
   return { x, y, dir: 'down', state: 'idle', animT: 0, restT: 0, frameT: PET_FRAME_T };
 }
 
-export function updateFollower(pet, trail, dt) {
-  // trail: [{x,y}] 主角历史（头部最新，每 2 帧采样一次）
-  const DELAY = 26; // 采样点数（×2 帧 ≈ 0.87s 随行延迟）
-  const target = trail.length > DELAY ? trail[trail.length - DELAY] : (trail[0] || { x: pet.x, y: pet.y });
+// 轨迹采样：每移动一帧记一个带时间戳的足迹，并裁掉过旧的（保留最近 FOLLOW_KEEP_T 秒）
+export function pushTrail(trail, x, y, t) {
+  trail.push({ x, y, t });
+  while (trail.length > 2 && trail[1].t < t - FOLLOW_KEEP_T) trail.shift();
+}
+
+// 轨迹上时刻 tt 的位置：两侧采样线性插值；早于 / 晚于轨迹范围时取端点
+function trailPointAt(trail, tt) {
+  const n = trail.length;
+  if (tt <= trail[0].t) return trail[0];
+  if (tt >= trail[n - 1].t) return trail[n - 1];
+  let i = n - 2;
+  while (i > 0 && trail[i].t > tt) i--;
+  const a = trail[i], b = trail[i + 1];
+  const f = (tt - a.t) / Math.max(1e-6, b.t - a.t);
+  return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
+}
+
+export function updateFollower(pet, trail, dt, now = null) {
+  const n = trail.length;
+  const timed = n > 0 && now != null && trail[n - 1].t != null;
+  const hero = timed ? trail[n - 1] : null; // 主角当前位置（或停步位置）
+  // 目标点：带时间戳 → 0.85 秒前所在位置（连续插值）；旧调用 → 第 N 个采样点
+  const target = timed ? trailPointAt(trail, now - FOLLOW_DELAY_T)
+    : n > 0 ? (n > LEGACY_DELAY ? trail[n - LEGACY_DELAY] : trail[0]) : { x: pet.x, y: pet.y };
   const dx = target.x - pet.x, dy = target.y - pet.y;
   const d = Math.hypot(dx, dy);
-  // 贴速随行策略：落后远时加速收敛（≤1.5×主角速），贴近后贴主角速匀速随行。
-  // 主角匀速走时 target 也以同速前移，贴速段相对静止 → 距离守恒 → 守护匀速平滑行走，
-  // 根治旧版"高速冲刺 → 越过目标点 → 回摆"的高频抽动。
+  // 贴速随行策略：落后远时加速收敛（≤1.5×主角速），贴近后步长 = 目标点位移本身。
+  // 目标点随主角连续前移，守护贴着它走 → 每帧位移与主角同步，主角贴墙滑行（实际速度七成）时也不会
+  // 「追上—停—再追」地顿挫（旧版死区 2px + 固定步长 1.6px 在主角低于满速时每 4 帧停 1 帧）。
   const speed = d > 64 ? WALK_SPEED * 1.5 : d > 26 ? WALK_SPEED * 1.15 : WALK_SPEED;
-  if (d > 2) {
+  const go = timed ? d > 0.05 : d > 2; // 旧调用沿用 2px 死区
+  let moved = false, face = null;
+  if (go) {
     const step = Math.min(d, speed * dt);
-    pet.x += (dx / d) * step;
-    pet.y += (dy / d) * step;
+    const nx = pet.x + (dx / d) * step, ny = pet.y + (dy / d) * step;
+    // 不往主角身上挤：主角停下时守护走到身旁 FOLLOW_GAP 处站定
+    const d0 = hero ? Math.hypot(pet.x - hero.x, pet.y - hero.y) : Infinity;
+    const d1 = hero ? Math.hypot(nx - hero.x, ny - hero.y) : Infinity;
+    if (d1 < FOLLOW_GAP && d1 < d0) {
+      // 让路：主角折返迎面走来（主角无碰撞盒）或停步后贴得太近时，沿远离方向退开到 FOLLOW_GAP
+      if (d0 < FOLLOW_GAP) {
+        const ux = d0 > 1e-3 ? (pet.x - hero.x) / d0 : 0, uy = d0 > 1e-3 ? (pet.y - hero.y) / d0 : 1;
+        const away = Math.min(FOLLOW_GAP - d0, WALK_SPEED * dt);
+        pet.x += ux * away; pet.y += uy * away;
+        moved = true;
+        face = Math.abs(ux) > Math.abs(uy) ? (ux < 0 ? 'left' : 'right') : (uy < 0 ? 'up' : 'down');
+      }
+    } else { pet.x = nx; pet.y = ny; moved = true; }
+  }
+  if (moved) {
     pet.state = 'walk';
     pet.restT = 0;
+    if (face) pet.dir = face;
     // 朝向滞回：轴向差 >6px 才换轴，同轴内分量 ≥4px 才翻转，其余维持现向——
     // 根治近距离（斜行尤其）方向向量微差导致的每帧翻转抽动
-    const ax = Math.abs(dx), ay = Math.abs(dy);
-    const curAxis = (pet.dir === 'left' || pet.dir === 'right') ? 'x' : 'y';
-    if (ax > ay + 6) pet.dir = dx < 0 ? 'left' : 'right';
-    else if (ay > ax + 6) pet.dir = dy < 0 ? 'up' : 'down';
-    else if (curAxis === 'x' && ax >= 4) pet.dir = dx < 0 ? 'left' : 'right';
-    else if (curAxis === 'y' && ay >= 4) pet.dir = dy < 0 ? 'up' : 'down';
+    else {
+      const ax = Math.abs(dx), ay = Math.abs(dy);
+      const curAxis = (pet.dir === 'left' || pet.dir === 'right') ? 'x' : 'y';
+      if (ax > ay + 6) pet.dir = dx < 0 ? 'left' : 'right';
+      else if (ay > ax + 6) pet.dir = dy < 0 ? 'up' : 'down';
+      else if (curAxis === 'x' && ax >= 4) pet.dir = dx < 0 ? 'left' : 'right';
+      else if (curAxis === 'y' && ay >= 4) pet.dir = dy < 0 ? 'up' : 'down';
+    }
   } else {
     // 停稳判定：主角仍在走时延迟目标会继续推进，restT 不断被打断，守护保持行走动画连续播放；
     // 主角真正停下后满 HOLD 才切 idle，并从呼吸相位 0 重新开始
