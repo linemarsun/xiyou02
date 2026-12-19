@@ -516,6 +516,36 @@ section('行为逻辑（移动/碰撞/跟随/动画）');
   ok(midFlips === 0 && flips <= 4, `守护跟随状态去抖（匀速行走段 ${midFlips} 次切换；全程仅起步/停步 ${flips} 次，旧版约 27 次/秒）`);
   ok(notWalk === 0, '主角行走期间守护全程保持 walk，不再抽回 idle 帧');
   ok([2, 3, 4, 5].every(p => seen.has(p)), '守护行走帧 [2,3,4,5] 仍正常轮播');
+{
+  // v0.20.7 贴速随行：消除"冲刺-急停"循环（速度平稳）与方向高频翻转（滞回）
+  const pet = makeFollower(0, 0);
+  const trail = [];
+  const dt = 1 / 60;
+  let maxJerk = 0, dirFlips = 0, lastDir = null;
+  const dists = [];
+  for (let i = 0; i < 1080; i++) {          // 前 12s 匀速直线，后 6s 对角（合速仍 96）
+    const t = (i + 1) * dt;
+    const hx = t < 12 ? 96 * t : 96 * 12 + (t - 12) * 67.9;
+    const hy = t < 12 ? 100 : 100 + (t - 12) * 67.9;
+    if (Math.floor(t * 30) % 2 === 0) trail.push({ x: hx, y: hy });
+    if (trail.length > 160) trail.splice(0, trail.length - 160);
+    const px0 = pet.x, py0 = pet.y;
+    updateFollower(pet, trail, dt);
+    if (i > 240 && t < 12) {                // 4s 后视为稳态（直线段）
+      const tgt = trail[trail.length - 26];
+      dists.push(Math.hypot(tgt.x - pet.x, tgt.y - pet.y));
+      const sp = Math.hypot(pet.x - px0, pet.y - py0) / dt;
+      maxJerk = Math.max(maxJerk, Math.abs(sp - 96));
+    }
+    if (pet.dir !== lastDir) { if (lastDir !== null && t > 2 && t < 12) dirFlips++; lastDir = pet.dir; }
+  }
+  ok(maxJerk < 20, `贴速随行无冲刺急停（稳态速度最大偏差 ${maxJerk.toFixed(1)}px/s，旧版每 0.3s 一次 96↔220 摆动）`);
+  ok(dirFlips === 0, `方向滞回（匀速直线段方向翻转 ${dirFlips} 次，旧版每秒多次）`);
+  const dmax = Math.max(...dists), dmin = Math.min(...dists);
+  ok(dmax - dmin < 14, `随行距离平稳（稳态观测波动 ${(dmax - dmin).toFixed(1)}px，含 trail 2 帧采样 3.2px 离散噪声；旧版 0↔20px 真实震荡）`);
+  ok(pet.state === 'walk', '稳态保持 walk 连续随行');
+}
+
   ok(changes >= 42 && changes <= 56, `守护步频放慢到约 5 帧/秒（10s 内 ${changes} 次换帧，旧 0.13s 约 77 次）`);
   ok(PET_FRAME_T > WALK_FRAME_T && FOLLOW_IDLE_HOLD >= 0.2 && makeFollower(0, 0).frameT === PET_FRAME_T, '守护步频与停稳去抖阈值生效');
   ok(pet.state === 'idle', '主角停下后守护回到 idle 待机');

@@ -60,20 +60,29 @@ export function makeFollower(x, y) {
 }
 
 export function updateFollower(pet, trail, dt) {
-  // trail: [{x,y}] 主角历史（头部最新）
-  const DELAY = 26; // 延迟帧数（60fps 口径）
+  // trail: [{x,y}] 主角历史（头部最新，每 2 帧采样一次）
+  const DELAY = 26; // 采样点数（×2 帧 ≈ 0.87s 随行延迟）
   const target = trail.length > DELAY ? trail[trail.length - DELAY] : (trail[0] || { x: pet.x, y: pet.y });
   const dx = target.x - pet.x, dy = target.y - pet.y;
   const d = Math.hypot(dx, dy);
-  const FOLLOW_SPEED = 220; // px/s，略快于主角走路速度，保证跟得上
-  if (d > 1.5) {
-    const step = Math.min(d, FOLLOW_SPEED * dt);
+  // 贴速随行策略：落后远时加速收敛（≤1.5×主角速），贴近后贴主角速匀速随行。
+  // 主角匀速走时 target 也以同速前移，贴速段相对静止 → 距离守恒 → 守护匀速平滑行走，
+  // 根治旧版"高速冲刺 → 越过目标点 → 回摆"的高频抽动。
+  const speed = d > 64 ? WALK_SPEED * 1.5 : d > 26 ? WALK_SPEED * 1.15 : WALK_SPEED;
+  if (d > 2) {
+    const step = Math.min(d, speed * dt);
     pet.x += (dx / d) * step;
     pet.y += (dy / d) * step;
     pet.state = 'walk';
     pet.restT = 0;
-    if (Math.abs(dx) > Math.abs(dy)) pet.dir = dx < 0 ? 'left' : 'right';
-    else pet.dir = dy < 0 ? 'up' : 'down';
+    // 朝向滞回：轴向差 >6px 才换轴，同轴内分量 ≥4px 才翻转，其余维持现向——
+    // 根治近距离（斜行尤其）方向向量微差导致的每帧翻转抽动
+    const ax = Math.abs(dx), ay = Math.abs(dy);
+    const curAxis = (pet.dir === 'left' || pet.dir === 'right') ? 'x' : 'y';
+    if (ax > ay + 6) pet.dir = dx < 0 ? 'left' : 'right';
+    else if (ay > ax + 6) pet.dir = dy < 0 ? 'up' : 'down';
+    else if (curAxis === 'x' && ax >= 4) pet.dir = dx < 0 ? 'left' : 'right';
+    else if (curAxis === 'y' && ay >= 4) pet.dir = dy < 0 ? 'up' : 'down';
   } else {
     // 停稳判定：主角仍在走时延迟目标会继续推进，restT 不断被打断，守护保持行走动画连续播放；
     // 主角真正停下后满 HOLD 才切 idle，并从呼吸相位 0 重新开始
