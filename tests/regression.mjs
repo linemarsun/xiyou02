@@ -43,7 +43,7 @@ import { paintTreant, paintWildDog, paintBandit, MONSTER_ART } from '../src/core
 import { BATTLE_MENU, hitEnemy, unitPos, unitSlot, unitDrawSize, unitRole, ENEMY_SLOTS, ALLY_SLOTS, ALLY_CHAR_SLOTS, ALLY_PET_SLOTS } from '../src/render/battle.js';
 import { SHOPS, WEAPONS, buyItem, goodsLabel } from '../src/core/shop.js';
 import { makeGuardian, captureRate } from '../src/core/battle.js';
-import { QUESTS, makeQuestBook, questState, acceptQuest, onKills, deliverQuest, npcQuestAction, questRows, questById } from '../src/core/quest.js';
+import { QUESTS, makeQuestBook, questState, acceptQuest, onKills, deliverQuest, npcQuestAction, questRows, questById, ZHONGKUI_VARIANTS, MONSTER_HUNTS } from '../src/core/quest.js';
 import { QUEST_SPOTS, questDestination, planQuestRoute } from '../src/core/quest.js';
 import { QUEST_PANEL, questGuideRect, QUEST_TRACKER } from '../src/render/ui.js';
 import { AOLAI_W, AOLAI_H, TRAVEL_ROUTES, routeForNpc, resolveTravel, AOLAI_POOL, EAST_POOL } from '../src/core/world.js';
@@ -1724,20 +1724,25 @@ section('守护亲密度与忠诚度');
   ok(g11.loyalty === 72, `守护倒地忠诚 -8（实际 ${g11.loyalty}）`);
 }
 
-section('钟馗捉鬼日常');
+section('钟馗捉鬼日常（轮差）');
 {
   const zq = questById('zhongkuiGhosts');
-  ok(zq && zq.repeatable && zq.target === 'shanxiao' && zq.need === 3, '捉鬼任务注册（山魈×3 可重复）');
+  ok(zq && zq.repeatable && Array.isArray(ZHONGKUI_VARIANTS) && ZHONGKUI_VARIANTS.length === 6, '捉鬼任务注册（轮差池 6 变体可重复）');
   const book2 = makeQuestBook();
-  acceptQuest(book2, zq);
+  // 固定 rng=0 → 第 0 变体（红鬃山魈 shanxiao×3）
+  const a1 = acceptQuest(book2, zq, () => 0);
+  ok(a1.msg.includes('红鬃山魈'), '接取轮差随机目标（rng=0 → 山魈）');
   onKills(book2, ['shanxiao', 'shanxiao', 'shanxiao']);
-  ok(questState(book2, zq) === 'done', '三只山魈计数完成');
-  deliverQuest(book2, zq, { gold: 0, xp: 0, items: {} });
+  ok(questState(book2, zq) === 'done', '按变体目标计数完成');
+  const d9 = deliverQuest(book2, zq, { gold: 0, xp: 0, items: {} });
+  ok(d9.msg.includes('红鬃山魈') && d9.msg.includes('银两 +180'), '交付按变体赏格结算');
   ok(questState(book2, zq) === 'available' && !book2.done.includes('zhongkuiGhosts'), '日常交付后重新可接');
-  acceptQuest(book2, zq);
-  onKills(book2, ['shanxiao', 'shanxiao', 'shanxiao']);
+  // 固定 rng=0.7 → 第 4 变体（野狗成群 wildDog×5）
+  const a2 = acceptQuest(book2, zq, () => 0.7);
+  ok(a2.msg.includes('野狗成群'), '第二次接取轮换到新目标（rng=0.7 → 野狗）');
+  onKills(book2, ['wildDog', 'wildDog', 'wildDog', 'wildDog', 'wildDog']);
   const r9 = deliverQuest(book2, zq, { gold: 0, xp: 0, items: {} });
-  ok(r9.msg.includes('第 2 次'), '第二次交付标注次数');
+  ok(r9.msg.includes('第 2 次') && r9.msg.includes('野狗成群') && r9.msg.includes('银两 +130'), '第二次交付标注次数并按新变体结算');
 }
 
 /* ================= v0.24.0 指引明路：任务地点 / 跨图路线 ================= */
@@ -1752,9 +1757,14 @@ section('任务自动寻路');
   const zq3 = questById('zhongkuiGhosts');
   const d1 = questDestination(book3, zq3);
   ok(d1 && d1.kind === 'giver' && d1.map === 'changan' && d1.label === '长安城·钟馗·道陵', '可接状态指引到发布人');
-  acceptQuest(book3, zq3);
+  acceptQuest(book3, zq3, () => 0); // rng=0 → 山魈 → 花果山猎区
   const d2 = questDestination(book3, zq3);
-  ok(d2 && d2.kind === 'hunt' && d2.map === 'huaguo' && d2.label === '花果山·猎区', '进行中杀怪任务指引到猎区');
+  ok(d2 && d2.kind === 'hunt' && d2.map === 'huaguo' && d2.label === '花果山·猎区', '进行中杀怪任务指引到猎区（随变体目标）');
+  onKills(book3, ['shanxiao', 'shanxiao', 'shanxiao']); // 凑满进度
+  deliverQuest(book3, zq3, { gold: 0, xp: 0, items: {} }); // 清空再接，验证轮差换目标
+  acceptQuest(book3, zq3, () => 0.7); // rng=0.7 → 野狗 → 东郊猎区
+  const d2b = questDestination(book3, zq3);
+  ok(d2b && d2b.kind === 'hunt' && d2b.map === 'east' && d2b.label === '长安东郊·猎区', '轮差换目标后猎区跟随切换');
 
   // 同图：单步
   const r1 = planQuestRoute('changan', d1);

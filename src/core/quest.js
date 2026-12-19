@@ -39,12 +39,13 @@ export const QUESTS = [
   {
     id: 'zhongkuiGhosts',
     giver: '钟馗·道陵',
-    title: '捉鬼·祟影缠身',
-    give: '长安虽太平，山野间妖祟未绝。听闻花果山有山魈作乱，少侠替我拿下三只，功德无量！',
-    running: '祟影未除，山魈仍在林间作乱，请少侠再走一遭。',
+    title: '钟馗捉鬼',
+    give: '长安虽太平，山野间妖祟未绝。今日轮值的妖祟是——',
+    running: '妖祟未除，仍在林间作乱，请少侠再走一遭。',
     done: '干得好！此等妖祟，正该形神俱灭。这是镇邪的谢仪，请收下。',
     type: 'kill', target: 'shanxiao', need: 3, repeatable: true,
     reward: { gold: 180, xp: 70, items: { '回魔丹': 2 } },
+    variants: 'zhongkui', // 捉鬼轮差：每次接取随机轮换目标（见 ZHONGKUI_VARIANTS）
     prereq: null,
   },
   {
@@ -94,30 +95,54 @@ export function canAccept(book, q) { return questState(book, q) === 'available';
 export function canDeliver(book, q) { return questState(book, q) === 'done'; }
 
 // 接任务
-export function acceptQuest(book, q) {
+export function acceptQuest(book, q, rng = Math.random) {
   if (!canAccept(book, q)) return { ok: false, msg: '此任务暂不可接。' };
-  book.active = { id: q.id, cur: 0 };
-  return { ok: true, msg: `【任务】接下「${q.title}」：${q.give}` };
+  const active = { id: q.id, cur: 0 };
+  // 轮差任务：接取时随机轮换目标（variant 携带 title/target/need/reward）
+  if (q.variants === 'zhongkui' && Array.isArray(ZHONGKUI_VARIANTS)) {
+    const v = ZHONGKUI_VARIANTS[Math.floor(rng() * ZHONGKUI_VARIANTS.length) % ZHONGKUI_VARIANTS.length];
+    active.variant = v;
+  }
+  book.active = active;
+  const shown = active.variant ? active.variant.title : q.title;
+  const ask = active.variant ? `${active.variant.title}（${active.variant.target}×${active.variant.need}）` : q.give;
+  return { ok: true, msg: `【任务】接下「${shown}」：${ask}` };
+}
+
+// 当前生效的任务参数（轮差任务读 variant，普通任务读 q 本身）
+export function activeSpec(book) {
+  if (!book.active) return null;
+  const q = questById(book.active.id);
+  if (!q) return null;
+  const v = book.active.variant;
+  return {
+    q,
+    title: v ? v.title : q.title,
+    target: v ? v.target : q.target,
+    need: v ? v.need : q.need,
+    reward: v ? v.reward : q.reward,
+  };
 }
 
 // 击杀计数（kills: 怪物 sprite id 数组）
 export function onKills(book, kills) {
   if (!book.active) return [];
-  const q = questById(book.active.id);
-  if (!q || q.type !== 'kill') return [];
-  const n = kills.filter(s => s === q.target).length;
+  const spec = activeSpec(book);
+  if (!spec || spec.q.type !== 'kill') return [];
+  const n = kills.filter(s => s === spec.target).length;
   if (!n) return [];
   const before = book.active.cur;
-  book.active.cur = Math.min(q.need, before + n);
-  const msgs = [`【任务】「${q.title}」进度 ${book.active.cur}/${q.need}`];
-  if (book.active.cur >= q.need) msgs.push(`【任务】「${q.title}」已完成，回去找${q.giver}复命吧！`);
+  book.active.cur = Math.min(spec.need, before + n);
+  const msgs = [`【任务】「${spec.title}」进度 ${book.active.cur}/${spec.need}`];
+  if (book.active.cur >= spec.need) msgs.push(`【任务】「${spec.title}」已完成，回去找${spec.q.giver}复命吧！`);
   return msgs;
 }
 
 // 交付领赏（返回奖励清单供消息与测试断言）
 export function deliverQuest(book, q, hero) {
   if (!canDeliver(book, q)) return { ok: false, msg: '任务尚未完成。' };
-  const r = q.reward || {};
+  const spec = activeSpec(book) || { title: q.title, reward: q.reward };
+  const r = spec.reward || {};
   const lines = [];
   if (r.gold) { hero.gold += r.gold; lines.push(`银两 +${r.gold}`); }
   if (r.xp) { hero.xp += r.xp; lines.push(`经验 +${r.xp}`); }
@@ -127,7 +152,7 @@ export function deliverQuest(book, q, hero) {
   else if (q.repeatable) { book.repeats[q.id] = 1; book.done = book.done.filter(x => x !== q.id); }
   book.active = null;
   const rep = q.repeatable && book.repeats[q.id] > 1 ? `（第 ${book.repeats[q.id]} 次）` : '';
-  return { ok: true, msg: `【任务】「${q.title}」完成！${rep}${lines.join('，')}` };
+  return { ok: true, msg: `【任务】「${spec.title}」完成！${rep}${lines.join('，')}` };
 }
 
 // 某 NPC 可交互的任务动作（对话结束时调用）：优先交付，其次接取
@@ -142,11 +167,19 @@ export function npcQuestAction(book, npcName) {
 
 // 任务面板行数据（状态徽记由渲染层配色）
 export function questRows(book) {
-  return QUESTS.map(q => ({
-    q,
-    state: questState(book, q),
-    cur: book.active && book.active.id === q.id ? book.active.cur : (book.done.includes(q.id) ? q.need : 0),
-  }));
+  return QUESTS.map(q => {
+    const isAct = book.active && book.active.id === q.id;
+    const spec = isAct ? activeSpec(book) : null;
+    const need = spec ? spec.need : q.need;
+    return {
+      q,
+      title: spec ? spec.title : q.title,
+      target: spec ? spec.target : q.target,
+      need,
+      state: questState(book, q),
+      cur: isAct ? book.active.cur : (book.done.includes(q.id) ? need : 0),
+    };
+  });
 }
 
 
@@ -177,8 +210,11 @@ export function questDestination(book, q) {
   const sp = QUEST_SPOTS[q.id];
   if (!sp) return null;
   const st = questState(book, q);
-  if (st === 'active' && q.type === 'kill' && sp.hunt) {
-    return { ...sp.hunt, kind: 'hunt', label: ROUTE_MAP_NAMES[sp.hunt.map] + '·猎区' };
+  if (st === 'active' && q.type === 'kill') {
+    // 轮差任务：猎区随当次目标怪物走（MONSTER_HUNTS），回退 QUEST_SPOTS 静态猎区
+    const spec = activeSpec(book);
+    const hunt = (spec && MONSTER_HUNTS[spec.target]) || sp.hunt;
+    if (hunt) return { ...hunt, kind: 'hunt', label: ROUTE_MAP_NAMES[hunt.map] + '·猎区' };
   }
   if (st === 'locked' || st === 'rewarded') return null;
   return { ...sp.spot, kind: 'giver', label: ROUTE_MAP_NAMES[sp.spot.map] + '·' + q.giver };
@@ -219,3 +255,28 @@ export function planQuestRoute(curMap, dest) {
   steps.push({ map: dest.map, tx: dest.tx, ty: dest.ty, kind: dest.kind });
   return steps;
 }
+
+/* ================= v0.25.0 捉鬼轮差：随机目标轮换 ================= */
+
+// 钟馗捉鬼变体池：每次接取随机轮换目标/数量/赏格（title 会替换任务名显示）
+export const ZHONGKUI_VARIANTS = [
+  { title: '捉鬼·红鬃山魈', target: 'shanxiao',     need: 3, reward: { gold: 180, xp: 70, items: { '回魔丹': 2 } } },
+  { title: '捉鬼·毒蛛作祟', target: 'spider',       need: 4, reward: { gold: 200, xp: 75, items: { '回魔丹': 2 } } },
+  { title: '捉鬼·顽猴闹山', target: 'monkey',       need: 4, reward: { gold: 160, xp: 65, items: { '金创药': 3 } } },
+  { title: '捉鬼·石猴成精', target: 'stoneMonkey',  need: 3, reward: { gold: 220, xp: 85, items: { '回魔丹': 2 } } },
+  { title: '捉鬼·野狗成群', target: 'wildDog',      need: 5, reward: { gold: 130, xp: 55, items: { '金创药': 3 } } },
+  { title: '捉鬼·老树成魅', target: 'treant',       need: 4, reward: { gold: 150, xp: 60, items: { '回魔丹': 1, '金创药': 2 } } },
+];
+
+// 猎区表：每种怪物的主要出没地图与猎区中心（tile 坐标）
+export const MONSTER_HUNTS = {
+  wildDog:     { map: 'east',   tx: 31, ty: 25 },
+  treant:      { map: 'east',   tx: 31, ty: 25 },
+  bandit:      { map: 'east',   tx: 40, ty: 22 },
+  seaWorm:     { map: 'aolai',  tx: 46, ty: 25 },
+  toad:        { map: 'aolai',  tx: 46, ty: 25 },
+  monkey:      { map: 'huaguo', tx: 30, ty: 33 },
+  stoneMonkey: { map: 'huaguo', tx: 30, ty: 33 },
+  shanxiao:    { map: 'huaguo', tx: 30, ty: 33 },
+  spider:      { map: 'huaguo', tx: 30, ty: 33 },
+};

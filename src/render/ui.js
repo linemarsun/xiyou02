@@ -626,7 +626,7 @@ export function drawQuestPanel(ctx, book) {
     // 标题 + 发布人 + 徽记
     ctx.font = '10px "KaiTi", "SimSun", serif';
     ctx.fillStyle = r.state === 'locked' ? '#77705c' : '#e8dcc0';
-    ctx.fillText(q.title.slice(0, 8), x + 13, ry + 14);
+    ctx.fillText((r.title || q.title).slice(0, 8), x + 13, ry + 14);
     ctx.font = '9px "KaiTi", "SimSun", serif';
     ctx.fillStyle = '#9a8a60';
     ctx.fillText(q.giver, x + 84, ry + 14);
@@ -908,12 +908,14 @@ export function drawQuestTracker(ctx, book, autoQuest) {
   const { x, y, w, h } = QUEST_TRACKER;
   panel(ctx, x, y, w, h, 0.9);
   ctx.font = '10px "KaiTi", "SimSun", serif';
-  const q = active ? active.q : questRows(book).find(r => r.q.id === autoQuest.questId).q;
+  const row = active || questRows(book).find(r => r.q.id === autoQuest.questId);
+  if (!row) return;
+  const q = row.q;
   ctx.fillStyle = '#f4df9a';
-  ctx.fillText('追踪 · ' + q.title.slice(0, 7), x + 9, y + 16);
+  ctx.fillText('追踪 · ' + (row.title || q.title).slice(0, 7), x + 9, y + 16);
   ctx.font = '9px "KaiTi", "SimSun", serif';
   ctx.fillStyle = '#c8bda0';
-  if (active) ctx.fillText(`进度 ${active.cur}/${active.q.need}`, x + 9, y + 30);
+  if (active) ctx.fillText(`进度 ${active.cur}/${row.need}`, x + 9, y + 30);
   const dest = questDestination(book, q);
   ctx.fillStyle = '#7ec8a0';
   if (dest) ctx.fillText((autoQuest && autoQuest.questId === q.id ? '指引中▸' : '去处：') + dest.label.slice(0, 12), x + 9, y + 43);
