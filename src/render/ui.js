@@ -14,16 +14,16 @@ import {
 
 const FONT = '"KaiTi", "STKaiti", "FangSong", "SimSun", serif';
 
-// —— 底部操作栏布局（供渲染与命中检测共用；v0.9 整体收小，给场景让位）——
+// —— 底部操作栏布局（供渲染与命中检测共用；v0.9 整体收小，给场景让位；v0.29.0 加「说明」共七钮）——
 export const ACTION_BAR = {
-  x: VIEW_W / 2 - 128, y: VIEW_H - 33, w: 256, h: 31,
+  x: VIEW_W / 2 - 129, y: VIEW_H - 33, w: 258, h: 31,
   btns: [],
 };
 {
-  const ids = ['person', 'skill', 'pet', 'bag', 'quest', 'system'];
-  const labels = ['人物', '技能', '守护', '包裹', '任务', '系统'];
+  const ids = ['person', 'skill', 'pet', 'bag', 'quest', 'system', 'help'];
+  const labels = ['人物', '技能', '守护', '包裹', '任务', '系统', '说明'];
   ids.forEach((id, i) => {
-    ACTION_BAR.btns.push({ id, label: labels[i], x: ACTION_BAR.x + 8 + i * 41, y: ACTION_BAR.y + 5, w: 37, h: 23 });
+    ACTION_BAR.btns.push({ id, label: labels[i], x: ACTION_BAR.x + 8 + i * 35, y: ACTION_BAR.y + 5, w: 32, h: 23 });
   });
 }
 
@@ -49,6 +49,9 @@ export function paintIcon(kind) {
       break;
     case 'system': // 齿轮
       o.push({ x: 2, y: 2, w: 4, h: 4, c }, { x: 3, y: 0, w: 2, h: 2, c }, { x: 3, y: 6, w: 2, h: 2, c }, { x: 0, y: 3, w: 2, h: 2, c }, { x: 6, y: 3, w: 2, h: 2, c }, { x: 3, y: 3, w: 2, h: 2, d });
+      break;
+    case 'help': // 问号
+      o.push({ x: 2, y: 0, w: 4, h: 1, c }, { x: 1, y: 1, w: 2, h: 1, c }, { x: 5, y: 1, w: 2, h: 2, c }, { x: 4, y: 3, w: 2, h: 2, c }, { x: 4, y: 6, w: 2, h: 2, d });
       break;
   }
   return o;
@@ -358,6 +361,10 @@ export function attrPlusRect(key) {
   const row = (key === 'gut' || key === 'spirit') ? 0 : 1;
   return { x: PERSON_PANEL.x + 18 + col * 110 + 88, y: PERSON_PANEL.y + 232 + row * 20, w: 18, h: 15 };
 }
+// 「装备怎么获取」按钮（装备栏下方；点击打开玩法说明的装备页签，v0.29.0）
+export function gearHelpRect() {
+  return { x: PERSON_PANEL.x + 150, y: PERSON_PANEL.y + 152, w: 84, h: 16 };
+}
 const ATTR_COL = { gut: 0, spirit: 1, str: 0, agi: 1 };
 
 export function drawPersonPanel(ctx, hero) {
@@ -405,6 +412,19 @@ export function drawPersonPanel(ctx, hero) {
     ctx.fillStyle = lv ? '#ffb44a' : (id ? '#e8dcbc' : '#6e665a');
     ctx.fillText(shown, x + 182, yy);
   });
+  // 「装备怎么获取」直达玩法说明的装备页签（v0.29.0）
+  {
+    const r = gearHelpRect();
+    ctx.fillStyle = 'rgba(120,84,30,0.6)';
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = 'rgba(201,162,39,0.7)';
+    ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+    ctx.font = `9px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffe9a0';
+    ctx.fillText('装备怎么获取 ▶', r.x + r.w / 2, r.y + 12);
+    ctx.textAlign = 'left';
+  }
   // —— 属性分配（根骨 / 灵性 / 力量 / 敏捷；每点加成随种族）——
   ctx.font = `10px ${FONT}`;
   ctx.fillStyle = '#f4df9a';
@@ -1389,5 +1409,91 @@ export function drawSectTracker(ctx, hero, tasks, dest, autoOn, withQuest) {
   ctx.textAlign = 'right';
   ctx.fillStyle = autoOn ? '#9a8a60' : '#8ae08a';
   ctx.fillText(autoOn ? 'Esc取消' : '点击寻路', x + w - 8, y + 30);
+  ctx.textAlign = 'left';
+}
+
+/* ================= v0.29.0 追加：玩法说明面板（文案见 core/guide.js） ================= */
+
+import { GUIDE_TABS, GUIDE_COLORS, layoutGuidePage, guidePagesOf } from '../core/guide.js';
+
+// —— 玩法说明（G.panel === 'help'）：六个页签，「装备」页签四页 ——
+export const HELP_PANEL = { x: VIEW_W / 2 - 150, y: 12, w: 300, h: 360 };
+// 页签：一行等宽排布
+export function helpTabRect(i) {
+  const n = GUIDE_TABS.length, w = 44, gap = 2;
+  return { x: HELP_PANEL.x + Math.round((HELP_PANEL.w - (n * w + (n - 1) * gap)) / 2) + i * (w + gap), y: HELP_PANEL.y + 36, w, h: 20 };
+}
+// 内容框：文案排版基准（回归校验每一页都放得下）
+export const HELP_BOX = { x: HELP_PANEL.x + 14, y: HELP_PANEL.y + 62, w: HELP_PANEL.w - 28, h: HELP_PANEL.h - 62 - 32 };
+// 翻页钮（多页的页签才显示）：页脚左右两端
+export const HELP_PAGE = {
+  prev: { x: HELP_PANEL.x + 12, y: HELP_PANEL.y + HELP_PANEL.h - 26, w: 64, h: 18 },
+  next: { x: HELP_PANEL.x + HELP_PANEL.w - 76, y: HELP_PANEL.y + HELP_PANEL.h - 26, w: 64, h: 18 },
+};
+
+/** 玩法说明面板。view: { helpTab, helpPage, mouse } */
+export function drawHelpPanel(ctx, view = {}) {
+  const { x, y, w, h } = HELP_PANEL;
+  const tabId = GUIDE_TABS.some(t => t.id === view.helpTab) ? view.helpTab : GUIDE_TABS[0].id;
+  const pages = guidePagesOf(tabId);
+  const idx = Math.max(0, Math.min(view.helpPage || 0, pages.length - 1));
+  const page = pages[idx];
+  const mouse = view.mouse || { inside: false, x: -1, y: -1 };
+  const hover = r => mouse.inside && mouse.x >= r.x && mouse.x <= r.x + r.w && mouse.y >= r.y && mouse.y <= r.y + r.h;
+  panel(ctx, x, y, w, h, 0.95);
+  // 标题 / 本页题名与页码
+  ctx.font = `bold 13px ${FONT}`;
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText('玩法说明', x + 14, y + 23);
+  ctx.font = `10px ${FONT}`;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#a8956a';
+  ctx.fillText(pages.length > 1 ? `${page.title} · 第 ${idx + 1}/${pages.length} 页` : page.title, x + w - 14, y + 23);
+  ctx.textAlign = 'left';
+  ctx.strokeStyle = 'rgba(110,86,40,0.7)';
+  ctx.beginPath(); ctx.moveTo(x + 14, y + 30); ctx.lineTo(x + w - 14, y + 30); ctx.stroke();
+  // 页签
+  GUIDE_TABS.forEach((t, i) => {
+    const b = helpTabRect(i), on = t.id === tabId;
+    ctx.fillStyle = on ? 'rgba(120,84,30,0.95)' : hover(b) ? 'rgba(66,50,26,0.95)' : 'rgba(42,32,16,0.92)';
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.strokeStyle = on ? '#ffe9a0' : 'rgba(201,162,39,0.6)';
+    ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+    ctx.font = `11px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = on ? '#ffe9a0' : '#e8dcbc';
+    ctx.fillText(t.label, b.x + b.w / 2, b.y + 15);
+    ctx.textAlign = 'left';
+  });
+  // 正文：按真实字宽换行；内容框裁剪，万一超高也不会溢出面板
+  const measure = (text, fs) => { ctx.font = `${fs}px ${FONT}`; return ctx.measureText(text).width; };
+  const { atoms } = layoutGuidePage(page, HELP_BOX, measure);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x + 4, HELP_BOX.y - 2, w - 8, HELP_BOX.h + 4); ctx.clip();
+  ctx.textBaseline = 'alphabetic';
+  for (const a of atoms) {
+    ctx.font = `${a.fs}px ${FONT}`;
+    ctx.fillStyle = GUIDE_COLORS[a.color] || GUIDE_COLORS.t;
+    ctx.fillText(a.text, HELP_BOX.x + a.x, HELP_BOX.y + a.y + a.fs + 2);
+  }
+  ctx.restore();
+  // 页脚：翻页钮 + 关闭提示
+  if (pages.length > 1) {
+    for (const [btn, label, ok] of [[HELP_PAGE.prev, '◀ 上一页', idx > 0], [HELP_PAGE.next, '下一页 ▶', idx < pages.length - 1]]) {
+      ctx.fillStyle = ok ? (hover(btn) ? '#5a4626' : 'rgba(120,84,30,0.95)') : 'rgba(42,32,16,0.92)';
+      ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+      ctx.strokeStyle = ok ? 'rgba(201,162,39,0.8)' : 'rgba(201,162,39,0.3)';
+      ctx.strokeRect(btn.x + 0.5, btn.y + 0.5, btn.w - 1, btn.h - 1);
+      ctx.font = `10px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = ok ? '#f4df9a' : '#6e665a';
+      ctx.fillText(label, btn.x + btn.w / 2, btn.y + 13);
+      ctx.textAlign = 'left';
+    }
+  }
+  ctx.font = `10px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#a8956a';
+  ctx.fillText(pages.length > 1 ? '点击空白或按 Esc 关闭' : '点击页签切换 · 点击空白或按 Esc 关闭', x + w / 2, y + h - 13);
   ctx.textAlign = 'left';
 }

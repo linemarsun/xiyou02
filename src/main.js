@@ -1,11 +1,11 @@
 // 装配入口：状态机 title → select → game ⇄ battle、输入、存档、聊天、地图切换、对话、面板、主循环
 
-import { VIEW_W, VIEW_H, TILE, VERSION, WORLD_ZOOM } from './core/constants.js';
+import { VIEW_W, VIEW_H, TILE, VERSION, WORLD_ZOOM, AUTOSAVE_SEC } from './core/constants.js';
 import { buildWorld, isBlocked, exitAt, inBattleZone, rollEncounter } from './core/world.js';
 import { makeActor, makeFollower, moveActor, seekVector, updateFollower, pushTrail, PET_FRAME_T } from './core/actors.js';
 import {
   makeHeroState, makePetState, makeGuardian, monsterAt, startBattle, command, battleTick, endBattle,
-  SKILL, ITEMS, useItem, gainXp,
+  SKILL, ITEMS, useItem, gainXp, FEED,
 } from './core/battle.js';
 import { SHOPS, goodsLabel, buyItem } from './core/shop.js';
 import { makeQuestBook, onKills, npcQuestAction, deliverQuest, acceptQuest, questById, questDestination, planQuestRoute, questRows } from './core/quest.js';
@@ -25,6 +25,8 @@ import {
 } from './render/ui.js';
 import { deposit, withdraw, sellItem, storeItem, takeItem, stayInn, defeatLoss, innCost, bagEntries, storageEntries } from './core/economy.js';
 import { drawSectTaskPanel, SECTTASK_BTN, drawSectTracker, sectTrackerRect } from './render/ui.js';
+import { drawHelpPanel, HELP_PAGE, helpTabRect, gearHelpRect } from './render/ui.js';
+import { GUIDE_TABS, guidePagesOf } from './core/guide.js';
 import {
   tasksOf, syncDay, canTakeSectTask, takeSectTask, onSectKills, onSectVisit, turnInSectTask, giveUpSectTask,
   sectTaskWaypoint, SECT_GIVER, SECT_TASK_KIND, sectTaskReward,
@@ -117,7 +119,9 @@ const G = {
   heroName: '剑侠客',
   time: 0,
   hoverBtn: null,
-  panel: null,          // null | 'person' | 'bag' | 'shop' | 'guardians'
+  panel: null,          // null | 'person' | 'bag' | 'shop' | 'help' …
+  helpTab: 'start',     // 玩法说明当前页签（记住上次看的那一页，v0.29.0）
+  helpPage: 0,          // 玩法说明当前页（多页页签用）
   dialog: null,         // {npc, idx}
   pendingTalk: null,    // 走近后要对话的 NPC
   shopData: null,       // {id, name, goods}
@@ -381,7 +385,7 @@ function startGame(name, fromSave) {
   pushMsg('【系统】欢迎来到「' + (world.name || '长安城') + '」，' + hero.name + '（Lv.' + hero.lv + '）！', '#f4df9a');
   if (!fromSave) {
     pushMsg('【系统】守护·猴精 已随行。出城历练，战斗中可捕捉妖物扩充守护栏！', '#8ae08a');
-    pushMsg('【系统】WASD/方向键移动，或点击地面 / NPC / 城门自动寻路；按 M 或点小地图看天下舆图。', '#d8ccb0');
+    pushMsg('【系统】WASD/方向键移动，或点击地面 / NPC / 城门自动寻路；按 M 或点小地图看天下舆图；按 H 或点「说明」看玩法说明。', '#d8ccb0');
     pushMsg('【系统】长安三座城门皆可出城：东门春明门、南门明德门通长安东郊；西门金光门通傲来国渡口（东岙栈桥再往花果山）。', '#d8ccb0');
     const sj = sectOf(hero);
     if (!sj) pushMsg(`【系统】${raceOf(hero).name}·${roleOf(hero).name} 尚未拜师：修到 ${JOIN_LV} 级后到东市找师门传送仙拜师，习得门派法术。`, '#f4df9a');
@@ -585,6 +589,23 @@ function openInn() {
     cost, gold: hero.gold, costLabel: '房钱', confirmLabel: '住 店', cancelLabel: '不住',
   };
 }
+// 玩法说明面板（v0.29.0）：tab 省略时打开上次看的页签
+function openHelp(tab) {
+  if (tab && tab !== G.helpTab) G.helpPage = 0;
+  if (tab) G.helpTab = tab;
+  G.panel = 'help';
+}
+// 玩法说明的可点控件命中：{ kind: 'tab', i } | { kind: 'prev' | 'next' } | null
+function helpHit(p) {
+  if (G.panel !== 'help') return null;
+  const inR = r => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+  for (let i = 0; i < GUIDE_TABS.length; i++) if (inR(helpTabRect(i))) return { kind: 'tab', i };
+  if (guidePagesOf(G.helpTab).length > 1) {
+    if (inR(HELP_PAGE.prev)) return { kind: 'prev' };
+    if (inR(HELP_PAGE.next)) return { kind: 'next' };
+  }
+  return null;
+}
 // 师门差事面板（v0.28.0）：已拜师弟子在师门传送仙处领差事
 function openSectTasks() {
   syncDay(hero);
@@ -648,6 +669,11 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyM' && state === 'game') {
     G.worldMap = !G.worldMap;
     if (G.worldMap) clearPath();
+    return;
+  }
+  // 玩法说明（v0.29.0）：H 键开关；对话 / 确认框 / 拜师 / 差事等模态打开时不抢
+  if (e.code === 'KeyH' && state === 'game' && !G.worldMap && !G.dialog && !G.travelConfirm && !G.innConfirm && !G.sectPick && !G.sectTask) {
+    if (G.panel === 'help') G.panel = null; else openHelp();
     return;
   }
   if (e.code === 'Escape') {
@@ -718,6 +744,7 @@ canvas.addEventListener('mousemove', e => {
       const mb = mapBtnRect(world), mr = minimapRect(world);
       const inR = r => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
       G.hoverBtn = (inR(mb) || inR(mr)) ? 'worldmap' : hitBtn(ACTION_BAR.btns, p.x, p.y);
+      if (!G.hoverBtn && helpHit(p)) G.hoverBtn = 'help'; // 玩法说明的页签 / 翻页钮
     }
   }
   // 选目标：敌方法术 / 攻击 / 捕捉 → 命中敌人；我方增益法术 → 命中我方
@@ -829,6 +856,21 @@ canvas.addEventListener('mousedown', e => {
   if (G.dialog) { advanceDialog(); return; }
   // 面板内点击
   if (G.panel) {
+    // 玩法说明（v0.29.0）：页签切换 / 翻页，点空白关闭
+    if (G.panel === 'help') {
+      const hit = helpHit(p);
+      if (hit) {
+        if (hit.kind === 'tab') {
+          if (GUIDE_TABS[hit.i].id !== G.helpTab) { G.helpTab = GUIDE_TABS[hit.i].id; G.helpPage = 0; }
+        } else {
+          const last = guidePagesOf(G.helpTab).length - 1;
+          G.helpPage = Math.max(0, Math.min(G.helpPage + (hit.kind === 'next' ? 1 : -1), last));
+        }
+        return;
+      }
+      G.panel = null;
+      return;
+    }
     if (G.panel === 'quest') {
       const rows = (hero.quests ? questRows(hero.quests) : []);
       for (let i = 0; i < rows.length; i++) {
@@ -851,6 +893,7 @@ canvas.addEventListener('mousedown', e => {
           return;
         }
       }
+      if (inR(gearHelpRect())) { openHelp('equip'); return; } // 「装备怎么获取」直达玩法说明
       G.panel = null; return;
     }
     if (G.panel === 'bag') {
@@ -1006,12 +1049,12 @@ canvas.addEventListener('mousedown', e => {
           G.guardRelease = null;
           if (roster[gi] === pet) {
             // 点击出战中的守护 = 喂养（10 文 +3 亲密 +2 忠诚）
-            if (hero.gold < 10) { pushMsg('【守护】喂养需 10 文，银两不足。', '#9a8a60'); return; }
-            hero.gold -= 10;
+            if (hero.gold < FEED.cost) { pushMsg(`【守护】喂养需 ${FEED.cost} 文，银两不足。`, '#9a8a60'); return; }
+            hero.gold -= FEED.cost;
             const g = roster[gi];
-            g.intimacy = Math.min(100, (g.intimacy || 0) + 3);
-            g.loyalty = Math.min(100, (g.loyalty == null ? 80 : g.loyalty) + 2);
-            pushMsg(`【守护】给${g.name}喂了些鲜果，亲密 +3、忠诚 +2。`, '#8ae08a');
+            g.intimacy = Math.min(100, (g.intimacy || 0) + FEED.intimacy);
+            g.loyalty = Math.min(100, (g.loyalty == null ? 80 : g.loyalty) + FEED.loyalty);
+            pushMsg(`【守护】给${g.name}喂了些鲜果，亲密 +${FEED.intimacy}、忠诚 +${FEED.loyalty}。`, '#8ae08a');
           } else {
             const res = switchGuardian(gi);
             if (res.ok) pushMsg('【守护】' + res.msg, '#8ae08a');
@@ -1040,6 +1083,7 @@ canvas.addEventListener('mousedown', e => {
     else if (id === 'quest') G.panel = G.panel === 'quest' ? null : 'quest';
     else if (id === 'pet') G.panel = G.panel === 'guardians' ? null : 'guardians';
     else if (id === 'system') saveGame();
+    else if (id === 'help') openHelp(); // 玩法说明（v0.29.0；已开着时点不到——面板盖在操作栏上，点面板空白即关）
     if (tips[id]) pushMsg(tips[id], '#9a8a60');
     return;
   }
@@ -1208,6 +1252,7 @@ function frame(now) {
       else if (G.panel === 'guardians') drawGuardiansPanel(ctx, roster, pet, G);
       else if (G.panel === 'bank') drawBankPanel(ctx, hero);          // v0.27.0 钱庄 / 当铺
       else if (G.panel === 'pawn') drawPawnPanel(ctx, hero, G);
+      else if (G.panel === 'help') drawHelpPanel(ctx, { helpTab: G.helpTab, helpPage: G.helpPage, mouse: G.mouse }); // v0.29.0 玩法说明
     if (G.dialog) {
       const npc = G.dialog.npc;
       const last = G.dialog.idx >= npc.dialog.length - 1;
@@ -1220,7 +1265,7 @@ function frame(now) {
     if (G.worldMap) drawWorldMap(ctx, { world, hero, time: G.time });
     // 定时存档
     saveTimer += dt;
-    if (saveTimer > 8) { saveTimer = 0; saveGame(); }
+    if (saveTimer > AUTOSAVE_SEC) { saveTimer = 0; saveGame(); }
   } else if (state === 'battle' && battle) {
     battleTick(battle, dt);
     // 注意：skillPicking 必须传入——此前漏传导致战斗技能子菜单一直画不出来（只能盲点）
@@ -1413,6 +1458,11 @@ if (qs.get('debug') === '1') {
     if (qs.get('panel') === 'bank') G.panel = 'bank';
     if (qs.get('panel') === 'pawn') G.panel = 'pawn';
     if (qs.get('inn') === '1') openInn();
+    // v0.29.0 调试注入：panel=help 打开玩法说明；helptab=start|equip|battle|guard|grow|daily 与 helppage=N 指定页签与页
+    if (qs.get('panel') === 'help') {
+      openHelp(GUIDE_TABS.some(t => t.id === qs.get('helptab')) ? qs.get('helptab') : undefined);
+      G.helpPage = parseInt(qs.get('helppage') || '0', 10) || 0;
+    }
     // v0.28.0 调试注入：st=1 打开师门差事面板；stkind=kill|fetch|visit&sttarget=…&stneed=N&stcur=N 预置一件差事；sttoday / stchain
     if (qs.get('sttoday')) tasksOf(hero).today = parseInt(qs.get('sttoday'), 10) || 0;
     if (qs.get('stchain')) tasksOf(hero).chain = parseInt(qs.get('stchain'), 10) || 0;

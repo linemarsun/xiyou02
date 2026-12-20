@@ -579,11 +579,11 @@ section('行为逻辑（移动/碰撞/跟随/动画）');
 
 /* ============ 6. UI 常量与标题界面 ============ */
 section('UI 常量与标题界面');
-ok(ACTION_BAR.btns.length === 6, '操作栏 6 个功能按钮');
+ok(ACTION_BAR.btns.length === 7, '操作栏 7 个功能按钮（v0.29.0 加「说明」）');
 ok(ACTION_BAR.w <= 260 && ACTION_BAR.h <= 32, '操作栏已收小（≤ 260×32）');
 ok(ACTION_BAR.btns.every(b => paintIcon(b.id).every(r => r.x >= 0 && r.y >= 0 && r.x + r.w <= 8 && r.y + r.h <= 8)), '图标为 8×8 像素网格');
 ok(ACTION_BAR.btns.every(b => b.x >= 0 && b.x + b.w <= VIEW_W && b.y >= 0 && b.y + b.h <= VIEW_H), '操作栏按钮都在视口内');
-ok(['person', 'skill', 'pet', 'bag', 'quest', 'system'].every(id => paintIcon(id).length > 0), '6 个像素图标非空');
+ok(['person', 'skill', 'pet', 'bag', 'quest', 'system', 'help'].every(id => paintIcon(id).length > 0), '7 个像素图标非空');
 ok(paintTitleBackdrop().length > 80, '标题夜色长安背景构件丰富');
 ok(TITLE_BUTTONS.length === 1 && TITLE_BUTTONS_WITH_SAVE.length === 2, '标题按钮布局完整');
 ok(NAME_BOX.y + NAME_BOX.h + 8 === NAME_BTN.y, '输入框与确认按钮纵向对齐（间距 8px）');
@@ -2077,7 +2077,7 @@ section('界面回归：三界归宗（布局 / 命中 / 徽记 / 立绘）');
   const within = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
   const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const view = { x: 0, y: 0, w: VIEW_W, h: VIEW_H };
-  ok(VERSION === '0.10.0' && RELEASE === '0.28.1' && RELEASE_NAME === '随行平滑', '发布版本号与版本名同步更新（当前 0.28.1），存档兼容版本保持 0.10.0');
+  ok(VERSION === '0.10.0' && RELEASE === '0.29.0' && RELEASE_NAME === '玩法说明', '发布版本号与版本名同步更新（当前 0.29.0），存档兼容版本保持 0.10.0');
   // 创建角色
   ok(SELECT_RACE_TABS.length === 3 && SELECT_RACE_TABS.map(t => t.id).join() === RACE_ORDER.join() && SELECT_RACE_TABS.every(t => within(t, view)), '创建角色：人 / 仙 / 魔三个种族页签按序排列且在视口内');
   const info = { x: 236, y: 92, w: 268, h: 176 }; // drawSelect 右侧属性面板
@@ -2411,6 +2411,165 @@ section('守护随行平滑（v0.28.1：时间插值目标点，主角低于满�
     updateFollower(far, farTrail, 0.016, 100); // 主角 100 秒前停步在 282px 外：目标点 = 停步位置
     const moved = Math.hypot(far.x - 100, far.y - 100);
     ok(moved > 2.2 && moved <= 96 * 1.5 * 0.016 + 1e-6, `主角早已停步且距离很远时不瞬移（单帧走近 ${moved.toFixed(2)}px = 1.5 倍速上限）`);
+  }
+}
+
+/* ================= v0.29.0 玩法说明：文案与数据表同源 / 每页排版不溢出 / 面板控件 ================= */
+import { readFileSync } from 'node:fs';
+import {
+  GUIDE_TABS, GUIDE_PAGES, GUIDE_COLORS, GUIDE_FS, GUIDE_H_FS, GUIDE_LH,
+  layoutGuidePage, wrapGuide, guidePagesOf, guidePageAt, guideShopGear, guideGearDrops, BANDIT_PURSE,
+} from '../src/core/guide.js';
+import { CAPTURE_FLOOR, CAPTURE_BLEED, FEED, INTIMACY_TIERS, FLEE_RATE } from '../src/core/battle.js';
+import { AUTOSAVE_SEC } from '../src/core/constants.js';
+import { DEFEAT_LOSS, PAWN_SELL_RATE } from '../src/core/economy.js';
+import { HELP_PANEL, HELP_BOX, HELP_PAGE, helpTabRect, gearHelpRect } from '../src/render/ui.js';
+
+section('玩法说明（v0.29.0：文案与数据表同源 · 每页排版不溢出 · 面板控件）');
+{
+  const within = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+  const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const noPairOverlap = rs => !rs.some((a, i) => rs.some((b, j) => i < j && overlap(a, b)));
+  const view = { x: 0, y: 0, w: VIEW_W, h: VIEW_H };
+  // 保守字宽：非 ASCII 一律 1 字宽，ASCII 数字字母 0.55，ASCII 空格 0.3（比楷体实际字宽只宽不窄）
+  const est = (t, fs) => { let w = 0; for (const ch of String(t)) w += ch.codePointAt(0) < 128 ? (ch === ' ' ? 0.3 : 0.55) : 1; return w * fs; };
+  // 整页文案（块与块之间换行；段落不换行，便于整句匹配）
+  const textOf = page => page.blocks.map(b => b.h || b.t || (b.row ? b.row.map(c => c[0]).join(' ') : '')).filter(s => s).join('\n');
+  const pageOf = (tab, title) => GUIDE_PAGES.find(p => p.tab === tab && p.title === title);
+
+  /* ---- 操作栏：第七个「说明」按钮 ---- */
+  ok(ACTION_BAR.btns.length === 7 && ACTION_BAR.btns[6].id === 'help' && ACTION_BAR.btns[6].label === '说明', '操作栏七个功能按钮，末位是「说明」');
+  ok(ACTION_BAR.btns.every(b => within(b, ACTION_BAR)) && noPairOverlap(ACTION_BAR.btns), '操作栏七个按钮都在栏内且互不重叠');
+
+  /* ---- 结构与排版 ---- */
+  ok(GUIDE_TABS.length === 6 && new Set(GUIDE_TABS.map(t => t.id)).size === 6, '玩法说明六个页签（上手 / 装备 / 战斗 / 守护 / 成长 / 日常）');
+  ok(GUIDE_TABS.every(t => guidePagesOf(t.id).length >= 1) && GUIDE_PAGES.every(p => GUIDE_TABS.some(t => t.id === p.tab) && p.title && p.blocks.length), '每个页签至少一页，每页都有题名与内容');
+  ok(GUIDE_PAGES.every(p => p.blocks.every(b => b.h ? typeof b.h === 'string' : b.row ? b.row.length === b.x.length && b.row.every(c => c[0]) : b.t !== undefined)), '文案块定义完整（行列数与列坐标一致）');
+  ok(GUIDE_PAGES.every(p => layoutGuidePage(p, HELP_BOX, est).atoms.every(a => GUIDE_COLORS[a.color] && [GUIDE_FS, GUIDE_H_FS].includes(a.fs))), '每个图元的色键与字号都合法');
+  for (const p of GUIDE_PAGES) {
+    const { atoms, height } = layoutGuidePage(p, HELP_BOX, est);
+    const name = `「${p.tab} · ${p.title}」`;
+    ok(height <= HELP_BOX.h, `${name}整页放得下（高 ${height} ≤ ${HELP_BOX.h}）`);
+    const wide = atoms.filter(a => a.kind !== 'p' && est(a.text, a.fs) > a.maxW);
+    ok(!wide.length, `${name}小标题与表格列不超宽` + (wide.length ? '：' + wide.map(a => a.text).join(' / ') : ''));
+    ok(atoms.filter(a => a.kind === 'p').every(a => est(a.text, a.fs) <= a.maxW + a.fs), `${name}段落换行后每行不超宽（标点悬挂至多一字）`);
+    ok(atoms.every((a, i) => i === 0 || a.y === atoms[i - 1].y || a.y >= atoms[i - 1].y + GUIDE_LH), `${name}逐行排列不重叠`);
+  }
+  {
+    const one = (t, fs) => Array.from(t).length * fs;   // 一字一宽
+    const ls = wrapGuide('一二三四，五六。', 40, one);
+    ok(ls.length === 2 && ls[0] === '一二三四，' && ls[1] === '五六。', 'wrapGuide 逐字换行，标点不落在行首（挂在上一行末尾）');
+    ok(wrapGuide('', 40, one).length === 1 && wrapGuide('', 40, one)[0] === '' && wrapGuide('甲\n乙', 40, one).join() === '甲,乙', 'wrapGuide 空串返回一个空行，换行符强制断行');
+  }
+
+  /* ---- 装备页：三条获取途径齐全；价目 / 掉落 / 锻造数字与数据表同源 ---- */
+  const equipPages = guidePagesOf('equip');
+  ok(equipPages.length === 4 && ['怎么获取', '商店价目', '打怪掉落', '锻造与规则'].every(t => equipPages.some(p => p.title === t)), '装备页签四页：怎么获取 / 商店价目 / 打怪掉落 / 锻造与规则');
+  ok(['途径一 · 商店购买', '途径二 · 打怪掉落', '途径三 · 铁匠锻造'].every(s => textOf(pageOf('equip', '怎么获取')).includes(s)), '装备获取总览写全三条途径：商店购买 / 打怪掉落 / 铁匠锻造');
+  ok(textOf(pageOf('equip', '锻造与规则')).includes('武器加攻击') && textOf(pageOf('equip', '锻造与规则')).includes('锻造等级清零'), '锻造页写明各部位主属性与换装清零锻造');
+  { // 商店价目：全游戏出售的装备逐件对上（店家 / 部位 / 名称 / 价格 / 店主）
+    const shops = guideShopGear();
+    const sold = Object.entries(SHOPS).flatMap(([id, s]) => s.goods.filter(g => GEAR_KINDS[g.kind]).map(g => ({ shop: id, kind: g.kind, id: g.id, price: g.price })));
+    const listed = shops.flatMap(s => s.kinds.flatMap(k => k.items.map(it => ({ shop: s.id, kind: k.kind, id: it.id, price: it.price }))));
+    ok(listed.length === sold.length && sold.every(g => listed.some(l => l.shop === g.shop && l.kind === g.kind && l.id === g.id && l.price === g.price)), `商店价目与 SHOPS 逐件一致（共 ${sold.length} 件装备）`);
+    ok(shops.every(s => [...CHANGAN_NPCS, ...HUAGUO_NPCS].some(n => n.shop === s.id && n.name === s.npc)), '价目页的店主名与世界里挂 shop 的 NPC 一致');
+    const t = textOf(pageOf('equip', '商店价目'));
+    ok(sold.every(g => t.includes(`${g.id} ${g.price}`)) && shops.every(s => t.includes(s.npc) && t.includes(s.where)), '价目页文案逐件写出「名称 价格」及店铺所在与店主');
+  }
+  { // 打怪掉落：掉落表里每条装备掉落恰好列一次，概率一致
+    const zones = guideGearDrops();
+    const tableGear = Object.entries(DROP_TABLE).flatMap(([id, ds]) => ds.filter(d => d.kind === 'gear').map(d => ({ id, gear: d.id, kind: d.kind2, w: d.w })));
+    const listed = zones.flatMap(z => z.fresh.flatMap(m => m.drops.map(d => ({ id: m.id, gear: d.id, kind: d.kind, w: d.w }))));
+    ok(listed.length === tableGear.length && tableGear.every(g => listed.some(l => l.id === g.id && l.gear === g.gear && l.kind === g.kind && l.w === g.w)), `掉落页与 DROP_TABLE 的装备掉落逐条一致（共 ${tableGear.length} 条）`);
+    const t = textOf(pageOf('equip', '打怪掉落'));
+    ok(tableGear.every(g => t.includes(`${g.gear} ${g.w}%`)), '掉落页文案逐条写出「装备名 概率%」');
+    ok(zones.every((z, i) => z.again.every(a => zones.findIndex(zz => zz.name === a.zone) < i)), '同一怪物多地出没：只在首次出现的猎区列掉落，其后标注「掉落同前」');
+    const boss = zones.flatMap(z => z.fresh).find(m => m.boss);
+    ok(!!boss && boss.id === 'monkeyKing' && boss.must.includes('蟠桃'), 'BOSS 美猴王之影列入掉落页，必掉蟠桃');
+    const noGear = [...EAST_POOL, ...AOLAI_POOL, ...HUAGUO_POOL].filter(m => !DROP_TABLE[m.id].some(d => d.kind === 'gear')).map(m => MONSTERS[m.id].name);
+    ok(noGear.length > 0 && noGear.every(n => t.includes(n)) && t.includes('只掉药品'), `只掉药品的怪物（${noGear.join('、')}）在掉落页注明`);
+  }
+  { // 山贼钱袋：说明里的区间 = rollLoot 实跑区间
+    const hero = makeHeroState('测试侠');
+    const purse = r => { const B = startBattle(hero, null, [monsterAt('bandit', 1)], 7); B.units[1].alive = false; return rollLoot(B, r).gold; };
+    ok(purse(() => 0) === BANDIT_PURSE.min && purse(() => 0.999) === BANDIT_PURSE.max, `山贼钱袋 ${BANDIT_PURSE.min}~${BANDIT_PURSE.max} 文（rollLoot 实跑）`);
+    ok(textOf(pageOf('equip', '打怪掉落')).includes(`另掉${BANDIT_PURSE.min}到${BANDIT_PURSE.max}文`), '掉落页写出的钱袋区间与实跑一致');
+  }
+  { // 锻造：费用 / 上限取自 gear.js；折银示例取自 equipLoot 实跑
+    const costs = Array.from({ length: FORGE_CAP }, (_, lv) => forgeCost('weapon', lv));
+    const t = textOf(pageOf('equip', '锻造与规则'));
+    ok(t.includes(costs.map((c, lv) => `+${lv + 1} ${c} 文`).join(' · ')) && t.includes(`+${FORGE_CAP}`), `锻造页费用 ${costs.join(' / ')} 文、上限 +${FORGE_CAP} 与 gear.js 一致`);
+    const richer = { gear: Object.assign(makeGear(), { weapon: '七星宝剑' }) };
+    const silver = equipLoot(richer, 'weapon', '铁剑').convert;
+    ok(silver > 0 && silver === Math.floor(GEAR_KINDS.weapon.table['铁剑'].price / 2) && t.includes(`例如拾得铁剑折 ${silver} 文`), `拾取折银示例与 equipLoot 实跑一致（身上已是七星宝剑时拾得铁剑折 ${silver} 文）`);
+  }
+
+  /* ---- 手写的规则数字：拿实跑行为校验 ---- */
+  {
+    const round = (enemy, type) => {
+      const hero = makeHeroState('测试侠');
+      const B = startBattle(hero, null, [monsterAt(enemy, 1)], 7);
+      B.rng = () => 0.5;
+      const u = B.units[0]; u.mp = 20;
+      const hp0 = u.hp;
+      command(B, type === 'guard' ? { type: 'guard' } : { type: 'attack', target: B.units[1] });
+      return { lost: hp0 - u.hp, mp: u.mp - 20 };
+    };
+    const slow = round('treant', 'attack'), slowG = round('treant', 'guard');
+    const fast = round('wildDog', 'attack'), fastG = round('wildDog', 'guard');
+    const t = textOf(pageOf('battle', '遇敌与回合指令'));
+    ok(slow.lost > 0 && slowG.lost === Math.max(1, Math.round(slow.lost * 0.5)) && slowG.mp === 5, `防御对后出手的敌人减伤（${slow.lost} → ${slowG.lost}）并回复 5 点法力`);
+    ok(fastG.lost === fast.lost && t.includes('受伤减半、回复 5 点法力；只防后出手的敌人'), '防御防不住先出手的敌人——说明里如实写明');
+    ok(Math.round(FLEE_RATE * 10) === 7 && t.includes('七成几率脱离战斗') && t.includes('使用金创药'), `逃跑成功率（${FLEE_RATE * 100}%）与道具说明与战斗实现一致`);
+    // 胜利：出战守护得八成经验、亲密度 +1；倒地的守护战后三成气血复活
+    const hero = makeHeroState('测试侠'), pet = makePetState();
+    const B = startBattle(hero, pet, [monsterAt('treant', 1), monsterAt('wildDog', 2)], 7);
+    B.phase = 'win';
+    for (const u of B.units) if (u.side === 'enemy') u.alive = false;
+    const xp0 = pet.xp, int0 = pet.intimacy;
+    B.petUnit.alive = false; B.petUnit.hp = 0;
+    endBattle(B, hero, pet);
+    const got = pet.xp - xp0;
+    ok(got === Math.round(B.rewards.xp * 0.8) && Math.abs(got / B.rewards.xp - 0.8) < 0.03, `出战守护得八成经验（${B.rewards.xp} → ${got}）`);
+    ok(pet.intimacy === int0 + 1 && pet.hp === Math.max(1, Math.round(pet.maxHp * 0.3)), `出战获胜亲密度 +${pet.intimacy - int0}；倒地守护战后以三成气血复活（${pet.hp}/${pet.maxHp}）`);
+    ok(t.includes('出战守护得八成经验') && textOf(pageOf('guard', '捕捉与养成')).includes('恢复三成气血'), '胜负与复活的说明与实跑一致');
+  }
+  {
+    const t = textOf(pageOf('guard', '捕捉与养成'));
+    ok(captureRate({ id: 'wildDog', hp: 40, maxHp: 40 }) === CAPTURE_FLOOR && Math.abs(captureRate({ id: 'wildDog', hp: 0, maxHp: 40 }) - (CAPTURE_FLOOR + CAPTURE_BLEED)) < 1e-9, '捕捉概率：满血下限、空血上限与常量一致');
+    ok(t.includes(`满血时约 ${Math.round(CAPTURE_FLOOR * 100)}%`) && t.includes(`最高约 ${Math.round((CAPTURE_FLOOR + CAPTURE_BLEED) * 100)}%`), '守护页写出的捕捉概率与常量一致');
+    const noCap = Object.keys(MONSTERS).filter(id => captureRate({ id, hp: 1, maxHp: 1 }) === 0).map(id => MONSTERS[id].name);
+    ok(noCap.length > 0 && noCap.every(n => t.includes(n)) && t.includes('不可捕捉'), `不可捕捉的怪物（${noCap.join('、')}）在守护页列出`);
+    ok(t.includes(`花 ${FEED.cost} 文，亲密 +${FEED.intimacy}、忠诚 +${FEED.loyalty}`) && INTIMACY_TIERS.every(ti => t.includes(`${ti.min} ${ti.name}`)), '喂养花费 / 加成与亲密度档位取自常量');
+  }
+  {
+    const t = textOf(pageOf('daily', '长安生活与差事'));
+    const base = innCost({ lv: 0 }), per = innCost({ lv: 1 }) - base;
+    ok(t.includes(`房钱 ${base} + 等级 × ${per} 文`) && [1, 5, 20].every(lv => innCost({ lv }) === base + lv * per), '客栈房钱公式与 innCost 一致');
+    ok(TRAVEL_ROUTES.every(r => { const [, name] = r.npc.split('·'); return t.includes(name) && t.includes(`${r.cost} 文`) && t.includes(MAPS[r.to].name); }), '出远门的车船费用与去向取自 TRAVEL_ROUTES');
+    const hero = makeHeroState('测试侠'); hero.gold = 1000;
+    ok(defeatLoss(hero) === Math.round(1000 * DEFEAT_LOSS) && t.includes('钱庄') && textOf(pageOf('start', '操作与界面')).includes('存进钱庄的不算') && PAWN_SELL_RATE === 0.6, '战败折损与当铺收货价说明与 economy.js 一致');
+    ok(textOf(pageOf('start', '操作与界面')).includes(`每 ${AUTOSAVE_SEC} 秒自动存档`), `上手页写出的自动存档间隔（${AUTOSAVE_SEC} 秒）取自常量`);
+  }
+
+  /* ---- 接线：main.js 用的是说明引用的同一批常量与入口 ---- */
+  {
+    const src = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+    ok(src.includes('saveTimer > AUTOSAVE_SEC') && src.includes('FEED.cost') && src.includes('FEED.intimacy') && src.includes('FEED.loyalty'), 'main.js 的自动存档与喂养走常量，与说明同源');
+    ok(src.includes("id === 'help') openHelp()") && src.includes("e.code === 'KeyH'") && src.includes("openHelp('equip')") && src.includes("G.panel === 'help') drawHelpPanel("), 'main.js 接入：「说明」按钮 / H 键 / 装备栏直达 / 面板渲染');
+  }
+
+  /* ---- 面板控件几何 ---- */
+  ok(within(HELP_PANEL, view) && within(HELP_BOX, HELP_PANEL), '玩法说明面板在视口内，内容框在面板内');
+  {
+    const tabs = GUIDE_TABS.map((_, i) => helpTabRect(i));
+    ok(tabs.every(b => within(b, HELP_PANEL)) && noPairOverlap(tabs) && tabs.every(b => b.y >= HELP_PANEL.y + 32 && b.y + b.h <= HELP_BOX.y), '六个页签在面板内、互不重叠，落在标题栏与正文之间');
+  }
+  ok(within(HELP_PAGE.prev, HELP_PANEL) && within(HELP_PAGE.next, HELP_PANEL) && !overlap(HELP_PAGE.prev, HELP_PAGE.next) && HELP_PAGE.prev.y >= HELP_BOX.y + HELP_BOX.h, '翻页钮在面板内、正文之下且互不重叠');
+  ok(guidePageAt('equip', 99).title === '锻造与规则' && guidePageAt('equip', -1).title === '怎么获取' && guidePageAt('nope', 0) === null, '翻页越界钳制到首末页；未知页签无页');
+  {
+    const gh = gearHelpRect();
+    ok(within(gh, PERSON_PANEL) && gh.y >= PERSON_PANEL.y + 66 + 4 * 18 && gh.y + gh.h <= PERSON_PANEL.y + 212 && !ATTR_ORDER.some(k => overlap(attrPlusRect(k), gh)), '人物面板「装备怎么获取」在装备栏下方、属性栏之上，不压加点按钮');
   }
 }
 

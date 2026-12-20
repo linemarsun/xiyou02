@@ -85,6 +85,8 @@ export function intimacyTier(v) { return INTIMACY_TIERS.find(t => v >= t.min) ||
 export function skillTriggerRate(intimacy) { return Math.min(0.7, 0.30 + (intimacy || 0) * 0.004); }
 // 技能威力加成：+0.2%/点
 export function intimacyMult(intimacy) { return 1 + (intimacy || 0) * 0.002; }
+// 喂养（守护栏点击出战中的守护）：花费 / 亲密 / 忠诚（玩法说明引用，v0.29.0）
+export const FEED = { cost: 10, intimacy: 3, loyalty: 2 };
 
 // 任意守护工厂：monkey = 猴精（初始守护）；怪物守护 id 同 MONSTERS
 export function makeGuardian(id = 'monkey', name = '猴精', lv = 1) {
