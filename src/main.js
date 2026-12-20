@@ -70,6 +70,7 @@ function pushMsg(text, color) {
 
 /* ---------- 世界与实体（多地图） ---------- */
 const SPR_CACHE = {};
+const HERO_SPR_SIG = {}; // 各地图精灵缓存对应的主角外观签名（换角色 / 换装后自动失效重建）
 const MINIMAP_CACHE = {};
 let world = null;
 let sprites = null;
@@ -157,7 +158,14 @@ function heroLookNow() { return heroLook(hero, gearTintFor(hero)); }
 
 function switchMap(mapId, sx, sy, sdir) {
   world = buildWorld(mapId);
-  if (!SPR_CACHE[mapId]) { SPR_CACHE[mapId] = buildSprites(world, heroLookNow()); MINIMAP_CACHE[mapId] = buildMinimap(world); }
+  // 精灵缓存按「地图 + 主角外观」匹配：创建页选了别的角色 / 穿戴变化 / 读档换了造型都会重建，不会沿用旧主角
+  const look = heroLookNow();
+  const sig = JSON.stringify(look);
+  if (!SPR_CACHE[mapId] || HERO_SPR_SIG[mapId] !== sig) {
+    SPR_CACHE[mapId] = buildSprites(world, look);
+    HERO_SPR_SIG[mapId] = sig;
+    MINIMAP_CACHE[mapId] = buildMinimap(world);
+  }
   sprites = SPR_CACHE[mapId];
   minimapCv = MINIMAP_CACHE[mapId];
   G.minimapCv = minimapCv;
@@ -284,7 +292,9 @@ function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
 /* ---------- 存档 ---------- */
 function rebuildHeroSprites() {
-  SPR_CACHE[world.id] = buildSprites(world, heroLookNow());
+  const look = heroLookNow();
+  SPR_CACHE[world.id] = buildSprites(world, look);
+  HERO_SPR_SIG[world.id] = JSON.stringify(look);
   sprites = SPR_CACHE[world.id]; // G.sprites 是 getter，自动跟随
 }
 
@@ -381,6 +391,7 @@ function startGame(name, fromSave) {
   }
   leaveSelect();
   state = 'game';
+  rebuildHeroSprites(); // 按所选种族 / 角色 / 装备同步主角精灵（旧缓存 / 读档同样生效）
   centerCam(true);
   pushMsg('【系统】欢迎来到「' + (world.name || '长安城') + '」，' + hero.name + '（Lv.' + hero.lv + '）！', '#f4df9a');
   if (!fromSave) {

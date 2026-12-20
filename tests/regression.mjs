@@ -2559,6 +2559,14 @@ section('玩法说明（v0.29.0：文案与数据表同源 · 每页排版不溢
     ok(src.includes("id === 'help') openHelp()") && src.includes("e.code === 'KeyH'") && src.includes("openHelp('equip')") && src.includes("G.panel === 'help') drawHelpPanel("), 'main.js 接入：「说明」按钮 / H 键 / 装备栏直达 / 面板渲染');
   }
 
+  /* ---- 创建角色外观：选中角色后进入游戏必须用该角色立绘（v0.29.1 缓存失效修复） ---- */
+  {
+    const src = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+    ok(src.includes('HERO_SPR_SIG[mapId] !== sig') && src.includes('HERO_SPR_SIG[mapId] = sig'), '精灵缓存按「地图 + 主角外观签名」失效（换角色 / 换装 / 读档不沿用旧主角）');
+    ok(src.includes('HERO_SPR_SIG[world.id] = JSON.stringify(look)'), '换装重建后同步更新外观签名');
+    ok(/state = 'game';\s*\n\s*rebuildHeroSprites\(\);/.test(src), '进入游戏（新档 / 读档）后立即同步重建主角精灵');
+  }
+
   /* ---- 面板控件几何 ---- */
   ok(within(HELP_PANEL, view) && within(HELP_BOX, HELP_PANEL), '玩法说明面板在视口内，内容框在面板内');
   {
