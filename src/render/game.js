@@ -23,7 +23,7 @@ import { dayTint } from '../core/daycycle.js';
 import { normalize, makeSprite, makeTileSprite, mirrorSprite } from './sprites.js';
 import { paintHero, HERO_W, HERO_H } from '../core/art_hero.js';
 import { paintPet, PET_W, PET_H } from '../core/art_pet.js';
-import { paintTreant, paintWildDog, paintBandit, paintShanXiao, paintSpider, paintTurtle, paintMonkey, paintStoneMonkey, paintMonkeyKing, paintJiaoLong } from '../core/art_monster.js';
+import { paintTreant, paintWildDog, paintBandit, paintShanXiao, paintSpider, paintTurtle, paintMonkey, paintStoneMonkey, paintMonkeyKing, paintShenLong } from '../core/art_monster.js';
 import { phaseFor, dirOf, mirrored } from '../core/actors.js';
 
 // NPC 换装表（复用剑侠客骨架；role 驱动职业造型：盔甲/官帽/袈裟/发髻披帛/布巾围裙/员外巾/方巾/道冠/斗笠/缠头……）
@@ -375,8 +375,8 @@ export function buildSprites(world, heroLook = null) {
   S.monsters.monkey = makeSprite(normalize(paintMonkey(), 20, 48));
   S.monsters.stoneMonkey = makeSprite(normalize(paintStoneMonkey(), 22, 96));
   S.monsters.monkeyKing = makeSprite(normalize(paintMonkeyKing(), 26, 72));
-  // 神兽守护（不出现在野外，默认赠予）：蛟龙（2× 网格锦 52×80，锚点底边中点）
-  S.monsters.jiaolong = makeSprite(normalize(paintJiaoLong(), 26, 80));
+  // 神兽守护（不出现在野外，默认赠予）：神龙（52×80 精细网格，锚点底边中点）
+  S.monsters.jiaolong = makeSprite(normalize(paintShenLong(), 26, 80));
   return S;
 }
 
@@ -468,6 +468,7 @@ function pickTile(S, world, tx, ty, time = 0) {
 /** G: {world, hero, pet, npcs, sprites, cam, path, pathGoal, time} */
 export function drawWorld(ctx, G) {
   const { world, hero, pet, npcs, sprites: S } = G;
+  const pets = Array.isArray(G.pets) && G.pets.length ? G.pets : (pet ? [pet] : []);
   // 镜头缩放：世界层按 WORLD_ZOOM 绘制（HUD 仍在 512×384 逻辑空间，保持小图标不抢戏）
   const Z = WORLD_ZOOM;
   // 相机对齐到「后备缓冲物理像素」而非整数世界像素：1 世界像素 = Z×HI 后备像素（如 3px），
@@ -640,17 +641,18 @@ export function drawWorld(ctx, G) {
       },
     });
   }
-  // 守护
-  {
-    const isMonster = !!pet.monsterId;
-    const ph = phaseFor(pet);
-    const cv = isMonster ? S.monsters[pet.monsterId] : S.pet[(mirrored(pet) ? 'right' : dirOf(pet)) + ph];
+  // 守护（v0.29.5 多守护出战：按出战列表逐只绘制，各自名字牌独立）
+  for (const g of pets) {
+    const isMonster = !!g.monsterId;
+    const ph = phaseFor(g);
+    const cv = isMonster ? S.monsters[g.monsterId] : S.pet[(mirrored(g) ? 'right' : dirOf(g)) + ph];
+    if (!cv) continue;
     ents.push({
-      y: pet.y,
+      y: g.y,
       draw: () => {
-        drawShadow(ctx, pet.x - cam.x, pet.y - cam.y, isMonster ? Math.max(4, Math.round(cv.width * 0.35 * CHAR_SCALE)) : 5);
-        drawActor(ctx, cv, pet.x, pet.y, cam);
-        drawNameTag(ctx, wx(pet.x), wy(pet.y - actorH(cv) - 6), pet.name || '守护', '#9af09a');
+        drawShadow(ctx, g.x - cam.x, g.y - cam.y, isMonster ? Math.max(4, Math.round(cv.width * 0.35 * CHAR_SCALE)) : 5);
+        drawActor(ctx, cv, g.x, g.y, cam);
+        drawNameTag(ctx, wx(g.x), wy(g.y - actorH(cv) - 6), g.name || '守护', '#9af09a');
       },
     });
   }

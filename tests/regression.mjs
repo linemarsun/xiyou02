@@ -42,7 +42,7 @@ import {
 import { paintTreant, paintWildDog, paintBandit, MONSTER_ART } from '../src/core/art_monster.js';
 import { BATTLE_MENU, hitEnemy, unitPos, unitSlot, unitDrawSize, unitRole, ENEMY_SLOTS, ALLY_SLOTS, ALLY_CHAR_SLOTS, ALLY_PET_SLOTS } from '../src/render/battle.js';
 import { SHOPS, WEAPONS, buyItem, goodsLabel } from '../src/core/shop.js';
-import { makeGuardian, captureRate, grantGodGuardian } from '../src/core/battle.js';
+import { makeGuardian, captureRate, grantGodGuardian, MAX_ACTIVE_GUARDS } from '../src/core/battle.js';
 import { QUESTS, makeQuestBook, questState, acceptQuest, onKills, deliverQuest, npcQuestAction, questRows, questById, ZHONGKUI_VARIANTS, MONSTER_HUNTS } from '../src/core/quest.js';
 import { QUEST_SPOTS, questDestination, planQuestRoute } from '../src/core/quest.js';
 import { QUEST_PANEL, questGuideRect, QUEST_TRACKER } from '../src/render/ui.js';
@@ -50,10 +50,10 @@ import { AOLAI_W, AOLAI_H, TRAVEL_ROUTES, routeForNpc, resolveTravel, AOLAI_POOL
 import { HUAGUO_W, HUAGUO_H, HUAGUO_POOL, HUAGUO_NPCS, T_ROCK, T_TRAIL } from '../src/core/world.js';
 import { paintMonkey, paintMonkeyKing } from '../src/core/art_monster.js';
 import { paintRockTile, paintTrailTile, paintCaveHole } from '../src/core/pixel.js';
-import { paintSeaWorm, paintToad, paintJiaoLong } from '../src/core/art_monster.js';
+import { paintSeaWorm, paintToad, paintShenLong } from '../src/core/art_monster.js';
 import { paintSandTile, paintPalmTree, paintDriftwood } from '../src/core/pixel.js';
 import { TRAVEL_BOX, TRAVEL_BTN } from '../src/render/ui.js';
-import { SHOP_PANEL, GUARD_PANEL, shopRowRect, guardRowRect } from '../src/render/ui.js';
+import { SHOP_PANEL, GUARD_PANEL, shopRowRect, guardRowRect, guardToggleRect } from '../src/render/ui.js';
 import {
   findPath, pathToNpc, pathToExit, pathToBuilding, canStandAt, nearestWalkable, lineWalkable, exitCenter,
 } from '../src/core/pathfind.js';
@@ -964,13 +964,16 @@ section('守护捕捉与守护栏');
   ok(pet.maxHp === 70 && pet.monsterId === null, '猴精初始状态');
   const gd = makeGuardian('treant', '树妖', 3);
   ok(gd.maxHp > 70 && gd.atk > 12 && gd.monsterId === 'treant', '树妖守护按等级成长');
-  // 神兽蛟龙（v0.29.3）：特殊赠予守护，基础与成长全面高于普通守护
-  const god = makeGuardian('jiaolong', '蛟龙', 1);
-  ok(god.maxHp === 100 && god.atk === 16 && god.def === 7 && god.spd === 14 && god.monsterId === 'jiaolong', '神兽蛟龙专属成长线（强于猴精）');
-  const god5 = makeGuardian('jiaolong', '蛟龙', 5);
-  ok(god5.maxHp === 180 && god5.atk === 28, `蛟龙高成长（lv5 maxHp ${god5.maxHp} / atk ${god5.atk}）`);
-  ok(grantGodGuardian([makeGuardian()], 5).granted === true, '神兽赠礼：无蛟龙则补送（随人物等级）');
-  ok(grantGodGuardian([makeGuardian('jiaolong', '蛟龙', 1)], 5).granted === false, '神兽赠礼幂等：已有蛟龙不重复');
+  // 神龙（id 沿用 jiaolong）：特殊赠予守护，基础与成长全面高于普通守护
+  const god = makeGuardian('jiaolong', '神龙', 1);
+  ok(god.maxHp === 100 && god.atk === 16 && god.def === 7 && god.spd === 14 && god.monsterId === 'jiaolong', '神兽神龙专属成长线（强于猴精）');
+  ok(MONSTERS.jiaolong.name === '神龙', '神龙注册名（MONSTERS.jiaolong）');
+  const god5 = makeGuardian('jiaolong', '神龙', 5);
+  ok(god5.maxHp === 180 && god5.atk === 28, `神龙高成长（lv5 maxHp ${god5.maxHp} / atk ${god5.atk}）`);
+  ok(grantGodGuardian([makeGuardian()], 5).granted === true, '神兽赠礼：无神龙则补送（随人物等级）');
+  const gift = grantGodGuardian([makeGuardian()], 5);
+  ok(gift.guardian && gift.guardian.name === '神龙' && gift.guardian.lv === 5, '神兽赠礼：补送的神龙随人物等级且名为神龙');
+  ok(grantGodGuardian([makeGuardian('jiaolong', '神龙', 1)], 5).granted === false, '神兽赠礼幂等：已有神龙不重复');
   gainXp(gd, 500, true);
   ok(gd.lv > 3 && gd.hp === gd.maxHp, '怪物守护升级全恢复');
 
@@ -1023,7 +1026,7 @@ section('传送结算');
 section('傲来新守护');
 {
   ok(MONSTERS.seaWorm && MONSTERS.toad, '海毛虫/蛤蟆精数值注册');
-  for (const [k, f, W, H] of [['seaWorm', paintSeaWorm, 48, 32], ['toad', paintToad, 52, 40], ['jiaolong', paintJiaoLong, 52, 80]]) {
+  for (const [k, f, W, H] of [['seaWorm', paintSeaWorm, 48, 32], ['toad', paintToad, 52, 40], ['jiaolong', paintShenLong, 52, 80]]) {
     const r = f();
     const solid = r.filter(q => !q.c.startsWith('rgba'));
     const maxX = Math.max(...solid.map(q => q.x + q.w - 1)), maxY = Math.max(...solid.map(q => q.y + q.h - 1));
@@ -1679,6 +1682,60 @@ section('守护天生技能与战斗 AI');
   ok(p9.mp === B9.units[1].mp, '战斗结束守护法力回写');
 }
 
+/* ================= v0.29.5 多守护出战（最多 5 只 = 五个宠物席） ================= */
+
+section('多守护出战（v0.29.5）');
+{
+  ok(MAX_ACTIVE_GUARDS === 5, '一次最多出战 5 只守护（对应 5 个宠物席）');
+  const h = makeHeroState('双守护');
+  const a = makeGuardian('monkey', '猴精', 1), b = makeGuardian('jiaolong', '神龙', 1);
+  const B = startBattle(h, [a, b], [monsterAt('wildDog', 1)], 7);
+  ok(B.units.filter(u => u.side === 'ally' && u.role === 'pet').length === 2, '双守护同场：我方宠物位 2 只');
+  ok(B.petUnits.length === 2 && B.petUnit === B.petUnits[0], 'startBattle 记录多守护单位并保留首只兼容引用');
+  B.rng = () => 0.1;
+  command(B, { type: 'guard' });
+  ok(B.units[1].act && B.units[2].act, '两只守护在回合内各自出手');
+  // 超过上限只取前 5 只入席
+  const many = Array.from({ length: 7 }, (_, i) => makeGuardian('monkey', '猴' + i, 1));
+  const B2 = startBattle(makeHeroState('满席'), many, [monsterAt('wildDog', 1)], 7);
+  ok(B2.petUnits.length === 5 && B2.units.filter(u => u.role === 'pet' && u.side === 'ally').length === 5, '出战守护超过 5 只时只取前 5 只入席');
+  // 结算：每只守护气血/法力/经验/亲密逐只回写
+  const h3 = makeHeroState('结算'); const g1 = makeGuardian('monkey', '猴精', 1), g2 = makeGuardian('jiaolong', '神龙', 1);
+  const B3 = startBattle(h3, [g1, g2], [monsterAt('wildDog', 1)], 7);
+  for (const u of B3.units) if (u.side === 'enemy') { u.hp = 0; u.alive = false; }
+  B3.phase = 'win';
+  B3.units[1].hp = 77; B3.units[2].hp = 33; B3.units[1].mp = 11; B3.units[2].mp = 22;
+  endBattle(B3, h3, [g1, g2]);
+  ok(g1.hp === 77 && g2.hp === 33 && g1.mp === 11 && g2.mp === 22, '多守护结算气血法力逐只回写');
+  ok(g1.intimacy === 21 && g2.intimacy === 21, '多守护胜利亲密度各 +1');
+  // 倒地守护只复活倒地的、并记录名字
+  const h4 = makeHeroState('复活'); const g3 = makeGuardian('monkey', '猴精', 1), g4 = makeGuardian('jiaolong', '神龙', 1);
+  const B4 = startBattle(h4, [g3, g4], [monsterAt('wildDog', 1)], 7);
+  B4.units[2].hp = 0; B4.units[2].alive = false;
+  B4.phase = 'win';
+  endBattle(B4, h4, [g3, g4]);
+  ok(g3.hp > 0 && g4.hp === Math.max(1, Math.round(g4.maxHp * 0.3)) && B4.petRevivedNames.join(',') === '神龙', '倒地守护仅复活倒地者（三成气血）');
+  // 守护栏出战/下阵按钮
+  const t = guardToggleRect(0), rr = guardReleaseRect(0), row = guardRowRect(0);
+  ok(t.x + t.w <= rr.x && t.y >= row.y && t.y + t.h <= row.y + row.h, '出战/下阵按钮位于行内且不与放生按钮重叠');
+}
+
+section('多守护出战补充（v0.29.5）：站位偏移与结算对齐');
+{
+  const g = makeFollower(0, 0);
+  const tr = [{ x: 100, y: 100, t: 0 }, { x: 100, y: 100, t: 10 }];
+  for (let i = 0; i < 400; i++) updateFollower(g, tr, 0.016, 10, { x: -26, y: 14 });
+  ok(Math.abs(g.x - 74) < 1.5 && Math.abs(g.y - 114) < 1.5, `多守护站位偏移驻停（实际 ${g.x.toFixed(1)},${g.y.toFixed(1)}）`);
+  const h = makeHeroState('对位');
+  const g0 = makeGuardian('monkey', '猴精', 1); g0.hp = 0;
+  const g1 = makeGuardian('jiaolong', '神龙', 1);
+  const B = startBattle(h, [g0, g1], [monsterAt('wildDog', 1)], 7);
+  ok(B.petUnits.length === 1 && B.petGuards.length === 1 && B.petGuards[0] === g1, '气血归零的守护不入席且回写列表对齐');
+  B.units[1].hp = 44; B.phase = 'win';
+  endBattle(B, h, [g0, g1]);
+  ok(g1.hp === 44 && g0.hp === 0, '跳过入席后结算回写不串位（只回写实际入席者）');
+}
+
 /* ================= v0.22.0 战利品：掉落表 / 拾取穿戴 ================= */
 
 section('战利品掉落系统');
@@ -2105,7 +2162,7 @@ section('界面回归：三界归宗（布局 / 命中 / 徽记 / 立绘）');
   const within = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
   const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const view = { x: 0, y: 0, w: VIEW_W, h: VIEW_H };
-  ok(VERSION === '0.10.0' && RELEASE === '0.29.0' && RELEASE_NAME === '玩法说明', '发布版本号与版本名同步更新（当前 0.29.0），存档兼容版本保持 0.10.0');
+  ok(VERSION === '0.10.0' && RELEASE === '0.29.5' && RELEASE_NAME === '多守护出战', '发布版本号与版本名同步更新（当前 0.29.5），存档兼容版本保持 0.10.0');
   // 创建角色
   ok(SELECT_RACE_TABS.length === 3 && SELECT_RACE_TABS.map(t => t.id).join() === RACE_ORDER.join() && SELECT_RACE_TABS.every(t => within(t, view)), '创建角色：人 / 仙 / 魔三个种族页签按序排列且在视口内');
   const info = { x: 236, y: 92, w: 268, h: 176 }; // drawSelect 右侧属性面板

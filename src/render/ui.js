@@ -612,12 +612,25 @@ export function guardReleaseRect(i) {
   const r = guardRowRect(i);
   return { x: r.x + r.w - 50, y: r.y + 3, w: 32, h: 14 };
 }
-export function drawGuardiansPanel(ctx, roster, activePet, G = {}) {
+// v0.29.5 多守护出战：每行独立的「出战 / 下阵」切换按钮（放生按钮左侧）
+export function guardToggleRect(i) {
+  const r = guardRowRect(i);
+  return { x: r.x + r.w - 90, y: r.y + 4, w: 36, h: 15 };
+}
+export function drawGuardiansPanel(ctx, roster, activeGuards, G = {}) {
+  // 兼容单只传入（旧调用）；v0.29.5 起可传数组表示多只同时出战
+  const activeList = Array.isArray(activeGuards) ? activeGuards : activeGuards ? [activeGuards] : [];
+  const maxActive = 5;
   const { x, y, w, h } = GUARD_PANEL;
   panel(ctx, x, y, w, h, 0.94);
   ctx.font = `bold 13px ${FONT}`;
   ctx.fillStyle = '#f4df9a';
-  ctx.fillText('守护栏 · ' + roster.length + ' 只', x + 14, y + 23);
+  const title = '守护栏 · ' + roster.length + ' 只';
+  ctx.fillText(title, x + 14, y + 23);
+  const titleW = ctx.measureText(title).width;
+  ctx.font = `10px ${FONT}`;
+  ctx.fillStyle = activeList.length >= maxActive ? '#ffb44a' : '#8ae08a';
+  ctx.fillText(`出战 ${activeList.length}/${maxActive}`, x + 14 + titleW + 14, y + 22);
   // 翻页（v0.27.0：超过 4 只时每页 4 只）
   const pages = guardPageCount(roster.length);
   const page = Math.min(G.guardPage || 0, pages - 1);
@@ -633,7 +646,7 @@ export function drawGuardiansPanel(ctx, roster, activePet, G = {}) {
   ctx.beginPath(); ctx.moveTo(x + 14, y + 30); ctx.lineTo(x + w - 14, y + 30); ctx.stroke();
   roster.slice(page * GUARD_PER_PAGE, page * GUARD_PER_PAGE + GUARD_PER_PAGE).forEach((g, i) => {
     const r = guardRowRect(i);
-    const active = g === activePet;
+    const active = activeList.includes(g);
     const intim = g.intimacy || 0, loyal = g.loyalty == null ? 80 : g.loyalty;
     const tier = intimacyTier(intim);
     ctx.fillStyle = active ? 'rgba(201,162,39,0.28)' : 'rgba(201,162,39,0.12)';
@@ -659,9 +672,16 @@ export function drawGuardiansPanel(ctx, roster, activePet, G = {}) {
     ctx.textAlign = 'right';
     ctx.fillStyle = tierColor;
     ctx.fillText(`亲密 ${intim} · ${tier.name}`, r.x + r.w - 10, r.y + 33);
-    ctx.font = `10px ${FONT}`;
-    ctx.fillStyle = active ? '#f4df9a' : '#a8956a';
-    ctx.fillText(active ? '点击喂养(10文)' : '点击出战', r.x + r.w - 58, r.y + 13);
+    // 出战 / 下阵切换按钮（v0.29.5：可同时出战多只，上限 5 只）
+    const tb = guardToggleRect(i);
+    ctx.fillStyle = active ? 'rgba(120,86,20,0.85)' : 'rgba(30,70,40,0.85)';
+    ctx.fillRect(tb.x, tb.y, tb.w, tb.h);
+    ctx.strokeStyle = active ? '#f4df9a' : '#8ae08a';
+    ctx.strokeRect(tb.x + 0.5, tb.y + 0.5, tb.w - 1, tb.h - 1);
+    ctx.font = `9px ${FONT}`;
+    ctx.fillStyle = active ? '#ffe9a0' : '#c8f4c0';
+    ctx.textAlign = 'center';
+    ctx.fillText(active ? '下阵' : '出战', tb.x + tb.w / 2, tb.y + 11);
     ctx.textAlign = 'left';
     // 放生按钮（出战中的守护要先换将才能放生）
     if (!active) {
@@ -680,7 +700,7 @@ export function drawGuardiansPanel(ctx, roster, activePet, G = {}) {
   ctx.font = `10px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.fillStyle = '#a8956a';
-  ctx.fillText('出战同行亲密渐长 · 喂养促亲近 · 天生技随亲密觉醒', x + w / 2, y + h - 9);
+  ctx.fillText('最多5只出战 · 点行喂养 · 同行亲密渐长', x + w / 2, y + h - 9);
   ctx.textAlign = 'left';
 }
 

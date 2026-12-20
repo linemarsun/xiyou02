@@ -36,8 +36,8 @@ export const MONSTERS = {
   monkey:  { name: '猕猴', baseHp: 70, atk: 22, def: 7, spd: 14, xp: 60, gold: 34 },
   stoneMonkey: { name: '石猴兵', baseHp: 130, atk: 26, def: 11, spd: 11, xp: 95, gold: 55 },
   monkeyKing: { name: '美猴王', baseHp: 340, atk: 32, def: 13, spd: 14, xp: 260, gold: 180 },
-  // 蛟龙：神兽守护（不出现在野外 / 不可捕捉，特殊赠予）；数值仅作图鉴与成长参照
-  jiaolong: { name: '蛟龙', baseHp: 150, atk: 24, def: 12, spd: 14, xp: 130, gold: 78 },
+  // 神龙（id 沿用 jiaolong 兼容旧档）：神兽守护（不出现在野外 / 不可捕捉，特殊赠予）；数值仅作图鉴与成长参照
+  jiaolong: { name: '神龙', baseHp: 150, atk: 24, def: 12, spd: 14, xp: 130, gold: 78 },
 };
 
 // 物品表
@@ -93,7 +93,7 @@ export const FEED = { cost: 10, intimacy: 3, loyalty: 2 };
 
 // 任意守护工厂：monkey = 猴精（初始守护）；怪物守护 id 同 MONSTERS
 export function makeGuardian(id = 'monkey', name = '猴精', lv = 1) {
-  // 神兽成长线（v0.29.3）：蛟龙基础与成长全面高于普通守护；不可捕捉，特殊赠送
+  // 神兽成长线：神龙基础与成长全面高于普通守护；不可捕捉，特殊赠送
   const god = id === 'jiaolong';
   const base = god ? { maxHp: 100, maxMp: 45, atk: 16, def: 7, spd: 14 } : PET_BASE;
   const grow = god ? { maxHp: 20, maxMp: 7, atk: 3, def: 2, spd: 2 } : GUARDIAN_GROWTH;
@@ -115,11 +115,11 @@ export function makeGuardian(id = 'monkey', name = '猴精', lv = 1) {
   return g;
 }
 
-// 神兽赠礼（v0.29.3）：守护栏无蛟龙则补送一只随人物等级的神兽；幂等，新档与旧存档迁移共用
+// 神兽赠礼：守护栏无神龙则补送一只随人物等级的神龙；幂等，新档与旧存档迁移共用
 export function grantGodGuardian(roster, heroLv = 1) {
   if (roster.some(g => g.id === 'jiaolong')) return { roster, granted: false };
   const next = roster.slice();
-  const god = makeGuardian('jiaolong', '蛟龙', Math.max(1, heroLv));  // makeGuardian 内部已按等级成长
+  const god = makeGuardian('jiaolong', '神龙', Math.max(1, heroLv));  // makeGuardian 内部已按等级成长
   god.hp = god.maxHp; god.mp = god.maxMp;
   next.push(god);
   return { roster: next, granted: true, guardian: god };
@@ -241,7 +241,9 @@ export function useItem(state, item, units = null) {
 
 // —— 战斗状态 ——
 // hero/pet 传入长期状态（读取属性），战斗结束由 endBattle 回写
-export function startBattle(hero, pet, enemies, seed = 20260101) {
+export const MAX_ACTIVE_GUARDS = 5; // 一次最多出战守护数（对应我方宠物 5 席）
+
+export function startBattle(hero, pets, enemies, seed = 20260101) {
   const B = {
     round: 1,
     phase: 'command', // command | targeting | win | lose | fled
@@ -264,10 +266,16 @@ export function startBattle(hero, pet, enemies, seed = 20260101) {
   const heroU = mkUnit(null, 'ally', hero.name, hero.lv, { hp: hero.hp, maxHp: hero.maxHp, mp: hero.mp, maxMp: hero.maxMp, atk: hero.atk, def: hero.def, spd: hero.spd }, 'hero', 'char');
   heroU.sp = spellPower(hero);              // 法术威力（仙法伤害基数）
   heroU.resist = raceOf(hero).resist;       // 种族控制抗性
-  // 守护单位单独记录：没带守护（或守护已倒地）时 units[1] 是敌人，不能按守护处理
-  let petU = null;
-  if (pet && pet.hp > 0) petU = mkUnit(null, 'ally', pet.name, pet.lv, { hp: pet.hp, maxHp: pet.maxHp, mp: pet.mp, maxMp: pet.maxMp, atk: pet.atk, def: pet.def, spd: pet.spd }, pet.monsterId || 'pet', 'pet');
-  B.petUnit = petU;
+  // 守护单位单独记录（v0.29.5 多守护出战：最多 5 只，对应我方 5 个宠物席）：
+  // 没带守护（或守护全部倒地）时 units 里没有守护单位，敌人不会顶替；pets 兼容单只传参
+  const petList = (Array.isArray(pets) ? pets : pets ? [pets] : []).filter(Boolean)
+    .filter(g => g.hp > 0).slice(0, MAX_ACTIVE_GUARDS);
+  const petUnits = petList.map(g => mkUnit(null, 'ally', g.name, g.lv,
+    { hp: g.hp, maxHp: g.maxHp, mp: g.mp, maxMp: g.maxMp, atk: g.atk, def: g.def, spd: g.spd, intimacy: g.intimacy || 0 },
+    g.monsterId || 'pet', 'pet'));
+  B.petUnits = petUnits;                  // 与 B.petGuards 一一对应（回写气血 / 升阶）
+  B.petGuards = petList;                  // 实际入席的出战守护（过滤掉气血归零者，保证结算回写不错位）
+  B.petUnit = petUnits[0] || null;        // 兼容旧接口：首只出战守护
   for (const e of enemies) {
     mkUnit(null, 'enemy', e.name, e.lv, { hp: e.maxHp, maxHp: e.maxHp, mp: e.boss ? 30 : 10, maxMp: e.boss ? 30 : 10, atk: e.atk, def: e.def, spd: e.spd, boss: !!e.boss }, e.id);
     B.rewards.xp += e.xp; B.rewards.gold += e.gold;
@@ -501,14 +509,15 @@ function applyControl(B, unit, def, tgt) {
 
 // 整回合结算：敏序行动（我方指令 + 敌方 AI）
 export function resolveRound(B) {
-  const hero = B.units[0], pet = B.petUnit || null;   // 守护单位（无守护时为 null，敌人不会顶替出手）
+  const hero = B.units[0];   // 守护单位（无守护时为空数组，敌人不会顶替出手）
+  const petList = B.petUnits || (B.petUnit ? [B.petUnit] : []);
   const aliveEnemies = () => B.units.filter(u => u.side === 'enemy' && u.alive);
   const aliveAllies = () => B.units.filter(u => u.side === 'ally' && u.alive);
 
   // 组装行动序列 [{unit, act}]
   const acts = [];
   if (hero.alive) acts.push({ unit: hero, act: B.pending || { type: 'attack' } });
-  if (pet && pet.alive) acts.push({ unit: pet, act: petAI(B, pet) });
+  for (const p of petList) if (p.alive) acts.push({ unit: p, act: petAI(B, p) });
   for (const e of aliveEnemies()) acts.push({ unit: e, act: enemyAI(B, e) });
   acts.sort((a, b) => effSpd(b.unit) - effSpd(a.unit));   // 加速状态影响出手顺序
 
@@ -660,30 +669,43 @@ export function rollLoot(B, rng) {
   return loot;
 }
 
-export function endBattle(B, hero, pet) {
-  const heroU = B.units[0], petU = B.petUnit || null;   // 只有真正的守护单位才回写（修复：无守护时敌人血量被回写进守护）
+export function endBattle(B, hero, pets) {
+  // v0.29.5 多守护出战：pets 可为数组或单只；只回写真正参战的守护（无守护时敌人血量不会被回写）
+  const heroU = B.units[0];
+  const list = B.petGuards || (Array.isArray(pets) ? pets : pets ? [pets] : []);
+  const petUnits = B.petUnits || (B.petUnit ? [B.petUnit] : []);
   hero.hp = heroU.hp; hero.mp = heroU.mp;
-  if (pet && petU) { pet.hp = petU.hp; pet.mp = petU.mp; }
+  for (let i = 0; i < list.length; i++) {
+    const g = list[i], u = petUnits[i];
+    if (g && u) { g.hp = u.hp; g.mp = u.mp; }
+  }
   let ups = [];
   if (B.phase === 'win') {
     hero.gold += B.rewards.gold;
     ups = ups.concat(gainXp(hero, B.rewards.xp, false).map(lv => `${hero.name} 升到 ${lv} 级！`));
-    if (petU && pet) ups = ups.concat(gainXp(pet, Math.round(B.rewards.xp * 0.8), true).map(lv => `${pet.name} 升到 ${lv} 级！`));
+    for (let i = 0; i < list.length; i++) {
+      const g = list[i], u = petUnits[i];
+      if (g && u) ups = ups.concat(gainXp(g, Math.round(B.rewards.xp * 0.8), true).map(lv => `${g.name} 升到 ${lv} 级！`));
+    }
     // 任务计数：被击倒敌人的精灵 id 列表（main 层交给任务簿）
     B.kills = B.units.filter(u => u.side === 'enemy' && !u.alive).map(u => u.sprite);
     // 战利品掉落（v0.22.0）：按怪物查掉落表，装备/药品/额外银两
     B.loot = rollLoot(B, B.rng);
   }
-  // 守护养成（v0.23.0）：出战胜利亲密度 +1；倒地忠诚 -8（下限 0）
-  if (pet && petU) {
-    if (B.phase === 'win') pet.intimacy = Math.min(100, (pet.intimacy || 0) + 1);
-    if (!petU.alive) pet.loyalty = Math.max(0, (pet.loyalty || 0) - 8);
+  // 守护养成（v0.23.0）：出战胜利亲密度 +1；倒地忠诚 -8（下限 0）；倒地战后喘过气来（三成气血）
+  const revived = [];
+  for (let i = 0; i < list.length; i++) {
+    const g = list[i], u = petUnits[i];
+    if (!g || !u) continue;
+    if (B.phase === 'win') g.intimacy = Math.min(100, (g.intimacy || 0) + 1);
+    if (!u.alive) g.loyalty = Math.max(0, (g.loyalty || 0) - 8);
+    if (g.hp <= 0 && g.maxHp > 0) {
+      g.hp = Math.max(1, Math.round(g.maxHp * 0.3));
+      g.mp = Math.max(g.mp || 0, Math.round(g.maxMp * 0.3));
+      revived.push(g.name);
+    }
   }
-  // 倒地的守护战后喘过气来（三成气血），不至于从此离场
-  if (pet && pet.hp <= 0 && pet.maxHp > 0) {
-    pet.hp = Math.max(1, Math.round(pet.maxHp * 0.3));
-    pet.mp = Math.max(pet.mp || 0, Math.round(pet.maxMp * 0.3));
-    B.petRevived = true;
-  }
+  B.petRevived = revived.length > 0;
+  B.petRevivedNames = revived;
   return ups;
 }

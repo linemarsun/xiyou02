@@ -361,97 +361,356 @@ export function paintMonkeyKing() {
 }
 
 
-// 蛟龙：神兽守护（不出现在野外，特殊赠送）——青碧盘龙 + 鹿角虾须 + 金瞳竖目 + 背鳍鹰爪 + 尾鳍踏浪
-// 26×40（半格坐标，输出 52×80），出口 addOutline 细轮廓；战斗内单帧 idle，浮动由渲染层 bob 实现
-export function paintJiaoLong() {
-  const W = 26, H = 40;
-  const out = [];
-  const OUT = '#10222c';
-  const B1 = '#3a8a96', B2 = '#2a5e6e', B3 = '#5aa8b4', B4 = '#1e4250';   // 青碧鳞四阶
-  const BELLY = '#d8e4c8', BELLYD = '#a8bc98';                            // 腹鳞
-  const FIN = '#2a5468', FINH = '#4e8ea0';                                // 背鳍 / 鬣
-  const BONE = '#dcd4b0', BONED = '#a89a70';                              // 鹿角
-  const GOLD = '#e8c33a', INK = '#141210';                                // 金瞳
-  const WHI = '#e8e2d0';                                                   // 虾须
-  const CLAW = '#c8b888';                                                  // 鹰爪
-  // —— 鳍状双角（与背鳍同色系，颅顶向后上展开）——
-  out.push(R1(14, 0.5, 1.5, 4, FIN), R1(15, 0, 1, 2.5, FIN));
-  out.push(R1(16.75, 0.5, 1.25, 2, FIN), R1(17, 0.5, 0.5, 2, B4));
-  out.push(R1(12.5, 1.25, 1.25, 1.75, FIN), R1(13, 0.5, 1, 1.25, FIN));
-  out.push(R1(14.25, 0.75, 0.75, 1.5, FINH));
-  out.push(R1(16.75, 0.75, 0.75, 1, FINH));
-  // —— 龙头（右上，朝右）：颅顶圆润 + 吻部前突 + 下颌 ——
-  out.push(R1(11, 3, 11, 3, B1));                       // 颅顶
-  out.push(R1(12, 2.5, 8, 1, B1));                      // 颅顶圆弧过渡
-  out.push(R1(12, 3, 6, 1, B3));                        // 颅顶受光
-  out.push(R1(14.5, 4.5, 5, 0.75, B2));                 // 眉骨
-  out.push(R1(19.5, 5.5, 6, 3.5, B1));                  // 吻部（前突）
-  out.push(R1(24, 4.5, 2.5, 2.5, B3));                  // 鼻端隆起
-  out.push(R1(25.5, 5, 0.75, 0.75, B4));                // 鼻孔
-  out.push(R1(19.5, 10.5, 7, 3, B2));                   // 下颌
-  out.push(R1(21.5, 9.5, 5, 0.75, '#141014'));          // 张口缝
-  out.push(R1(22.5, 10.25, 1, 1.5, '#f2eeda'));         // 獠牙×2
-  out.push(R1(25.25, 9.25, 1, 1.5, '#f2eeda'));
-  out.push(R1(19.5, 5.5, 5, 1, B3));                    // 吻上受光
-  // 金瞳竖目（加大：黑眶 + 金眼 + 竖瞳 + 双高光）
-  out.push(R1(15.5, 5, 4, 3.5, INK));
-  out.push(R1(16, 5.5, 3, 2.5, '#e8c33a'));
-  out.push(R1(17.25, 5.75, 0.75, 2.25, INK));
-  out.push(R1(16.5, 5.5, 0.75, 0.75, '#fff8d8'));
-  out.push(R1(18.25, 7.5, 0.5, 0.5, '#fff8d8'));
-  out.push(R1(10.5, 4.5, 2, 2.5, FIN));                 // 耳鳍
-  // 虾须两根（吻侧下垂微弯，长短相错）
-  out.push(R1(24, 8, 2, 0.75, WHI), R1(25.25, 8.75, 0.75, 2.5, WHI));
-  out.push(R1(22.5, 8.5, 0.75, 3.5, '#c8c0a8'), R1(23.25, 12, 0.75, 2, '#c8c0a8'));
-  // 鬣毛（脑后四簇锯齿，飘逸感）
-  out.push(R1(9.5, 4.5, 2, 2.5, FIN), R1(8.5, 6.5, 2, 3, FIN), R1(7.5, 9, 2, 3.5, FIN), R1(6.75, 11.5, 1.5, 2.5, FIN));
-  out.push(R1(9.75, 5, 1, 1, FINH), R1(8.75, 7.5, 1, 1, FINH));
-  // —— S 形盘身：颈 → 上横 → 左下竖 → 底横 → 尾上卷（衔接处补过渡）——
-  out.push(R1(8, 12, 7, 9, B1));                        // 颈（接龙头）
-  out.push(R1(8, 12, 1.5, 9, B3));
-  out.push(R1(9.5, 11.5, 5.5, 2, B1));                  // 颈头衔接（斜补）
-  out.push(R1(2, 17, 14, 7, B1));                       // 上横段
-  out.push(R1(2, 17, 14, 1.5, B3));
-  out.push(R1(1.5, 19, 1.5, 5, B2));                    // 左缘立体
-  out.push(R1(2, 22, 7, 10, B2));                       // 左下折
-  out.push(R1(2, 22, 1.5, 10, B4));
-  out.push(R1(2, 29, 18, 7, B1));                       // 底横段
-  out.push(R1(2, 29, 18, 1.25, B3));
-  out.push(R1(2, 22.5, 3.5, 7, B1));                    // 折角内圆弧
-  out.push(R1(9, 29, 12, 1.5, BELLY));                  // 底段腹鳞
-  out.push(R1(3, 30, 1.5, 5, BELLY));                   // 左折腹鳞
-  // 尾（右端上卷 + 三叉尾鳍）
-  out.push(R1(18, 26, 5, 5, B2));
-  out.push(R1(20, 22, 4, 6, B1));
-  out.push(R1(21, 21, 3.5, 2.5, B3));
-  out.push(R1(22, 16, 2.5, 6, FIN));
-  out.push(R1(24.5, 17.5, 1.5, 3, B3));
-  out.push(R1(21.5, 14.5, 1, 2.5, FINH));
-  // 背鳍棘（沿上缘锯齿）
-  for (let fx = 3; fx <= 14; fx += 3) out.push(R1(fx, 15.5, 1.5, 2, FIN), R1(fx + 0.25, 15, 1, 0.5, FINH));
-  for (let fy = 23; fy <= 27; fy += 2.5) out.push(R1(0.75, fy, 2, 1.5, FIN));
-  // 腹鳞（左折段下缘 + 鳞格线）
-  out.push(R1(2, 29.5, 1.5, 8, BELLY));
-  for (let by = 31; by <= 36; by += 2.5) out.push(R1(2, by, 7, 0.5, '#a8bc98'));
-  out.push(R1(9.5, 12, 0.75, 8, B2));                   // 颈右缘阴影
-  out.push(R1(14.5, 17, 1.5, 7, B4));                   // 上横段下压
-  // 鳞甲（深色弧纹 + 受光鳞点交错）
-  for (const [lx, ly, lw] of [[4, 19.5, 10], [4, 22, 10], [10, 30, 9], [10, 33, 9], [9, 14.5, 5]]) {
-    out.push(R1(lx, ly, lw, 0.5, B4));
+
+// 神龙（存档 id 沿用 jiaolong，兼容旧档）：神兽守护（不出现在野外，特殊赠送）
+// 52×80 精细网格直接栅格化 —— 金鳞盘龙腾云：
+// 右向龙首（鹿角 + 赤鬃 + 火焰眉 + 金睛竖瞳 + 白须 + 獠牙）+ S 形盘身（背鳍赤焰 / 象牙腹甲 / 金鳞明暗）
+// + 前探鹰爪 + 金焰上卷尾 + 踏云。出口 addOutline 1px 外轮廓；战斗内单帧 idle，浮动由渲染层 bob 实现。
+export function paintShenLong() {
+  const W = 52, H = 80;
+  const OUT = '#2a1608';
+  // 金鳞五阶
+  const G_HI = '#ffe9a0', G_L = '#f7cc56', G_M = '#e2a42a', G_D = '#b4761a', G_DD = '#7e5012';
+  // 赤焰（鬃 / 背鳍 / 眉 / 须）
+  const F_HI = '#ffb264', F_L = '#f2703a', F_M = '#d64a20', F_D = '#962a12';
+  // 腹甲
+  const B_L = '#f6e6b8', B_D = '#c8aa6e';
+  // 鹿角
+  const HN_HI = '#fff6d8', HN_M = '#e2c894', HN_D = '#a88c58';
+  // 须 / 爪
+  const WH = '#fffbf0', WH_D = '#d6c6a0';
+  const CL_HI = '#fffbe6', CL_M = '#f2dfa8', CL_D = '#b89c64';
+  // 祥云
+  const CD_HI = '#f6fdfa', CD_L = '#d6ece6', CD_M = '#a8d4d0', CD_D = '#6eaab0';
+  const MOUTH = '#4a100e', TONGUE = '#dc4a40', TOOTH = '#fff8e8';
+  const EYE_S = '#fff3bc', EYE_I = '#e8401a', EYE_P = '#1a0a04';
+
+  /* ---------- 像素栅格与绘制原语 ---------- */
+  const g = new Array(W * H).fill(null);
+  const put = (x, y, c) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < W && y < H) g[y * W + x] = c; };
+  const disc = (cx, cy, r, c) => {
+    for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++)
+      for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) {
+        const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+        if (dx * dx + dy * dy <= r * r) put(x, y, c);
+      }
+  };
+  const ell = (cx, cy, rx, ry, c) => {
+    for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++)
+      for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
+        const dx = (x + 0.5 - cx) / rx, dy = (y + 0.5 - cy) / ry;
+        if (dx * dx + dy * dy <= 1) put(x, y, c);
+      }
+  };
+  const cap = (x0, y0, x1, y1, r0, r1, c) => {
+    const vx = x1 - x0, vy = y1 - y0, L2 = vx * vx + vy * vy || 1, rmax = Math.max(r0, r1);
+    for (let y = Math.floor(Math.min(y0, y1) - rmax); y <= Math.ceil(Math.max(y0, y1) + rmax); y++)
+      for (let x = Math.floor(Math.min(x0, x1) - rmax); x <= Math.ceil(Math.max(x0, x1) + rmax); x++) {
+        const px = x + 0.5, py = y + 0.5;
+        const t = Math.max(0, Math.min(1, ((px - x0) * vx + (py - y0) * vy) / L2));
+        const r = r0 + (r1 - r0) * t;
+        const dx = px - (x0 + vx * t), dy = py - (y0 + vy * t);
+        if (dx * dx + dy * dy <= r * r) put(x, y, c);
+      }
+  };
+  const poly = (pts, c) => {
+    const ys = pts.map(p => p[1]);
+    for (let y = Math.floor(Math.min(...ys)); y <= Math.ceil(Math.max(...ys)); y++) {
+      const yy = y + 0.5, xs = [];
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        if ((a[1] <= yy && b[1] > yy) || (b[1] <= yy && a[1] > yy)) xs.push(a[0] + (b[0] - a[0]) * (yy - a[1]) / (b[1] - a[1]));
+      }
+      xs.sort((p, q) => p - q);
+      for (let k = 0; k + 1 < xs.length; k += 2)
+        for (let x = Math.ceil(xs[k] - 0.5); x <= Math.floor(xs[k + 1] - 0.5); x++) put(x, y, c);
+    }
+  };
+  const bez = (p0, p1, p2, c, r0 = 0, r1 = 0) => {   // 二次贝塞尔笔（细须 / 云纹）
+    for (let i = 0; i <= 56; i++) {
+      const t = i / 56, u = 1 - t;
+      const x = u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0];
+      const y = u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1];
+      const r = r0 + (r1 - r0) * t;
+      if (r > 0.55) disc(x, y, r, c); else put(x, y, c);
+    }
+  };
+  const smooth = (pts, K = 10) => {                  // Catmull-Rom 加密（焰舌圆润转折）
+    if (pts.length < 3) return pts;
+    const P = [pts[0], ...pts, pts[pts.length - 1]], out = [];
+    for (let i = 1; i < P.length - 2; i++) {
+      const p0 = P[i - 1], p1 = P[i], p2 = P[i + 1], p3 = P[i + 2];
+      for (let k = 0; k < K; k++) {
+        const t = k / K, t2 = t * t, t3 = t2 * t;
+        const f = (a, b, c, d) => 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+        out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+      }
+    }
+    out.push(pts[pts.length - 1]);
+    return out;
+  };
+  const taper = (pts, r0, r1, c, dx = 0, dy = 0) => { // 沿曲线锥形笔（焰舌 / 鬃毛）
+    const Q = smooth(pts), segs = []; let L = 0;
+    for (let i = 0; i + 1 < Q.length; i++) { const d = Math.hypot(Q[i + 1][0] - Q[i][0], Q[i + 1][1] - Q[i][1]); segs.push(d); L += d; }
+    let acc = 0;
+    for (let i = 0; i + 1 < Q.length; i++) {
+      const a = Q[i], b = Q[i + 1];
+      const ra = r0 + (r1 - r0) * (acc / L), rb = r0 + (r1 - r0) * ((acc + segs[i]) / L);
+      cap(a[0] + dx, a[1] + dy, b[0] + dx, b[1] + dy, ra, rb, c);
+      acc += segs[i];
+    }
+  };
+  const flameRed = (pts, r0, r1) => {                // 赤焰（鬃 / 眉 / 须）：暗底 → 亮芯
+    taper(pts, r0, r1, F_D);
+    taper(pts, r0 * 0.82, r1 * 0.85, F_M, -0.4, -0.35);
+    taper(pts, r0 * 0.48, r1 * 0.55, F_L, -0.65, -0.65);
+  };
+  const flameGold = (pts, r0, r1) => {               // 金焰尾：赤边 → 亮橙 → 金芯
+    taper(pts, r0, r1, F_M);
+    taper(pts, r0 * 0.74, r1 * 0.72, F_L, -0.3, -0.25);
+    taper(pts, r0 * 0.44, r1 * 0.44, G_L, -0.45, -0.5);
+    taper(pts, r0 * 0.20, r1 * 0.22, G_HI, -0.55, -0.6);
+    const tip = pts[pts.length - 1];
+    put(tip[0] - 0.5, tip[1] - 0.5, F_HI);
+  };
+
+  /* ---------- 1. 祥云（底层，托起龙身） ---------- */
+  const puff = (cx, cy, rx, ry) => {
+    ell(cx, cy, rx, ry, CD_L);
+    ell(cx + rx * 0.06, cy + ry * 0.38, rx * 0.94, ry * 0.64, CD_M);
+    ell(cx + rx * 0.08, cy + ry * 0.68, rx * 0.78, ry * 0.36, CD_D);
+    ell(cx - rx * 0.24, cy - ry * 0.30, rx * 0.56, ry * 0.44, CD_HI);
+  };
+  puff(10.5, 69.0, 10.0, 5.0);
+  puff(22.0, 71.4, 9.6, 4.2);
+  puff(33.5, 71.6, 10.4, 4.4);
+  puff(43.2, 68.6, 7.0, 4.2);
+  puff(17.4, 66.4, 5.8, 3.4);
+  puff(38.6, 66.0, 6.6, 3.6);
+  // 云纹卷
+  bez([7.4, 70.2], [9.4, 67.4], [12.0, 69.6], CD_D);
+  bez([20.6, 72.8], [23.2, 70.0], [26.0, 72.0], CD_D);
+  bez([32.2, 72.4], [34.8, 69.6], [37.6, 71.8], CD_D);
+  bez([40.8, 69.4], [42.6, 67.2], [45.0, 69.0], CD_D);
+
+  /* ---------- 2. 脊线采样：S 形盘身（头→尾） ---------- */
+  const ctrl = [
+    { x: 34.0, y: 22.5, r: 5.4 },
+    { x: 31.0, y: 29.5, r: 6.3 },
+    { x: 26.0, y: 36.5, r: 6.9 },
+    { x: 19.0, y: 42.0, r: 7.0 },
+    { x: 12.2, y: 45.6, r: 6.6 },
+    { x: 7.4, y: 42.0, r: 5.6 },
+    { x: 6.4, y: 35.2, r: 4.9 },
+    { x: 8.4, y: 28.2, r: 4.2 },
+    { x: 11.2, y: 22.0, r: 3.4 },
+    { x: 13.4, y: 17.0, r: 2.5 },
+  ];
+  const S = [];
+  {
+    const P = [ctrl[0], ...ctrl, ctrl[ctrl.length - 1]];
+    let sAcc = 0, prev = null;
+    for (let i = 1; i < P.length - 2; i++) {
+      const p0 = P[i - 1], p1 = P[i], p2 = P[i + 1], p3 = P[i + 2];
+      const K = 18;
+      for (let k = 0; k < K; k++) {
+        const t = k / K, t2 = t * t, t3 = t2 * t;
+        const f = (a, b, c, d) => 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+        const x = f(p0.x, p1.x, p2.x, p3.x), y = f(p0.y, p1.y, p2.y, p3.y), r = f(p0.r, p1.r, p2.r, p3.r);
+        if (prev) sAcc += Math.hypot(x - prev.x, y - prev.y);
+        S.push({ x, y, r, s: sAcc });
+        prev = { x, y };
+      }
+    }
+    const last = ctrl[ctrl.length - 1];
+    sAcc += Math.hypot(last.x - prev.x, last.y - prev.y);
+    S.push({ x: last.x, y: last.y, r: last.r, s: sAcc });
+    for (let i = 0; i < S.length; i++) {
+      const a = S[Math.max(0, i - 1)], b = S[Math.min(S.length - 1, i + 1)];
+      const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1;
+      S[i].tx = dx / L; S[i].ty = dy / L;
+      S[i].nx = -S[i].ty; S[i].ny = S[i].tx;   // 内法线 → 盘身内侧=腹
+    }
   }
-  for (const [sx, sy] of [[5, 18.5], [8, 20.5], [11, 19], [6, 24], [12, 30], [16, 31], [20, 30], [9, 13.5]]) {
-    out.push(R1(sx, sy, 1, 1, B3));
+  const sMax = S[S.length - 1].s;
+  const atS = (s) => S[Math.max(0, Math.min(S.length - 1, Math.round(s / sMax * (S.length - 1))))];
+
+  /* ---------- 3. 金焰尾（尾端上卷，沿左缘升起） ---------- */
+  flameGold([[12.8, 17.8], [14.0, 14.0], [13.8, 10.6], [11.8, 7.6], [8.6, 6.0], [6.4, 3.6], [6.6, 2.0]], 3.3, 0.45);
+  flameGold([[14.8, 16.4], [17.0, 13.8], [17.8, 10.6], [19.6, 8.0]], 2.0, 0.35);
+  flameGold([[10.8, 17.0], [8.6, 14.8], [8.2, 12.0], [6.4, 10.2]], 1.8, 0.35);
+
+  /* ---------- 4. 背鳍赤焰（沿盘身外缘，向后掠） ---------- */
+  for (let s = 9; s <= 25; s += 6.0) {
+    const q = atS(s);
+    const bx = q.x - q.nx * (q.r - 0.8), by = q.y - q.ny * (q.r - 0.8);
+    const len = 5.0 + Math.sin(s * 1.3) * 0.5;
+    const tipx = bx - q.nx * len - q.tx * len * 0.85, tipy = by - q.ny * len - q.ty * len * 0.85;
+    const aT = 1.9;
+    poly([
+      [bx + q.tx * aT, by + q.ty * aT],
+      [bx - q.nx * len * 0.42 - q.tx * len * 0.20, by - q.ny * len * 0.42 - q.ty * len * 0.20],
+      [tipx, tipy],
+      [bx - q.tx * aT, by - q.ty * aT],
+    ], F_M);
+    poly([
+      [bx + q.tx * aT * 0.5 - q.nx * 0.8, by + q.ty * aT * 0.5 - q.ny * 0.8],
+      [bx - q.nx * len * 0.40 - q.tx * len * 0.24, by - q.ny * len * 0.40 - q.ty * len * 0.24],
+      [bx - q.tx * aT * 0.4 - q.nx * 0.8, by - q.ty * aT * 0.4 - q.ny * 0.8],
+    ], F_L);
   }
-  // 三只鹰爪（三趾）
-  for (const [cx, cy] of [[12, 33], [16.5, 34], [3.5, 36]]) {
-    out.push(R1(cx, cy, 2.5, 2.5, B2));
-    out.push(R1(cx - 0.75, cy + 2.25, 1, 1.5, CLAW));
-    out.push(R1(cx + 0.75, cy + 2.5, 1, 1.5, CLAW));
-    out.push(R1(cx + 2.25, cy + 2.25, 1, 1.5, CLAW));
+
+  /* ---------- 5. 盘身（距离场圆管：金鳞明暗 + 象牙腹甲） ---------- */
+  const bellyFrom = 13;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const px = x + 0.5, py = y + 0.5;
+    let best = Infinity, bi = -1;
+    for (let i = 0; i < S.length; i++) {
+      const q = S[i], d = Math.hypot(px - q.x, py - q.y) - q.r;
+      if (d < best) { best = d; bi = i; }
+    }
+    if (best > 0.3 || bi < 0) continue;
+    const q = S[bi];
+    const u = ((px - q.x) * q.nx + (py - q.y) * q.ny) / q.r;   // +内(腹) / -外(背)
+    let c;
+    if (q.s > sMax - 5) {
+      // 尾梢过渡为金焰
+      c = u > 0.15 ? F_L : (u > -0.35 ? F_M : F_D);
+    } else if (q.s > bellyFrom && u > 0.55) {
+      // 腹甲：甲片横线 + 腹缘暗线
+      const plate = (q.s % 3.2) < 0.8;
+      c = plate ? B_D : B_L;
+      if (u > 0.90) c = B_D;
+    } else {
+      // 金鳞：腹缘暗金 → 背脊高光
+      const v = (0.55 - u) / 1.55;
+      if (v > 0.90) c = G_HI;
+      else if (v > 0.68) c = G_L;
+      else if (v > 0.42) c = G_M;
+      else if (v > 0.18) c = G_D;
+      else c = G_DD;
+      // 鳞纹：侧腹暗鳞点
+      const band = ((q.s * 1.0 + u * 2.6) % 4.2);
+      if (band < 0.66 && u > -0.62 && u < -0.06) c = (v > 0.5) ? G_D : G_L;
+    }
+    put(x, y, c);
   }
-  // 贴地水光
-  out.push(R1(1, 38.5, 24, 1, '#4e7e8e'));
-  out.push(R1(4, 38.5, 2, 0.5, '#7ab8c8'), R1(12, 38.5, 2, 0.5, '#7ab8c8'), R1(19, 38.5, 1.5, 0.5, '#4e7e8e'));
-  out.push(R1(-2, H - 1, W + 4, 2, 'rgba(0,0,0,0.3)'));
-  return addOutline(out, W * 2, H * 2, '#10222c');
+
+  /* ---------- 6. 鹰爪四肢 ---------- */
+  const talon = (x0, y0, x1, y1, x2, y2) => {
+    cap(x0, y0 + 0.5, x1, y1 + 0.5, 1.75, 1.45, CL_D);
+    cap(x0 - 0.25, y0 - 0.2, x1 - 0.25, y1 - 0.3, 1.5, 1.22, CL_M);
+    cap(x1 - 0.25, y1 - 0.3, x2, y2, 1.22, 0.5, CL_HI);
+    put(x2, y2, CL_HI);
+  };
+  const leg = (sh, el, wr, paw) => {
+    cap(sh[0], sh[1] + 0.8, el[0], el[1] + 0.8, 3.1, 2.8, G_D);
+    cap(el[0], el[1] + 0.7, wr[0], wr[1] + 0.7, 2.7, 2.3, G_D);
+    cap(sh[0] - 0.3, sh[1] - 0.3, el[0] - 0.3, el[1] - 0.3, 2.8, 2.5, G_M);
+    cap(el[0] - 0.3, el[1] - 0.3, wr[0] - 0.3, wr[1] - 0.3, 2.4, 2.0, G_M);
+    cap(sh[0] - 0.8, sh[1] - 0.9, el[0] - 0.8, el[1] - 0.9, 1.7, 1.5, G_L);
+    cap(el[0] - 0.8, el[1] - 0.9, wr[0] - 0.7, wr[1] - 0.9, 1.4, 1.15, G_L);
+    // 肘毛（赤焰小簇）
+    flameRed([[el[0] + 1.8, el[1] - 0.2], [el[0] + 4.4, el[1] - 0.8], [el[0] + 6.2, el[1] - 2.6]], 1.4, 0.4);
+    // 爪掌
+    disc(paw[0], paw[1], 2.9, G_D);
+    disc(paw[0] - 0.3, paw[1] - 0.4, 2.55, G_M);
+    disc(paw[0] - 0.7, paw[1] - 0.9, 1.6, G_L);
+  };
+  // 前探爪（右侧，向前下方探出）
+  leg([33.6, 33.0], [39.2, 38.2], [41.2, 46.8], [41.8, 51.0]);
+  talon(39.6, 52.2, 37.6, 55.2, 36.2, 58.0);
+  talon(41.8, 52.8, 42.0, 56.6, 41.2, 60.0);
+  talon(44.0, 52.0, 45.8, 54.8, 47.4, 57.0);
+  // 后撑爪（左下，踏云）
+  leg([16.0, 48.2], [23.0, 52.4], [26.2, 57.6], [27.2, 60.2]);
+  talon(25.2, 61.8, 23.6, 64.0, 22.0, 66.0);
+  talon(27.4, 62.4, 27.6, 64.8, 27.0, 67.2);
+  talon(29.6, 61.6, 31.4, 63.2, 33.2, 64.2);
+
+  /* ---------- 7. 龙首（右向：鹿角 + 赤鬃 + 金睛 + 白须 + 獠牙） ---------- */
+  // 鬃毛（脑后三簇赤焰，短促向后飘）
+  flameRed([[33.2, 9.4], [29.2, 7.8], [26.2, 8.6]], 2.5, 0.4);
+  flameRed([[32.8, 12.8], [28.4, 13.0], [25.4, 15.2]], 2.7, 0.45);
+  flameRed([[33.2, 16.6], [29.8, 17.8], [27.6, 20.6]], 2.5, 0.45);
+  flameRed([[34.6, 19.8], [31.8, 21.2], [30.2, 23.6]], 1.9, 0.4);
+  // 远侧角（略短、偏暗）
+  cap(37.8, 6.8, 34.6, 4.4, 1.3, 1.1, HN_D);
+  cap(34.6, 4.4, 31.8, 2.6, 1.1, 0.7, HN_M);
+  cap(33.8, 3.8, 33.2, 1.6, 0.85, 0.4, HN_D);
+  // 颅顶
+  ell(39.0, 13.0, 8.2, 6.4, G_M);
+  ell(38.6, 10.8, 6.6, 3.0, G_L);
+  ell(37.8, 9.4, 4.4, 1.5, G_HI);
+  ell(34.2, 16.8, 3.4, 3.0, G_D);
+  // 吻部（前伸上翘）
+  cap(43.8, 13.2, 48.4, 12.6, 3.1, 2.5, G_M);
+  cap(44.2, 12.3, 48.2, 11.8, 2.1, 1.7, G_L);
+  cap(45.0, 11.5, 47.8, 11.1, 1.0, 0.8, G_HI);
+  // 鼻端隆起 + 鼻孔
+  disc(48.8, 11.4, 2.2, G_L);
+  disc(48.6, 10.6, 1.25, G_HI);
+  put(49, 9, G_DD); put(50, 10, G_DD); put(49, 10, OUT);
+  // 上唇（前伸压住口腔）
+  cap(44.8, 15.3, 49.8, 14.7, 1.5, 1.2, G_D);
+  cap(45.2, 14.7, 49.6, 14.1, 0.9, 0.7, G_L);
+  // 口腔（张口）
+  poly([[43.2, 15.8], [49.8, 15.2], [49.0, 18.6], [43.8, 19.0]], MOUTH);
+  // 舌
+  cap(45.2, 18.0, 48.4, 17.3, 1.0, 0.75, TONGUE);
+  disc(48.8, 17.2, 0.9, TONGUE);
+  // 下颌
+  cap(42.6, 19.8, 48.8, 19.0, 2.2, 1.7, G_D);
+  cap(42.8, 19.0, 48.6, 18.2, 1.3, 1.0, G_M);
+  ell(44.0, 20.8, 2.6, 1.6, G_DD);
+  // 齿（上獠牙 ×2 + 下獠牙 ×1）
+  cap(47.2, 15.6, 47.0, 17.4, 0.95, 0.5, TOOTH);
+  cap(49.2, 15.4, 49.0, 16.6, 0.8, 0.45, TOOTH);
+  cap(45.4, 18.8, 45.4, 17.0, 0.85, 0.45, TOOTH);
+  // 下颌赤须
+  flameRed([[42.0, 20.8], [41.4, 23.6], [39.4, 26.2], [39.8, 28.6]], 1.7, 0.4);
+  flameRed([[43.6, 21.4], [43.6, 23.6], [42.2, 25.4]], 1.2, 0.35);
+  // 眼（黑眶 + 金白眼底 + 赤瞳竖瞳 + 高光）
+  ell(40.8, 11.7, 3.5, 2.7, OUT);
+  ell(40.9, 11.7, 2.75, 2.05, EYE_S);
+  disc(41.4, 11.8, 1.5, EYE_I);
+  put(41, 11, EYE_P); put(41, 12, EYE_P); put(42, 11, EYE_P); put(42, 12, EYE_P);
+  put(40, 11, '#ffffff'); put(40, 10, '#fff0c0'); put(43, 13, '#ffb070');
+  // 眉骨（压目凶相）+ 火焰眉
+  cap(36.2, 7.4, 44.8, 10.2, 1.35, 1.15, G_DD);
+  cap(36.6, 7.0, 44.2, 9.6, 0.8, 0.65, G_D);
+  // 耳鳍（眼后小焰）
+  poly([[35.2, 10.4], [31.6, 8.8], [32.8, 12.8], [35.4, 13.2]], F_M);
+  poly([[34.8, 10.8], [32.9, 10.0], [33.6, 12.2]], F_L);
+  // 近侧鹿角（主干 + 两叉）
+  cap(36.0, 6.8, 32.4, 4.6, 1.7, 1.45, HN_M);
+  cap(32.4, 4.6, 28.6, 3.1, 1.45, 1.15, HN_M);
+  cap(28.6, 3.1, 24.8, 2.6, 1.15, 0.95, HN_M);
+  cap(24.8, 2.6, 21.8, 3.6, 0.95, 0.5, HN_HI);
+  cap(35.8, 6.0, 32.4, 3.8, 0.85, 0.7, HN_HI);
+  cap(32.4, 3.8, 28.8, 2.4, 0.7, 0.55, HN_HI);
+  cap(30.6, 4.0, 29.4, 1.4, 1.0, 0.45, HN_HI);
+  cap(30.4, 4.0, 29.4, 1.6, 0.55, 0.32, HN_M);
+  cap(26.2, 2.8, 25.8, 1.0, 0.9, 0.4, HN_HI);
+  // 龙须（两根白须：一上卷、一垂卷）
+  bez([48.6, 13.8], [50.6, 11.8], [49.6, 8.4], WH, 0.9, 0.7);
+  bez([49.6, 8.4], [49.4, 6.6], [47.8, 6.2], WH, 0.65, 0);
+  bez([46.8, 20.8], [50.2, 22.4], [49.6, 25.4], WH, 0.9, 0.7);
+  bez([49.6, 25.4], [49.2, 26.8], [47.6, 26.4], WH, 0.65, 0);
+
+  /* ---------- 8. 栅格 → 横条矩形，外加 1px 轮廓 ---------- */
+  const rects = [];
+  for (let y = 0; y < H; y++) {
+    let x = 0;
+    while (x < W) {
+      const c = g[y * W + x];
+      if (!c) { x++; continue; }
+      let x2 = x + 1;
+      while (x2 < W && g[y * W + x2] === c) x2++;
+      rects.push(R(x, y, x2 - x, 1, c));
+      x = x2;
+    }
+  }
+  rects.push(R(2, 76, 48, 2, 'rgba(0,0,0,0.28)'));
+  return addOutline(rects, W, H, OUT);
 }

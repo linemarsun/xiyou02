@@ -87,13 +87,15 @@ function trailPointAt(trail, tt) {
   return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
 }
 
-export function updateFollower(pet, trail, dt, now = null) {
+export function updateFollower(pet, trail, dt, now = null, offset = null) {
   const n = trail.length;
   const timed = n > 0 && now != null && trail[n - 1].t != null;
   const hero = timed ? trail[n - 1] : null; // 主角当前位置（或停步位置）
   // 目标点：带时间戳 → 0.85 秒前所在位置（连续插值）；旧调用 → 第 N 个采样点
-  const target = timed ? trailPointAt(trail, now - FOLLOW_DELAY_T)
+  // offset（v0.29.5 多守护）：在目标点叠加站位偏移，多只守护同行/驻足时错开不重叠
+  const base = timed ? trailPointAt(trail, now - FOLLOW_DELAY_T)
     : n > 0 ? (n > LEGACY_DELAY ? trail[n - LEGACY_DELAY] : trail[0]) : { x: pet.x, y: pet.y };
+  const target = offset ? { x: base.x + (offset.x || 0), y: base.y + (offset.y || 0) } : base;
   const dx = target.x - pet.x, dy = target.y - pet.y;
   const d = Math.hypot(dx, dy);
   // 贴速随行策略：落后远时加速收敛（≤1.5×主角速），贴近后步长 = 目标点位移本身。

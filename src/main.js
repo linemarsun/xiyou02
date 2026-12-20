@@ -5,7 +5,7 @@ import { buildWorld, isBlocked, exitAt, inBattleZone, rollEncounter } from './co
 import { makeActor, makeFollower, moveActor, seekVector, updateFollower, pushTrail, PET_FRAME_T } from './core/actors.js';
 import {
   makeHeroState, makePetState, makeGuardian, grantGodGuardian, monsterAt, startBattle, command, battleTick, endBattle,
-  SKILL, ITEMS, useItem, gainXp, FEED,
+  SKILL, ITEMS, MONSTERS, useItem, gainXp, FEED, MAX_ACTIVE_GUARDS,
 } from './core/battle.js';
 import { SHOPS, goodsLabel, buyItem } from './core/shop.js';
 import { makeQuestBook, onKills, npcQuestAction, deliverQuest, acceptQuest, questById, questDestination, planQuestRoute, questRows } from './core/quest.js';
@@ -21,7 +21,7 @@ import { drawHUD, buildMinimap, ACTION_BAR, drawDialog, drawPersonPanel, drawBag
 import { drawSectPanel, SECT_JOIN_BTN, sectCardRect, sectCardState, attrPlusRect } from './render/ui.js';
 import {
   drawBankPanel, bankBtnRect, bankBtnAction, drawPawnPanel, PAWN_TAB, pawnRowRect, pawnColRowRect, PAWN_PAGE, pawnPageCount,
-  GUARD_PAGE, GUARD_PER_PAGE, guardPageCount, guardReleaseRect,
+  GUARD_PAGE, GUARD_PER_PAGE, guardPageCount, guardReleaseRect, guardToggleRect,
 } from './render/ui.js';
 import { deposit, withdraw, sellItem, storeItem, takeItem, stayInn, defeatLoss, innCost, bagEntries, storageEntries } from './core/economy.js';
 import { drawSectTaskPanel, SECTTASK_BTN, drawSectTracker, sectTrackerRect } from './render/ui.js';
@@ -79,10 +79,11 @@ let npcs = [];
 
 const backdropCv = makeSprite(normalize(paintTitleBackdrop(), 0, 0));
 
-// 长期状态（跨地图/跨战斗）：守护栏 roster，出战守护 pet 直接引用 roster 元素
+// 长期状态（跨地图/跨战斗）：守护栏 roster；activeGuards 为出战守护数组（v0.29.5 多守护出战，最多 MAX_ACTIVE_GUARDS 只）
+// pet 始终指向 activeGuards[0]（兼容既有单守护引用），G.pets 指向完整出战列表
 const hero = Object.assign(makeActor(0, 0, 'up'), makeHeroState('剑侠客'));
-let roster = [makeGuardian('monkey', '猴精', 1), makeGuardian('jiaolong', '蛟龙', 1)];
-let activeGuard = 0;
+let roster = [makeGuardian('monkey', '猴精', 1), makeGuardian('jiaolong', '神龙', 1)];
+let activeGuards = [roster[0]];
 let pet = attachActorFields(roster[0], 0, 0);
 // 角色创建页当前选择（v0.26.0：种族 → 角色）与立绘预览
 let sel = { race: 'ren', role: 'jianxia' };
@@ -97,19 +98,53 @@ function attachActorFields(g, x, y) {
   if (g.frameT === undefined) g.frameT = PET_FRAME_T;   // 旧存档 / 新守护补步频字段（放慢行走帧）
   return g;
 }
-// 切换出战守护
-function switchGuardian(i) {
-  if (!roster[i] || roster[i] === pet) return { ok: false, msg: '' };
-  pet = attachActorFields(roster[i], hero.x + 26, hero.y + 10);
-  activeGuard = i;
+// 同步出战守护列表（过滤失效引用、封顶 5 只、至少留 1 只）与单守护兼容引用
+function syncActiveGuards() {
+  activeGuards = activeGuards.filter((g, i) => roster.includes(g) && activeGuards.indexOf(g) === i).slice(0, MAX_ACTIVE_GUARDS);
+  if (!activeGuards.length && roster.length) activeGuards = [roster[0]];
+  pet = activeGuards[0];
   G.pet = pet;
-  trail.length = 0;
-  return { ok: true, msg: `${pet.name}（Lv.${pet.lv}）出战！` };
+  G.pets = activeGuards;
+}
+// 出战守护相对主角的站位偏移（最多 5 席：左右前后错开，随行与驻足都不重叠）
+const GUARD_OFFSETS = [
+  { x: 26, y: 10 }, { x: -26, y: 14 }, { x: 42, y: 24 }, { x: -40, y: 28 }, { x: 8, y: 34 },
+];
+function guardOffset(i) { return GUARD_OFFSETS[Math.min(i, GUARD_OFFSETS.length - 1)]; }
+// 把出战守护按站位偏移排到主角身旁
+function placeGuardsNearHero(hx, hy) {
+  activeGuards.forEach((g, i) => {
+    const o = guardOffset(i);
+    attachActorFields(g, hx + o.x, hy + o.y);
+    g.x = hx + o.x; g.y = hy + o.y;
+    g.dir = 'down'; g.state = 'idle'; g.animT = 0; g.restT = 0;
+  });
+}
+function isGuardActive(g) { return activeGuards.includes(g); }
+// 出战 / 下阵切换（v0.29.5：可多只同时出战，上限 5 只对应五个宠物席；至少保留 1 只）
+function toggleGuardian(i) {
+  const g = roster[i];
+  if (!g) return { ok: false, msg: '' };
+  const at = activeGuards.indexOf(g);
+  if (at >= 0) {
+    if (activeGuards.length <= 1) return { ok: false, msg: '至少保留一只守护出战。' };
+    activeGuards.splice(at, 1);
+    syncActiveGuards();
+    return { ok: true, msg: `${g.name}（Lv.${g.lv}）已下阵。` };
+  }
+  if (activeGuards.length >= MAX_ACTIVE_GUARDS) return { ok: false, msg: `最多同时出战 ${MAX_ACTIVE_GUARDS} 只守护（对应五个宠物席），请先让一只下阵。` };
+  const o = guardOffset(activeGuards.length);
+  attachActorFields(g, hero.x + o.x, hero.y + o.y);
+  g.x = hero.x + o.x; g.y = hero.y + o.y;
+  g.dir = 'down'; g.state = 'idle'; g.animT = 0; g.restT = 0;
+  activeGuards.push(g);
+  syncActiveGuards();
+  return { ok: true, msg: `${g.name}（Lv.${g.lv}）出战！` };
 }
 
 const G = {
   get world() { return world; },
-  sprites, hero, pet, npcs, chat,
+  sprites, hero, pet, pets: activeGuards, npcs, chat,
   cam: { x: 0, y: 0 },
   keys: new Set(),
   mouse: { x: 0, y: 0, inside: false },
@@ -302,7 +337,9 @@ function saveGame() {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       name: hero.name, map: world.id, x: hero.x, y: hero.y, dir: hero.dir,
-      roster: roster.map(g => ({ ...g })), activeGuard,
+      roster: roster.map(g => ({ ...g })),
+      activeGuards: activeGuards.map(g => roster.indexOf(g)).filter(i => i >= 0),
+      activeGuard: activeGuards[0] ? roster.indexOf(activeGuards[0]) : 0,
       lv: hero.lv, xp: hero.xp, hp: hero.hp, mp: hero.mp,
       gold: hero.gold, items: hero.items, weapon: hero.weapon, gear: hero.gear || null, quests: hero.quests,
       race: hero.race, role: hero.role, sect: hero.sect, attrs: hero.attrs, points: hero.points, // v0.26.0 三界归宗
@@ -339,25 +376,30 @@ function applySave(save) {
   roster = Array.isArray(save.roster) && save.roster.length
     ? save.roster.map(g => attachActorFields(Object.assign(makeGuardian(g.id, g.name, g.lv), g), save.x, save.y))
     : [makeGuardian('monkey', '猴精', 1)];
-  activeGuard = Math.min(save.activeGuard || 0, roster.length - 1);
-  // 神兽赠礼迁移（v0.29.3）：旧存档守护栏无蛟龙则补送一只随人物等级的蛟龙，幂等
+  // 旧档守护名同步（v0.29.4 改名）：蛟龙 → 神龙
+  for (const g of roster) if (g.id === 'jiaolong' && g.name === '蛟龙') g.name = '神龙';
+  // 神兽赠礼迁移：旧存档守护栏无神龙则补送一只随人物等级的神龙，幂等
   const godGift = grantGodGuardian(roster, hero.lv);
   if (godGift.granted) {
     roster = godGift.roster.map(g => attachActorFields(g, save.x, save.y));
-    pushMsg('【守护】东海祥云入梦——神兽「蛟龙」认主而来，已入守护栏！', '#7ae0d8');
-    activeGuard = Math.min(activeGuard, roster.length - 1);
+    pushMsg('【守护】东海祥云入梦——神兽「神龙」认主而来，已入守护栏！', '#7ae0d8');
     saveGame();
   }
-  pet = roster[activeGuard];
-  G.pet = pet;
+  // 出战守护（v0.29.5 多守护）：新档读 activeGuards 索引列表；旧档只有 activeGuard 单只，按单只迁移
+  let idxs = Array.isArray(save.activeGuards) ? save.activeGuards : [save.activeGuard || 0];
+  idxs = idxs.filter((i, k) => Number.isInteger(i) && i >= 0 && i < roster.length && idxs.indexOf(i) === k).slice(0, MAX_ACTIVE_GUARDS);
+  if (!idxs.length) idxs = [Math.min(save.activeGuard || 0, roster.length - 1)];
+  activeGuards = idxs.map(i => roster[i]);
+  syncActiveGuards();
   // 旧版本存档（长安城格局已改）直接落回出生点；落点被阻挡时同样兜底
   const stale = save.v !== VERSION;
   switchMap(save.map || 'changan', stale ? undefined : save.x, stale ? undefined : save.y, save.dir);
   if (isBlocked(world, Math.floor(hero.x / TILE), Math.floor(hero.y / TILE))) {
     hero.x = world.spawn.x; hero.y = world.spawn.y; hero.dir = world.spawn.dir;
-    pet.x = hero.x + 26; pet.y = hero.y + 10;
     centerCam(true);
   }
+  placeGuardsNearHero(hero.x, hero.y);
+  trail.length = 0;
 }
 
 /* ---------- 状态机 ---------- */
@@ -389,14 +431,14 @@ function startGame(name, fromSave) {
     Object.assign(hero, makeHeroState(hero.name, { race: sel.race, role: sel.role }));
     hero.bank = 0; hero.storage = {}; hero.tasks = null; // 新档清空钱庄存款 / 当铺寄存 / 师门差事簿（v0.27-0.28；hero 为长寿命对象需显式重置）
     hero.quests = makeQuestBook();
-    roster = [makeGuardian('monkey', '猴精', 1), makeGuardian('jiaolong', '蛟龙', 1)];
-    activeGuard = 0;
-    pet = attachActorFields(roster[0], world ? world.petSpawn.x : 0, world ? world.petSpawn.y : 0);
-    attachActorFields(roster[1], world ? world.petSpawn.x + 14 : 0, world ? world.petSpawn.y + 8 : 0); // 神兽蛟龙同赠
-    G.pet = pet;
+    roster = [makeGuardian('monkey', '猴精', 1), makeGuardian('jiaolong', '神龙', 1)];
+    activeGuards = [roster[0], roster[1]];   // 新档：猴精 + 神兽神龙同时出战（v0.29.5 可多只出战）
+    attachActorFields(roster[0], 0, 0);
+    attachActorFields(roster[1], 0, 0);
+    syncActiveGuards();
     switchMap('changan');
     hero.x = world.spawn.x; hero.y = world.spawn.y; hero.dir = world.spawn.dir;
-    pet.x = world.petSpawn.x; pet.y = world.petSpawn.y;
+    placeGuardsNearHero(hero.x, hero.y);
   }
   leaveSelect();
   state = 'game';
@@ -404,7 +446,7 @@ function startGame(name, fromSave) {
   centerCam(true);
   pushMsg('【系统】欢迎来到「' + (world.name || '长安城') + '」，' + hero.name + '（Lv.' + hero.lv + '）！', '#f4df9a');
   if (!fromSave) {
-    pushMsg('【系统】守护·猴精 已随行。出城历练，战斗中可捕捉妖物扩充守护栏！', '#8ae08a');
+    pushMsg('【系统】守护·猴精 与 神兽·神龙 已随行（同时最多出战 5 只守护）。出城历练，战斗中可捕捉妖物扩充守护栏！', '#8ae08a');
     pushMsg('【系统】WASD/方向键移动，或点击地面 / NPC / 城门自动寻路；按 M 或点小地图看天下舆图；按 H 或点「说明」看玩法说明。', '#d8ccb0');
     pushMsg('【系统】长安三座城门皆可出城：东门春明门、南门明德门通长安东郊；西门金光门通傲来国渡口（东岙栈桥再往花果山）。', '#d8ccb0');
     const sj = sectOf(hero);
@@ -425,7 +467,7 @@ function enterBattle(enemyDefs, forcedRng, direct = false) {
   clearPath();
   const enemies = enemyDefs.map(d => ({ ...monsterAt(d.id, d.lv), boss: !!d.boss }));
   const begin = () => {
-    battle = startBattle(hero, pet, enemies, (Date.now() % 100000) | 0);
+    battle = startBattle(hero, activeGuards, enemies, (Date.now() % 100000) | 0);
     if (forcedRng) battle.rng = forcedRng;
     G.targeting = null;
     state = 'battle';
@@ -435,7 +477,7 @@ function enterBattle(enemyDefs, forcedRng, direct = false) {
 }
 
 function finishBattle() {
-  const ups = endBattle(battle, hero, pet);
+  const ups = endBattle(battle, hero, activeGuards);
   if (battle.phase === 'win') {
     pushMsg('【战斗】胜利！经验 +' + battle.rewards.xp + '，银两 +' + battle.rewards.gold + ' 文。', '#f4df9a');
     for (const u of ups) {
@@ -476,17 +518,21 @@ function finishBattle() {
     pushMsg('【系统】你在长安客栈醒来，掌柜的差人把你抬了回来……' + (lost > 0 ? `（遗失随身银两 ${lost} 文，钱庄存款无虞）` : ''), '#9a8a60');
     switchMap('changan');
     hero.x = 8.5 * TILE; hero.y = 13 * TILE; hero.dir = 'up';
-    pet.x = hero.x + 26; pet.y = hero.y + 10;
+    placeGuardsNearHero(hero.x, hero.y);
+    trail.length = 0;
     centerCam(true);
   }
   // 捕获的守护入库
   if (battle.captured) {
     const c = battle.captured;
     roster.push(attachActorFields(makeGuardian(c.id, c.name, c.lv), hero.x + 30, hero.y + 12));
-    pushMsg('【守护】' + c.name + '（Lv.' + c.lv + '）加入守护栏！', '#8ae08a');
+    pushMsg('【守护】' + c.name + '（Lv.' + c.lv + '）加入守护栏！可在守护栏点「出战」令其同行（最多 ' + MAX_ACTIVE_GUARDS + ' 只）。', '#8ae08a');
   }
   // 倒地的守护战后喘过气来（v0.26.0 修复：此前无守护参战时敌人血量会被回写进守护）
-  if (battle.petRevived && pet) pushMsg('【守护】' + pet.name + ' 喘过气来，恢复了三成气血。', '#8ae08a');
+  if (battle.petRevived) {
+    const names = battle.petRevivedNames && battle.petRevivedNames.length ? battle.petRevivedNames.join('、') : (pet ? pet.name : '守护');
+    pushMsg('【守护】' + names + ' 喘过气来，恢复了三成气血。', '#8ae08a');
+  }
   fadeTo(() => {
     battle = null;
     G.targeting = null;
@@ -1055,11 +1101,11 @@ canvas.addEventListener('mousedown', e => {
         const r = guardRowRect(i);
         if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) {
           // 放生（非出战守护；连点两次确认，v0.27.0）
-          if (roster[gi] !== pet && inR(guardReleaseRect(i))) {
+          if (!isGuardActive(roster[gi]) && inR(guardReleaseRect(i))) {
             if (G.guardRelease !== gi) { G.guardRelease = gi; pushMsg(`【守护】再点一次「确认放生」，${roster[gi].name} 便回归山林（不可撤销）。`, '#ffb44a'); return; }
             const name = roster[gi].name;
             roster.splice(gi, 1);
-            if (activeGuard > gi) activeGuard -= 1;
+            syncActiveGuards();
             G.guardRelease = null;
             G.guardPage = Math.min(page, guardPageCount(roster.length) - 1);
             pushMsg(`【守护】${name} 回归山林，从此江湖不见。`, '#9a8a60');
@@ -1067,18 +1113,20 @@ canvas.addEventListener('mousedown', e => {
             return;
           }
           G.guardRelease = null;
-          if (roster[gi] === pet) {
-            // 点击出战中的守护 = 喂养（10 文 +3 亲密 +2 忠诚）
-            if (hero.gold < FEED.cost) { pushMsg(`【守护】喂养需 ${FEED.cost} 文，银两不足。`, '#9a8a60'); return; }
-            hero.gold -= FEED.cost;
-            const g = roster[gi];
-            g.intimacy = Math.min(100, (g.intimacy || 0) + FEED.intimacy);
-            g.loyalty = Math.min(100, (g.loyalty == null ? 80 : g.loyalty) + FEED.loyalty);
-            pushMsg(`【守护】给${g.name}喂了些鲜果，亲密 +${FEED.intimacy}、忠诚 +${FEED.loyalty}。`, '#8ae08a');
-          } else {
-            const res = switchGuardian(gi);
-            if (res.ok) pushMsg('【守护】' + res.msg, '#8ae08a');
+          // 出战 / 下阵按钮（v0.29.5 多守护出战：每行独立切换，最多 5 只）
+          if (inR(guardToggleRect(i))) {
+            const res = toggleGuardian(gi);
+            if (res.msg) pushMsg('【守护】' + res.msg, res.ok ? '#8ae08a' : '#ffb44a');
+            saveGame();
+            return;
           }
+          // 点击行主体 = 喂养（10 文 +3 亲密 +2 忠诚）
+          if (hero.gold < FEED.cost) { pushMsg(`【守护】喂养需 ${FEED.cost} 文，银两不足。`, '#9a8a60'); return; }
+          hero.gold -= FEED.cost;
+          const g = roster[gi];
+          g.intimacy = Math.min(100, (g.intimacy || 0) + FEED.intimacy);
+          g.loyalty = Math.min(100, (g.loyalty == null ? 80 : g.loyalty) + FEED.loyalty);
+          pushMsg(`【守护】给${g.name}喂了些鲜果，亲密 +${FEED.intimacy}、忠诚 +${FEED.loyalty}。`, '#8ae08a');
           saveGame();
           return;
         }
@@ -1269,7 +1317,7 @@ function frame(now) {
     else if (G.panel === 'bag') drawBagPanel(ctx, hero);
     else if (G.panel === 'shop') drawShopPanel(ctx, G);
     else if (G.panel === 'quest') drawQuestPanel(ctx, hero.quests || makeQuestBook());
-      else if (G.panel === 'guardians') drawGuardiansPanel(ctx, roster, pet, G);
+      else if (G.panel === 'guardians') drawGuardiansPanel(ctx, roster, activeGuards, G);
       else if (G.panel === 'bank') drawBankPanel(ctx, hero);          // v0.27.0 钱庄 / 当铺
       else if (G.panel === 'pawn') drawPawnPanel(ctx, hero, G);
       else if (G.panel === 'help') drawHelpPanel(ctx, { helpTab: G.helpTab, helpPage: G.helpPage, mouse: G.mouse }); // v0.29.0 玩法说明
@@ -1367,7 +1415,8 @@ function updateGame(dt) {
 }
 
 function updateWorldTick(dt) {
-  updateFollower(pet, trail, dt, G.time);
+  // 多守护出战（v0.29.5）：按出战顺序叠加站位偏移 + 轻微跟随时延，随行/驻足都错开不重叠
+  activeGuards.forEach((g, i) => updateFollower(g, trail, dt, G.time - i * 0.12, guardOffset(i)));
   for (const n of npcs) n.animT += dt;
   // 转场中冻结世界（防重复触发/镜头漂移）
   if (fadePhase) return;
@@ -1410,7 +1459,7 @@ function fadeTo(cb) {
 if (qs.get('debug') === '1') {
   const st = qs.get('state') || 'title';
   // 调试探针：供自动化读取主角 / 守护位置与足迹（验证随行平滑等运动学问题，不落盘）
-  window.__dbg = { get hero() { return hero; }, get pet() { return pet; }, get trail() { return trail; } };
+  window.__dbg = { get hero() { return hero; }, get pet() { return pet; }, get pets() { return activeGuards; }, get roster() { return roster; }, get trail() { return trail; } };
   if (st === 'select') {
     toSelect();
     nameInput.value = qs.get('name') || '';
@@ -1510,6 +1559,8 @@ if (qs.get('debug') === '1') {
       if (qs.get('mp')) hero.mp = parseInt(qs.get('mp'), 10) || hero.mp;
     }
     switchMap(qs.get('zone') || 'east');
+    // 调试 pets=N / petid=：预置的额外宠物与真实出战守护合计不超过 5 席，有预置时只保留首只出战守护
+    if (qs.get('pets') || qs.get('petid')) { activeGuards = activeGuards.slice(0, 1); syncActiveGuards(); }
     enterBattle([
       { id: qs.get('e1') || 'treant', lv: parseInt(qs.get('lv1') || '1', 10) || 1, boss: qs.get('boss') === '1' },
       { id: qs.get('e2') || 'wildDog', lv: 1 },
@@ -1525,6 +1576,8 @@ if (qs.get('debug') === '1') {
       for (let i = 0; i < team; i++) battle.units.push(mkUnit('ally', mates[i][0], 2, mates[i][1], 'char'));
       const pets = Math.min(4, parseInt(qs.get('pets') || '0', 10) || 0);
       const petList = [['monkey', '猴精'], ['wildDog', '野狗'], ['toad', '蛤蟆精'], ['turtle', '海龟']];
+      const petId = qs.get('petid');
+      if (petId && MONSTERS[petId]) petList.unshift([petId, MONSTERS[petId].name]); // 调试：指定首个宠物精灵（如 pets=1&petid=jiaolong）
       for (let i = 0; i < pets; i++) battle.units.push(mkUnit('ally', petList[i][0], 1, petList[i][1], 'pet'));
       const foes = Math.min(8, parseInt(qs.get('foes') || '0', 10) || 0);
       // 人形怪 → 人物排 / 兽类 → 宠物排（与 core defaultRole 一致）
