@@ -1,5 +1,7 @@
-// 剑侠客像素画师 v3 —— 大话西游3 端游第一人气角色（2026 精修重绘版）
-// 24×52（约 1:4.5 头身），三阶明暗 + 自动外轮廓（addOutline）+ 发丝/衣褶/佩剑/玉坠；
+// 剑侠客像素画师 v4 —— 大话西游3 端游第一人气角色（2× 高密度重制版）
+// 48×104（2× 精细网格，约 1:4.5 头身），三阶明暗 + 自动外轮廓（addOutline）+ 发丝/衣褶/佩剑/玉坠；
+// 画笔 P 采用半格坐标：源码坐标不变（0.5 步长 = 精细网格 1px），输出自动翻倍到 48×104 网格，
+// 同样的形状在同等显示尺寸下像素密度翻倍，格子更细、五官与服饰细节更清晰。
 // 通过 ov.role 叠加职业造型（守门兵/官服/僧袍/女装/布衣/掌柜/书生/铁匠/镖师/道士/斗笠/胡商/将军），
 // 换装覆盖色键与旧版兼容：hair/hairHi/hairDark/skin/skinDark/eye/bandRed/bandRedDark/robe/robeDark/robeHi/
 // beltBlue/beltBlueHi/boot/bootHi/hiltGold/sheath/sheathDark/tassel
@@ -8,12 +10,12 @@
 import { R, tintHex, addOutline } from './pixel.js';
 import { PAL } from './constants.js';
 
-export const HERO_W = 24;
-export const HERO_H = 52;
+export const HERO_W = 48;
+export const HERO_H = 104;
 
 const OUT = '#17131c';
-const BROW = '#4a3526';
-const LIP = '#bb6355';
+const BROW = '#382a1e';   // 加深眉色，战斗/场景小尺寸下眉眼依然分明
+const LIP = '#aa5348';    // 唇色更饱和
 const SOLE = '#0d0d13';
 const LEATHER = '#5e3d24';
 const LEATHER_D = '#3a2514';
@@ -28,7 +30,8 @@ function carrySword(ov) {
 // 布衣职业：素髻 + 无飘带
 const COMMON_ROLES = new Set(['vendor', 'smith', 'doctor', 'pawnbroker', 'matchmaker', 'dancer', 'shrinekeeper']);
 
-const P = (o, x, y, w, h, c) => { const r = R(x, y, w, h, c); if (r) o.push(r); };
+// 半格坐标画笔：坐标/宽高 ×2 输出到精细网格（0.5 步长 = 网格 1px，可画发丝/睫毛级细节）
+const P = (o, x, y, w, h, c) => { const r = R(x * 2, y * 2, w * 2, h * 2, c); if (r) o.push(r); };
 
 // 派生色：只给基色即可得到亮/暗阶（ov 中显式给出的优先）
 function pal(ov) {
@@ -147,9 +150,9 @@ function head(dir, lift, C, ov) {
     // 眉
     P(o, 9, 11 + L, 2, 1, BROW);
     P(o, 13, 11 + L, 2, 1, BROW);
-    // 眼（2×2 深瞳 + 高光 + 虹膜反光 + 卧蚕影）
-    P(o, 9, 12 + L, 2, 2, C.eye);
-    P(o, 13, 12 + L, 2, 2, C.eye);
+    // 眼（加高半格的大眼：深瞳 + 眼白 + 高光 + 虹膜反光 + 卧蚕影）
+    P(o, 9, 12 + L, 2, 2.25, C.eye);
+    P(o, 13, 12 + L, 2, 2.25, C.eye);
     P(o, 9, 12 + L, 1, 1, '#ffffff');
     P(o, 13, 12 + L, 1, 1, '#ffffff');
     P(o, 10, 13 + L, 1, 1, '#3d4c6e');
@@ -258,7 +261,7 @@ function head(dir, lift, C, ov) {
     P(o, 7, 10 + L, 3, 1, BROW);
     P(o, 5, 10 + L, 2, 1, C.skinDark);
     P(o, 5, 11 + L, 7, 2, C.skin);
-    P(o, 6, 11 + L, 2, 2, C.eye);
+    P(o, 6, 11 + L, 2, 2.25, C.eye);
     P(o, 6, 11 + L, 1, 1, '#ffffff');
     P(o, 7, 12 + L, 1, 1, '#3d4c6e');
     P(o, 4, 12 + L, 1, 2, C.skinHi);
@@ -819,6 +822,131 @@ function roleOverlay(dir, o, C, ov, sw) {
   const role = ov.role;
   if (!role) return;
   switch (role) {
+    case 'xiaoyao': {
+      // 逍遥生：黛青方巾 + 月白广袖长袍 + 玉绦带 + 折扇——与剑侠客（紧袖束发金冠背剑）完全不同的造型结构
+      const INK = ov.cap || '#2e3440';                 // 方巾黛青
+      const INK2 = tintHex(INK, 1.18), INKD = tintHex(INK, 0.72), INKH = tintHex(INK, 1.45);
+      const JADE = '#6fbf9f', JADEHI = '#a6e6c8';      // 玉绦
+      const PAPER = '#e2d2a8', STICK = '#8a6a3e';      // 折扇扇面 / 扇骨
+      if (dir === 'down') {
+        // 书生方巾（盖住金冠与额带）：平顶折檐 + 玉帽正 + 双垂带随 rib 摆动
+        P(o, 10, 0.5, 4, 1.5, INK);
+        P(o, 10, 0.5, 2, 0.5, INKH);
+        P(o, 8, 1.5, 8, 1.75, INK);
+        P(o, 7, 3.25, 10, 3.5, INK2);
+        P(o, 8, 3.5, 3, 0.5, INKH);
+        P(o, 14, 5, 2, 0.75, INKD);
+        P(o, 6.5, 6.75, 11, 2.25, INKD);
+        P(o, 7, 6, 10, 0.75, INKD);
+        P(o, 11.5, 3.75, 1.5, 1.5, JADE);            // 帽正玉片
+        P(o, 11.75, 4, 0.5, 0.5, JADEHI);
+        P(o, 16.5, 6.5, 1.5, 4.5 + sw, C.bandRed);  // 右垂带
+        P(o, 16.5, 6.5, 0.5, 4.5 + sw, C.bandRedHi);
+        P(o, 5.5, 6.5, 1, 3, C.bandRedDark);         // 左短带
+        P(o, 6, 9, 1.5, 2, C.hair); P(o, 16, 9, 1.5, 2, C.hair); // 鬓发
+        // 广袖（盖住原紧袖）：肩袖 + 垂坠袖口 + 袖缘
+        P(o, 1.5, 17.5, 4.5, 4.5, C.robe);
+        P(o, 0.5, 21, 5.5, 5.5, C.robeDark);
+        P(o, 0, 25.5, 6.5, 7.5, C.robe);
+        P(o, 0, 32, 6.5, 0.75, C.beltBlue);
+        P(o, 2, 27, 0.5, 5, C.robeDark);
+        P(o, 2.25, 32.75, 2.5, 2, C.skin);           // 左手露袖
+        const ry = sw;
+        P(o, 17.5, 17.5, 4.5, 4.5, C.robeDark);
+        P(o, 18, 21 + ry, 5.5, 5.5, C.robe);
+        P(o, 17.5, 25.5 + ry, 6.5, 7.5, C.robeDark);
+        P(o, 17.5, 32 + ry, 6.5, 0.75, C.beltBlue);
+        P(o, 21.5, 27 + ry, 0.5, 5, C.robeHi);
+        P(o, 20.25, 32.75 + ry, 2.5, 2, C.skin);     // 右手露袖
+        // 右手折扇：合拢垂持，扇骨分缕 + 扇坠
+        P(o, 19.5, 34 + ry, 3, 7, PAPER);
+        P(o, 20.5, 34 + ry, 0.5, 7, STICK);
+        P(o, 19.5, 40 + ry, 3, 1, STICK);
+        P(o, 20.25, 41 + ry, 1, 2, C.tassel);
+        // 玉绦腰扣（替换金扣）+ 绦穗
+        P(o, 11, 26, 2, 2, JADE);
+        P(o, 11, 26, 1, 1, JADEHI);
+        P(o, 11.5, 28, 1, 3.5, C.tassel);
+        P(o, 12.75, 28, 0.5, 2.5, C.beltBlueDark);
+        // 长袍下摆（盖住裤腿，双开衩露靴）：受光 / 中缝 / 摆缘
+        P(o, 3.5, 36, 17, 10, C.robe);
+        P(o, 3.5, 36, 0.75, 10, C.robeDark);
+        P(o, 19.75, 36, 0.75, 10, C.robeDark);
+        P(o, 11.5, 38, 0.75, 8, C.robeDark);
+        P(o, 5.5, 37, 0.75, 8, C.robeHi);
+        P(o, 9, 37, 0.5, 7, C.robeHi);
+        P(o, 6.5, 44, 0.5, 2, C.robeDark);
+        P(o, 15, 44, 0.5, 2, C.robeDark);
+        P(o, 3.5, 45.25, 17, 0.75, C.robeDeep);
+      } else if (dir === 'up') {
+        // 巾后：素面顶 + 系结双垂带
+        P(o, 9, 1, 6, 2, INK);
+        P(o, 9, 1, 3, 0.5, INKH);
+        P(o, 7.5, 3, 9, 3.5, INK2);
+        P(o, 6.5, 6.5, 11, 2.5, INKD);
+        P(o, 11, 6.5, 2, 1.5, C.bandRedHi);          // 系结
+        P(o, 9, 8, 1.5, 5 + sw, C.bandRed);
+        P(o, 13, 8, 1.5, 5 + sw, C.bandRedDark);
+        // 广袖背影
+        P(o, 1.5, 17.5, 4.5, 4.5, C.robe);
+        P(o, 0.5, 21, 5.5, 5.5, C.robeDark);
+        P(o, 0, 25.5, 6, 7, C.robe);
+        P(o, 0, 31.5, 6, 0.75, C.beltBlue);
+        P(o, 17, 17.5, 4.5, 4.5, C.robeDark);
+        P(o, 16.5, 21, 5.5, 5.5, C.robe);
+        P(o, 17.5, 25.5, 6, 7, C.robeDark);
+        P(o, 17.5, 31.5, 6, 0.75, C.beltBlue);
+        // 背后别扇（扇尾露出）
+        P(o, 12.5, 20, 2.5, 4, PAPER);
+        P(o, 13.25, 20, 0.5, 4, STICK);
+        P(o, 12.5, 23.5, 2.5, 0.75, STICK);
+        // 腰绦活结 + 双垂穗
+        P(o, 10.5, 26, 3, 2, C.beltBlue);
+        P(o, 11, 26.25, 2, 0.75, C.beltBlueHi);
+        P(o, 9, 28, 1.5, 5, C.tassel);
+        P(o, 12.5, 28, 1.5, 4, C.beltBlueDark);
+        // 长袍下摆背面
+        P(o, 3.5, 36, 17, 10, C.robe);
+        P(o, 3.5, 36, 0.75, 10, C.robeDark);
+        P(o, 19.75, 36, 0.75, 10, C.robeDark);
+        P(o, 11.5, 36, 0.75, 9.5, C.robeDark);
+        P(o, 8, 37, 0.75, 7, C.robeHi);
+        P(o, 3.5, 45.25, 17, 0.75, C.robeDeep);
+      } else {
+        // 侧面（朝左）：巾侧檐 + 后垂带 + 大袖垂摆 + 手前折扇 + 袍摆前衩
+        P(o, 8, 1, 6, 1.5, INK);
+        P(o, 8, 1, 3, 0.5, INKH);
+        P(o, 7, 2.5, 8, 1.75, INK);
+        P(o, 7, 3, 9, 4, INK2);
+        P(o, 5, 6.5, 9, 0.75, INKD);                 // 前檐伸出
+        P(o, 6.5, 6.75, 10.5, 2.25, INKD);
+        P(o, 14.5, 7, 1.5, 5 + sw, C.bandRed);      // 后垂带
+        P(o, 14.5, 7, 0.5, 5 + sw, C.bandRedHi);
+        P(o, 6, 9, 1, 2, C.hair);                     // 鬓发
+        // 大袖垂摆（前侧）
+        P(o, 3.5, 19.5, 6, 9, C.robe);
+        P(o, 3.5, 27.5, 6, 0.75, C.beltBlue);
+        P(o, 8.5, 19.5, 1.5, 9, C.robeDark);
+        P(o, 4.5, 22, 0.5, 5, C.robeHi);
+        P(o, 5, 28.25, 2, 2, C.skin);                 // 手
+        // 手前折扇（斜置合拢）
+        P(o, 2.25, 27, 2.5, 5.5, PAPER);
+        P(o, 3, 27, 0.5, 5.5, STICK);
+        P(o, 2.25, 31.75, 2.5, 0.75, STICK);
+        P(o, 3.25, 32.5, 0.75, 1.5, C.tassel);
+        // 腰绦玉扣
+        P(o, 8.5, 26, 2, 1.5, JADE);
+        P(o, 8.5, 26, 0.75, 0.75, JADEHI);
+        // 袍摆侧影（前衩露靴）
+        P(o, 4, 36, 13, 10, C.robe);
+        P(o, 4, 36, 0.75, 10, C.robeDark);
+        P(o, 15.75, 36, 1.25, 10, C.robeDark);
+        P(o, 6, 38, 0.75, 8, C.robeDark);
+        P(o, 7.5, 37, 0.5, 7, C.robeHi);
+        P(o, 4, 45.25, 13, 0.75, C.robeDeep);
+      }
+      break;
+    }
     case 'guard': {
       helmet(o, dir, C);
       armor(o, dir, C);
@@ -1400,6 +1528,100 @@ function beastHead(dir, o, ov, lift) {
   }
 }
 
+// ============================== 2× 半格精修层 ==============================
+// 以 0.5 步长（精细网格 1px）叠加在基础形体上：领口描金、褶线、睫毛、鼻梁、发丝等，
+// 让同样的人在高密度网格下呈现更细腻的质感。分 garment（躯干后、职业造型前）与 face（头部后、职业造型前）两批。
+function garmentGarnish(dir, o, C, ov) {
+  if (dir === 'down') {
+    // 交领白里衣缘描暗金（沿靘青领缘内侧）
+    P(o, 9, 17.5, 5.5, 0.5, C.goldDark);
+    P(o, 10, 19.5, 3.5, 0.5, C.goldDark);
+    // 腰带金扣白闪 + 扣缘暗线
+    P(o, 11.5, 26.5, 0.5, 0.5, '#fff4c8');
+    P(o, 10.75, 27.5, 2.5, 0.5, C.goldDark);
+    // 玉佩高光点
+    P(o, 11.5, 28.5, 0.5, 0.5, '#eafff4');
+    // 下摆细褶（旧褶线之间补半格细褶）
+    P(o, 9, 29.5, 0.5, 8, C.robeDark);
+    P(o, 13, 30.5, 0.5, 7, C.robeDark);
+    P(o, 17.5, 29.5, 0.5, 3, C.robeHi);
+    // 下摆摆缘提亮
+    P(o, 3.5, 38.5, 17, 0.5, tintHex(C.robeDeep, 1.18));
+  } else if (dir === 'up') {
+    // 背面：后领金线、背缝两侧受光
+    P(o, 9.5, 17.25, 5, 0.25, C.goldDark);
+    P(o, 12.5, 19.5, 0.5, 5, C.robeHi);
+    // 腰带蝴蝶结白闪
+    P(o, 11.5, 25.5, 0.5, 0.5, '#fff4c8');
+    // 下摆细褶
+    P(o, 9, 29.5, 0.5, 8, C.robeDark);
+    P(o, 13.5, 30.5, 0.5, 7, C.robeDark);
+  } else {
+    // 侧面：襟缘金线 + 袖口褶
+    P(o, 9, 15.5, 3, 0.5, C.goldDark);
+    P(o, 6.5, 22.5, 1.5, 0.5, C.robeDark);
+    P(o, 9.5, 29.5, 0.5, 7, C.robeDark);
+  }
+}
+
+function faceGarnish(dir, o, C, ov, lift) {
+  const L = lift;
+  const LID = '#141824';   // 上眼睑深线
+  if (dir === 'down') {
+    // 发顶丝光（半格细发丝，打破大色块）
+    P(o, 10, 3.5, 0.5, 2, C.hairMid);
+    P(o, 12.5, 3, 0.5, 2.5, C.hairHi);
+    P(o, 15, 4.5, 0.5, 1.5, C.hairMid);
+    P(o, 7, 4.5, 0.5, 1.5, C.hairMid);
+    P(o, 9, 5.5, 0.5, 1, C.hairHi);
+    // 金冠冠沿提亮 + 红宝石白闪
+    P(o, 9.5, 1.75, 4.5, 0.25, C.goldHi);
+    P(o, 11.5, 7.5, 0.5, 0.5, '#fff8e0');
+    // 额带上缘提亮
+    P(o, 6.5, 6.75, 11, 0.25, C.bandRedHi);
+    // 鄰角碎发
+    P(o, 5.5, 9.5, 0.5, 1.5, C.hairDark);
+    P(o, 17.5, 10, 0.5, 1.5, C.hairDark);
+    // 眉尾收尖
+    P(o, 8.5, 11, 0.5, 0.5, BROW);
+    P(o, 14.75, 11, 0.5, 0.5, BROW);
+    // 上眼睑压线（更有神）
+    P(o, 9, 11.5, 2, 0.5, LID);
+    P(o, 13, 11.5, 2, 0.5, LID);
+    // 外眼角小睫毛
+    P(o, 8.5, 12.5, 0.5, 0.5, C.eye);
+    P(o, 15, 12.5, 0.5, 0.5, C.eye);
+    // 鼻梁侧影 + 鼻尖高光
+    P(o, 11.25, 13, 0.5, 1, C.skinDark);
+    P(o, 12.75, 14.25, 0.5, 0.5, C.skinHi);
+    // 唔缝（唇下缘深色）
+    P(o, 10, 15.5, 3, 0.5, '#8e4438');
+  } else if (dir === 'up') {
+    // 后脑发丝中缝 + 发旋弧光
+    P(o, 10.5, 9.5, 0.5, 6, C.hairMid);
+    P(o, 8.5, 10.5, 1.5, 0.5, C.hairHi);
+    P(o, 13.5, 12, 1.5, 0.5, C.hairMid);
+    P(o, 9, 14.5, 0.5, 1.5, C.hairMid);
+    // 金冠沿 + 额带后缘
+    P(o, 9.5, 1.75, 4.5, 0.25, C.goldHi);
+    P(o, 7, 7.75, 10, 0.25, C.bandRedHi);
+  } else {
+    // 侧脸：鼻尖微凸 + 唇缝 + 眼睑
+    P(o, 6, 10.5, 2, 0.5, LID);
+    P(o, 3.75, 12.5, 0.5, 0.5, C.skinHi);
+    P(o, 5, 13.5, 2, 0.5, '#8e4438');
+    P(o, 8.5, 15, 3.5, 0.5, C.skinDark);   // 颌缘
+    // 发丝：后脑发束竖纹 + 顶发丝光
+    P(o, 13, 9.5, 0.5, 4, C.hairMid);
+    P(o, 14.5, 11.5, 0.5, 2.5, C.hairDark);
+    P(o, 8.5, 3.5, 0.5, 2, C.hairHi);
+    P(o, 10.5, 4.5, 0.5, 1.5, C.hairMid);
+    // 金冠沿 + 鄰角碎发
+    P(o, 9.5, 1.75, 4.5, 0.25, C.goldHi);
+    P(o, 4.5, 10.5, 0.5, 1.5, C.hairDark);
+  }
+}
+
 // ============================== 组装 ==============================
 function assemble(dir, phase, ov) {
   const C = pal(ov);
@@ -1419,7 +1641,9 @@ function assemble(dir, phase, ov) {
     if (isGen) cape(o, 'down', C, '#8e2a24', '#b8423a', '#5e1a16');
     legsDown(o, C, stance);
     torsoDown(o, C, sway, rib, sword);
+    garmentGarnish(dir, o, C, ov);
     o.push(...head(dir, lift, C, ov));
+    faceGarnish(dir, o, C, ov, lift);
     if (ov.role) roleOverlay(dir, o, C, roleArg, sway);
     beastHead(dir, o, ov, lift);
     if (isGen) { helmet(o, 'down', C, { trim: C.gold }); armor(o, 'down', C, { trim: C.gold }); }
@@ -1433,6 +1657,7 @@ function assemble(dir, phase, ov) {
   } else if (dir === 'up') {
     legsDown(o, C, stance);
     torsoUp(o, C, sway, rib);
+    garmentGarnish(dir, o, C, ov);
     if (isGen) cape(o, 'up', C, '#8e2a24', '#b8423a', '#5e1a16');
     // 剑在身后：先画剑鞘再画头，避免长剑横穿后脑
     if (sword && !isGen) swordBack(o, C, rib);
@@ -1442,6 +1667,7 @@ function assemble(dir, phase, ov) {
       P(o, 18, 10, 2, 5, '#4a2f1c');
     }
     o.push(...head(dir, lift, C, ov));
+    faceGarnish(dir, o, C, ov, lift);
     if (band) {
       P(o, 10, 7, 4, 2, C.bandRed);
       P(o, 10, 7, 2, 1, C.bandRedHi);
@@ -1461,7 +1687,9 @@ function assemble(dir, phase, ov) {
     if (isGen) cape(o, 'side', C, '#8e2a24', '#b8423a', '#5e1a16');
     legsSide(o, C, stance);
     torsoSide(o, C, sway, rib);
+    garmentGarnish(dir, o, C, ov);
     o.push(...head(dir, lift, C, ov));
+    faceGarnish(dir, o, C, ov, lift);
     if (band) {
       P(o, 17, 8 + rib, 1, 3, C.bandRed);
       P(o, 18, 10 + rib, 2, 3, C.bandRed);

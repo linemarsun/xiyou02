@@ -54,11 +54,13 @@ export function unitPos(B, unit) {
   return { x: s.x, y: s.y };
 }
 
-// 各单位基准显示高度（逻辑像素）：按原画体型语义定标，再乘纵深比例与队伍密度
+// 各单位基准显示高度（逻辑像素）：按原画体型语义定标，再乘纵深比例与队伍密度。
+// v0.29.3：2× 精细网格源后整体上调 25~40%——战斗人物更大更清楚，格子密度优势真正看得见
 const UNIT_H = {
-  hero: 60, pet: 40,
-  treant: 68, wildDog: 32, bandit: 60, seaWorm: 30, toad: 36,
-  shanxiao: 54, spider: 32, turtle: 32, monkey: 40, stoneMonkey: 62, monkeyKing: 84,
+  hero: 84, pet: 54,
+  treant: 86, wildDog: 40, bandit: 78, seaWorm: 38, toad: 46,
+  shanxiao: 68, spider: 40, turtle: 40, monkey: 50, stoneMonkey: 80, monkeyKing: 108,
+  jiaolong: 96,
 };
 // 原画头朝左的怪：镜像后朝右迎敌
 const MONSTER_MIRROR = { wildDog: true };
@@ -703,7 +705,9 @@ function drawSprite(ctx, cv, dx, dy, w, h, mirror, alpha = 1) {
   if (!cv) return;
   ctx.save();
   if (alpha < 1) ctx.globalAlpha = alpha;
-  ctx.imageSmoothingEnabled = false;
+  // 2× 精细网格源：非整数缩放下采样开平滑，避免最近邻丢行/丢细节（柔和细腻的端游质感）
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   if (mirror) {
     ctx.translate(dx + w, dy);
     ctx.scale(-1, 1);

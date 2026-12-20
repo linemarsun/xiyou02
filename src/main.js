@@ -4,7 +4,7 @@ import { VIEW_W, VIEW_H, TILE, VERSION, WORLD_ZOOM, AUTOSAVE_SEC } from './core/
 import { buildWorld, isBlocked, exitAt, inBattleZone, rollEncounter } from './core/world.js';
 import { makeActor, makeFollower, moveActor, seekVector, updateFollower, pushTrail, PET_FRAME_T } from './core/actors.js';
 import {
-  makeHeroState, makePetState, makeGuardian, monsterAt, startBattle, command, battleTick, endBattle,
+  makeHeroState, makePetState, makeGuardian, grantGodGuardian, monsterAt, startBattle, command, battleTick, endBattle,
   SKILL, ITEMS, useItem, gainXp, FEED,
 } from './core/battle.js';
 import { SHOPS, goodsLabel, buyItem } from './core/shop.js';
@@ -81,7 +81,7 @@ const backdropCv = makeSprite(normalize(paintTitleBackdrop(), 0, 0));
 
 // 长期状态（跨地图/跨战斗）：守护栏 roster，出战守护 pet 直接引用 roster 元素
 const hero = Object.assign(makeActor(0, 0, 'up'), makeHeroState('剑侠客'));
-let roster = [makeGuardian('monkey', '猴精', 1)];
+let roster = [makeGuardian('monkey', '猴精', 1), makeGuardian('jiaolong', '蛟龙', 1)];
 let activeGuard = 0;
 let pet = attachActorFields(roster[0], 0, 0);
 // 角色创建页当前选择（v0.26.0：种族 → 角色）与立绘预览
@@ -340,6 +340,14 @@ function applySave(save) {
     ? save.roster.map(g => attachActorFields(Object.assign(makeGuardian(g.id, g.name, g.lv), g), save.x, save.y))
     : [makeGuardian('monkey', '猴精', 1)];
   activeGuard = Math.min(save.activeGuard || 0, roster.length - 1);
+  // 神兽赠礼迁移（v0.29.3）：旧存档守护栏无蛟龙则补送一只随人物等级的蛟龙，幂等
+  const godGift = grantGodGuardian(roster, hero.lv);
+  if (godGift.granted) {
+    roster = godGift.roster.map(g => attachActorFields(g, save.x, save.y));
+    pushMsg('【守护】东海祥云入梦——神兽「蛟龙」认主而来，已入守护栏！', '#7ae0d8');
+    activeGuard = Math.min(activeGuard, roster.length - 1);
+    saveGame();
+  }
   pet = roster[activeGuard];
   G.pet = pet;
   // 旧版本存档（长安城格局已改）直接落回出生点；落点被阻挡时同样兜底
@@ -381,9 +389,10 @@ function startGame(name, fromSave) {
     Object.assign(hero, makeHeroState(hero.name, { race: sel.race, role: sel.role }));
     hero.bank = 0; hero.storage = {}; hero.tasks = null; // 新档清空钱庄存款 / 当铺寄存 / 师门差事簿（v0.27-0.28；hero 为长寿命对象需显式重置）
     hero.quests = makeQuestBook();
-    roster = [makeGuardian('monkey', '猴精', 1)];
+    roster = [makeGuardian('monkey', '猴精', 1), makeGuardian('jiaolong', '蛟龙', 1)];
     activeGuard = 0;
     pet = attachActorFields(roster[0], world ? world.petSpawn.x : 0, world ? world.petSpawn.y : 0);
+    attachActorFields(roster[1], world ? world.petSpawn.x + 14 : 0, world ? world.petSpawn.y + 8 : 0); // 神兽蛟龙同赠
     G.pet = pet;
     switchMap('changan');
     hero.x = world.spawn.x; hero.y = world.spawn.y; hero.dir = world.spawn.dir;

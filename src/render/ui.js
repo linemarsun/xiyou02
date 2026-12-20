@@ -126,12 +126,14 @@ export function drawHUD(ctx, G) {
 
   /* 左上：头像 + 气血法力（紧凑版 142×54） */
   panel(ctx, 4, 4, 142, 54);
-  // 头像（取精灵头部特写；新版精灵 24×52，头部在 y≈2..26）
+  // 头像（取精灵头部特写；2× 精细网格源 48×104，头部在 y≈4..56，平滑缩放保留细节）
   const headCv = S.hero['down0'];
   ctx.fillStyle = '#0d0a07';
   ctx.fillRect(8, 8, 32, 34);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(headCv, 0, 4, 48, 52, 9, 9, 30, 32.5);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(headCv, 0, 2, 24, 26, 9, 9, 30, 32.5);
   ctx.strokeStyle = PAL.uiBorderHi;
   ctx.lineWidth = 1;
   ctx.strokeRect(8.5, 8.5, 31, 33);

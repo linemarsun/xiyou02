@@ -194,7 +194,7 @@ export function drawSelect(ctx, heroIdleCv, nameText, sel = { race: 'ren', role:
   ctx.textAlign = 'left';
 
   // 立绘（左区，3.5x 放大）
-  const cx = 128, cy = 236, PS = 3.5;
+  const cx = 128, cy = 236, PS = 1.75;   // 2× 精细网格源（48×104），PS 减半保持立绘显示尺寸不变
   ctx.strokeStyle = 'rgba(201,162,39,0.5)';
   ctx.beginPath();
   ctx.ellipse(cx, cy + 12, 48, 9, 0, 0, Math.PI * 2);

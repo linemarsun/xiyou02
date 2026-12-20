@@ -36,6 +36,8 @@ export const MONSTERS = {
   monkey:  { name: '猕猴', baseHp: 70, atk: 22, def: 7, spd: 14, xp: 60, gold: 34 },
   stoneMonkey: { name: '石猴兵', baseHp: 130, atk: 26, def: 11, spd: 11, xp: 95, gold: 55 },
   monkeyKing: { name: '美猴王', baseHp: 340, atk: 32, def: 13, spd: 14, xp: 260, gold: 180 },
+  // 蛟龙：神兽守护（不出现在野外 / 不可捕捉，特殊赠予）；数值仅作图鉴与成长参照
+  jiaolong: { name: '蛟龙', baseHp: 150, atk: 24, def: 12, spd: 14, xp: 130, gold: 78 },
 };
 
 // 物品表
@@ -91,22 +93,36 @@ export const FEED = { cost: 10, intimacy: 3, loyalty: 2 };
 
 // 任意守护工厂：monkey = 猴精（初始守护）；怪物守护 id 同 MONSTERS
 export function makeGuardian(id = 'monkey', name = '猴精', lv = 1) {
+  // 神兽成长线（v0.29.3）：蛟龙基础与成长全面高于普通守护；不可捕捉，特殊赠送
+  const god = id === 'jiaolong';
+  const base = god ? { maxHp: 100, maxMp: 45, atk: 16, def: 7, spd: 14 } : PET_BASE;
+  const grow = god ? { maxHp: 20, maxMp: 7, atk: 3, def: 2, spd: 2 } : GUARDIAN_GROWTH;
   const g = {
     id, name,
     monsterId: id === 'monkey' ? null : id, // null → 用猴精多帧精灵渲染
     lv: 1, xp: 0,
     intimacy: 20, loyalty: 80, // 亲密度（0-100）/ 忠诚度（0-100）：大话守护养成核心
 
-    maxHp: PET_BASE.maxHp, maxMp: PET_BASE.maxMp, atk: PET_BASE.atk, def: PET_BASE.def, spd: PET_BASE.spd,
+    maxHp: base.maxHp, maxMp: base.maxMp, atk: base.atk, def: base.def, spd: base.spd,
   };
   for (let i = 1; i < lv; i++) {
     g.lv += 1;
-    g.maxHp += GUARDIAN_GROWTH.maxHp; g.maxMp += GUARDIAN_GROWTH.maxMp;
-    g.atk += GUARDIAN_GROWTH.atk; g.def += GUARDIAN_GROWTH.def; g.spd += GUARDIAN_GROWTH.spd;
+    g.maxHp += grow.maxHp; g.maxMp += grow.maxMp;
+    g.atk += grow.atk; g.def += grow.def; g.spd += grow.spd;
   }
   g.hp = g.maxHp;
   g.mp = g.maxMp;
   return g;
+}
+
+// 神兽赠礼（v0.29.3）：守护栏无蛟龙则补送一只随人物等级的神兽；幂等，新档与旧存档迁移共用
+export function grantGodGuardian(roster, heroLv = 1) {
+  if (roster.some(g => g.id === 'jiaolong')) return { roster, granted: false };
+  const next = roster.slice();
+  const god = makeGuardian('jiaolong', '蛟龙', Math.max(1, heroLv));  // makeGuardian 内部已按等级成长
+  god.hp = god.maxHp; god.mp = god.maxMp;
+  next.push(god);
+  return { roster: next, granted: true, guardian: god };
 }
 export function makePetState() { return makeGuardian('monkey', '猴精', 1); }
 

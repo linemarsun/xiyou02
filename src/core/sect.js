@@ -44,6 +44,20 @@ export const ROLES = {
     blurb: '白衣束发，一剑走天下',
     look: {},
   },
+  xiaoyao: {
+    id: 'xiaoyao', race: 'ren', name: '逍遥生', sex: 'm', weapon: '折扇',
+    blurb: '青衫广袖，诗酒风流',
+    look: {
+      role: 'xiaoyao', sword: false,
+      // 月白竹青的文人色系：月白长袍 + 竹青领缘/袖缘，与剑侠客（白衣剑客）、飞燕女（青翠女裠）区分
+      robeHi: '#f8f8ec', robe: '#e6ecd8', robeDark: '#c2ccae', robeDeep: '#94a084',
+      beltBlue: '#3e6a5e', beltBlueHi: '#5e8e7e', beltBlueDark: '#284840',
+      bandRed: '#3e6a5e', bandRedHi: '#5e8e7e', bandRedDark: '#284840',
+      hair: '#2a2420', hairHi: '#46403a',
+      boot: '#3a3428', bootHi: '#565040',
+      tassel: '#c9a227',
+    },
+  },
   feiyan: {
     id: 'feiyan', race: 'ren', name: '飞燕女', sex: 'f', weapon: '双刺',
     blurb: '身轻如燕，快意恩仇',

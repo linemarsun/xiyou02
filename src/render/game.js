@@ -23,7 +23,7 @@ import { dayTint } from '../core/daycycle.js';
 import { normalize, makeSprite, makeTileSprite, mirrorSprite } from './sprites.js';
 import { paintHero, HERO_W, HERO_H } from '../core/art_hero.js';
 import { paintPet, PET_W, PET_H } from '../core/art_pet.js';
-import { paintTreant, paintWildDog, paintBandit, paintShanXiao, paintSpider, paintTurtle, paintMonkey, paintStoneMonkey, paintMonkeyKing } from '../core/art_monster.js';
+import { paintTreant, paintWildDog, paintBandit, paintShanXiao, paintSpider, paintTurtle, paintMonkey, paintStoneMonkey, paintMonkeyKing, paintJiaoLong } from '../core/art_monster.js';
 import { phaseFor, dirOf, mirrored } from '../core/actors.js';
 
 // NPC 换装表（复用剑侠客骨架；role 驱动职业造型：盔甲/官帽/袈裟/发髻披帛/布巾围裙/员外巾/方巾/道冠/斗笠/缠头……）
@@ -366,15 +366,17 @@ export function buildSprites(world, heroLook = null) {
   S.decor.boulder = [0, 1, 2].map(i => makeSprite(normalize(paintBoulder(23 + i * 29), 7, 10)));
   S.ground = { compass: makeSprite(normalize(paintCompass(), 24, 24)) };
   // 战斗怪物精灵
-  S.monsters.treant = makeSprite(normalize(paintTreant(), 13, 36));
-  S.monsters.wildDog = makeSprite(normalize(paintWildDog(), 14, 18));
-  S.monsters.bandit = makeSprite(normalize(paintBandit(), 11, 48));
-  S.monsters.shanxiao = makeSprite(normalize(paintShanXiao(), 10, 30));
-  S.monsters.spider = makeSprite(normalize(paintSpider(), 12, 18));
-  S.monsters.turtle = makeSprite(normalize(paintTurtle(), 13, 18));
-  S.monsters.monkey = makeSprite(normalize(paintMonkey(), 10, 24));
-  S.monsters.stoneMonkey = makeSprite(normalize(paintStoneMonkey(), 11, 48));
-  S.monsters.monkeyKing = makeSprite(normalize(paintMonkeyKing(), 13, 36));
+  S.monsters.treant = makeSprite(normalize(paintTreant(), 26, 72));
+  S.monsters.wildDog = makeSprite(normalize(paintWildDog(), 28, 36));
+  S.monsters.bandit = makeSprite(normalize(paintBandit(), 22, 96));
+  S.monsters.shanxiao = makeSprite(normalize(paintShanXiao(), 20, 60));
+  S.monsters.spider = makeSprite(normalize(paintSpider(), 24, 36));
+  S.monsters.turtle = makeSprite(normalize(paintTurtle(), 26, 36));
+  S.monsters.monkey = makeSprite(normalize(paintMonkey(), 20, 48));
+  S.monsters.stoneMonkey = makeSprite(normalize(paintStoneMonkey(), 22, 96));
+  S.monsters.monkeyKing = makeSprite(normalize(paintMonkeyKing(), 26, 72));
+  // 神兽守护（不出现在野外，默认赠予）：蛟龙（2× 网格锦 52×80，锚点底边中点）
+  S.monsters.jiaolong = makeSprite(normalize(paintJiaoLong(), 26, 80));
   return S;
 }
 
@@ -755,10 +757,14 @@ function drawAnchored(ctx, cv, ax, ay, cam) {
   }
 }
 // 场景人物 / 守护：按 CHAR_SCALE 缩小绘制（与屋舍高度保持 ~1:2.6 的比例）
+// 源为 2× 精细网格，非整数缩放开平滑下采样，格子更细且不丢行（人物柔化、场景保持硬边）
 function drawActor(ctx, cv, ax, ay, cam) {
   if (!cv) return;
   const dw = actorW(cv), dh = actorH(cv);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(cv, snapCam(ax - dw / 2 - cam.x, cam), snapCam(ay - dh - cam.y, cam), dw, dh);
+  ctx.imageSmoothingEnabled = false;
 }
 function actorW(cv) { return Math.max(1, Math.round(cv.width * CHAR_SCALE)); }
 function actorH(cv) { return Math.max(1, Math.round(cv.height * CHAR_SCALE)); }

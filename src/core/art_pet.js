@@ -1,18 +1,20 @@
-// 守护·猴精像素画师 v3 —— 大话西游3 经典守护（精修重绘版）
-// 24×32：额束紧箍金圈（红宝石）+ 朱红小袄金边、桃心浅脸、大眼琥珀瞳、S 形卷尾，
+// 守护·猴精像素画师 v4 —— 大话西游3 经典守护（2× 高密度重制版）
+// 48×64（2× 精细网格）：额束紧箍金圈（红宝石）+ 朱红小袄金边、桃心浅脸、大眼琥珀瞳、S 形卷尾，
 // 三阶毛色 + 自动外轮廓（addOutline），行走时摆臂甩尾、双脚交替。
+// 画笔 P 采用半格坐标（源码坐标不变，输出自动翻倍），同等显示尺寸下密度翻倍，
+// 毛发/眼睛/金饰都能画出更细的层次。
 // 纯函数输出 rects，dir: down|up|side（left；right 由镜像生成），phase 0-5。
 
 import { R, tintHex, addOutline } from './pixel.js';
 import { PAL } from './constants.js';
 
-export const PET_W = 24;
-export const PET_H = 32;
+export const PET_W = 48;
+export const PET_H = 64;
 
 const OUT = '#1e130b';
-const P = (o, x, y, w, h, c) => { const r = R(x, y, w, h, c); if (r) o.push(r); };
+// 半格坐标画笔：坐标/宽高 ×2 输出到精细网格（0.5 步长 = 网格 1px）
+const P = (o, x, y, w, h, c) => { const r = R(x * 2, y * 2, w * 2, h * 2, c); if (r) o.push(r); };
 
-// 毛色家族（三阶）+ 细节色
 const F = PAL.furBrown, Fd = PAL.furBrownDark, Fh = PAL.furBrownHi;
 const Fc = PAL.furFace, Fcd = PAL.furFaceDark, BEL = PAL.furBelly;
 const PUP = PAL.petPupil, WHITE = PAL.petEyeWhite;
@@ -94,6 +96,21 @@ function petHeadDown(lift, blink) {
   P(o, 10, 13 + L, 4, 1, '#8a5040');
   P(o, 9, 12 + L, 1, 1, '#8a5040'); P(o, 14, 12 + L, 1, 1, '#8a5040');
   P(o, 11, 14 + L, 2, 1, BEL);
+  // —— 半格精修：眼睑/腮红/宝石白闪/毛尖 ——
+  if (!blink) {
+    P(o, 8, 9.5 + L, 2, 0.5, '#3a2a1a');            // 上眼睑压线
+    P(o, 14, 9.5 + L, 2, 0.5, '#3a2a1a');
+    P(o, 9.25, 10.5 + L, 0.5, 0.5, '#ffffff');      // 第二高光点（灵动感）
+    P(o, 15.25, 10.5 + L, 0.5, 0.5, '#ffffff');
+  }
+  P(o, 8.5, 13.5 + L, 1, 0.5, '#e8a080');           // 腥红
+  P(o, 14.5, 13.5 + L, 1, 0.5, '#e8a080');
+  P(o, 11.5, 12.25 + L, 0.5, 0.5, '#c87a60');       // 鼻尖高光
+  P(o, 11.5, 5.5 + L, 0.5, 0.5, '#fff8e0');         // 紧箍宝石白闪
+  P(o, 7.75, 5.5 + L, 0.5, 0.5, F);                  // 额毛细毛尖
+  P(o, 15.75, 5.5 + L, 0.5, 0.5, F);
+  P(o, 5.5, 10.5 + L, 0.5, 1.5, Fh);                 // 颊毛外扩
+  P(o, 17.75, 10.5 + L, 0.5, 1.5, Fd);
   return o;
 }
 
@@ -121,6 +138,11 @@ function petHeadUp(lift) {
   P(o, 7, 12 + L, 10, 1, Fd);
   P(o, 8, 13 + L, 8, 1, Fcd);
   P(o, 9, 14 + L, 6, 1, Fd);
+  // —— 半格精修：后脑发丝 + 金圈提亮 ——
+  P(o, 10.5, 7.5 + L, 0.5, 3.5, Fh);                // 后脑中缝细丝
+  P(o, 13.5, 9.5 + L, 0.5, 2.5, Fh);
+  P(o, 8, 10.5 + L, 0.5, 1.5, Fh);
+  P(o, 5.5, 6.75 + L, 12, 0.25, GOLD.hi);           // 紧箍下缘反光
   return o;
 }
 
@@ -174,6 +196,12 @@ function petHeadSide(lift) {
   P(o, 4, 11 + L, 1, 1, Fcd);
   P(o, 5, 13 + L, 2, 1, '#8a5040');
   P(o, 4, 13 + L, 1, 1, '#8a5240');
+  // —— 半格精修：眼睑/腥红/鼻高光 ——
+  P(o, 7, 9.5 + L, 2, 0.5, '#3a2a1a');              // 上眼睑
+  P(o, 8.25, 10.5 + L, 0.5, 0.5, '#ffffff');        // 第二高光
+  P(o, 6.5, 12.5 + L, 1, 0.5, '#e8a080');           // 腥红
+  P(o, 4.5, 13.25 + L, 0.5, 0.5, '#c87a60');        // 鼻尖高光
+  P(o, 11.5, 8.5 + L, 0.5, 2, Fh);                   // 后脑毛丝
   return o;
 }
 
@@ -207,10 +235,14 @@ function petBodyDown(o, arm, tail, vestOn = true) {
   P(o, 9, 17, 6, 1, '#ecc68c');
   P(o, 9, 22, 6, 1, Fcd); P(o, 11, 23, 2, 1, Fcd);
   P(o, 9, 17, 1, 7, Fcd); P(o, 14, 17, 1, 7, Fcd);
+  P(o, 11.5, 20.5, 1, 0.5, Fcd);                     // 肚脐小点
   // 金边对襟
   P(o, 8, 16, 1, 8, TRIM); P(o, 15, 16, 1, 8, TRIM);
   P(o, 8, 16, 1, 1, GOLD.hi); P(o, 15, 16, 1, 1, GOLD.hi);
   P(o, 8, 23, 1, 1, GOLD.dark); P(o, 15, 23, 1, 1, GOLD.dark);
+  // 对襟内侧立体影（半格）
+  P(o, 8.5, 16.5, 0.5, 7, GOLD.dark);
+  P(o, 15, 16.5, 0.5, 7, GOLD.dark);
   // 腰绳
   P(o, 6, 24, 12, 1, VEST.dark);
   P(o, 8, 24, 2, 2, TRIM);

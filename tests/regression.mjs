@@ -42,7 +42,7 @@ import {
 import { paintTreant, paintWildDog, paintBandit, MONSTER_ART } from '../src/core/art_monster.js';
 import { BATTLE_MENU, hitEnemy, unitPos, unitSlot, unitDrawSize, unitRole, ENEMY_SLOTS, ALLY_SLOTS, ALLY_CHAR_SLOTS, ALLY_PET_SLOTS } from '../src/render/battle.js';
 import { SHOPS, WEAPONS, buyItem, goodsLabel } from '../src/core/shop.js';
-import { makeGuardian, captureRate } from '../src/core/battle.js';
+import { makeGuardian, captureRate, grantGodGuardian } from '../src/core/battle.js';
 import { QUESTS, makeQuestBook, questState, acceptQuest, onKills, deliverQuest, npcQuestAction, questRows, questById, ZHONGKUI_VARIANTS, MONSTER_HUNTS } from '../src/core/quest.js';
 import { QUEST_SPOTS, questDestination, planQuestRoute } from '../src/core/quest.js';
 import { QUEST_PANEL, questGuideRect, QUEST_TRACKER } from '../src/render/ui.js';
@@ -50,7 +50,7 @@ import { AOLAI_W, AOLAI_H, TRAVEL_ROUTES, routeForNpc, resolveTravel, AOLAI_POOL
 import { HUAGUO_W, HUAGUO_H, HUAGUO_POOL, HUAGUO_NPCS, T_ROCK, T_TRAIL } from '../src/core/world.js';
 import { paintMonkey, paintMonkeyKing } from '../src/core/art_monster.js';
 import { paintRockTile, paintTrailTile, paintCaveHole } from '../src/core/pixel.js';
-import { paintSeaWorm, paintToad } from '../src/core/art_monster.js';
+import { paintSeaWorm, paintToad, paintJiaoLong } from '../src/core/art_monster.js';
 import { paintSandTile, paintPalmTree, paintDriftwood } from '../src/core/pixel.js';
 import { TRAVEL_BOX, TRAVEL_BTN } from '../src/render/ui.js';
 import { SHOP_PANEL, GUARD_PANEL, shopRowRect, guardRowRect } from '../src/render/ui.js';
@@ -306,7 +306,7 @@ section('长安专属画师（地标 / 新地砖 / 市井装饰）');
 /* ============ 2. 剑侠客画师 ============ */
 section('剑侠客（写实比例）');
 ok(HERO_DIRS.length === 3 && HERO_PHASES.length === 6, '帧表 3 方向 × 6 相位');
-ok(paintHero('down', 0).length > 0 && HERO_W === 24 && HERO_H === 52, '精修比例 24×52（三阶明暗 + 自动外轮廓）');
+ok(paintHero('down', 0).length > 0 && HERO_W === 48 && HERO_H === 104, '精修比例 48×104（2× 高密度网格 + 自动外轮廓）');
 let heroOk = true, heroBounds = true;
 for (const dir of HERO_DIRS) for (const ph of HERO_PHASES) {
   const rects = paintHero(dir, ph);
@@ -342,7 +342,7 @@ ok(heroBounds, '全部帧坐标在 24×52 画布（含外扩 2px 描边）内');
   const idle1 = paintHero('down', 1).filter(r => r.c !== '#17131c');
   const minY0 = Math.min(...idle0.map(r => r.y));
   const minY1 = Math.min(...idle1.map(r => r.y));
-  ok(minY1 === minY0 - 1, 'idle 呼吸帧头部上移 1px');
+  ok(minY1 === minY0 - 2, 'idle 呼吸帧头部上移 2px（2× 网格 1px 半格步长）');
 }
 
 // 自动外轮廓 + 三阶明暗 + 职业差异
@@ -352,7 +352,7 @@ ok(heroBounds, '全部帧坐标在 24×52 画布（含外扩 2px 描边）内');
   const g = paintHero('down', 0, NPC_SKINS.guard), v = paintHero('down', 0, NPC_SKINS.vendor);
   ok(JSON.stringify(g) !== JSON.stringify(v), '不同职业造型（守卫/货郎）输出不同');
   ok(g.some(r => r.c === '#8e9aa8'), '守卫含铁甲钢色');
-  const hilt = r => r.some(x => x.c === PAL.hiltGold && x.w <= 6 && x.y >= 9 && x.y < 19);
+  const hilt = r => r.some(x => x.c === PAL.hiltGold && x.w <= 8 && x.y >= 18 && x.y < 38);
   ok(!hilt(v), '布衣货郎不佩剑（无剑柄）');
   ok(hilt(paintHero('down', 0)), '主角佩剑（肩后剑柄）');
   const sp = paintHero('side', 0, NPC_SKINS.merchant);
@@ -377,7 +377,7 @@ ok(petOk, '18 帧全部非空');
   const colors = new Set(rects.map(r => r.c));
   ok(colors.has(PAL.furBrown) && colors.has(PAL.furFace), '猴精棕毛/浅脸配色齐备');
   ok(paintPet('side', 0).some(r => r.c === '#1e130b'), '猴精带深色自动外轮廓');
-  ok(PET_W === 24 && PET_H === 32, '猴精尺寸 24×32');
+  ok(PET_W === 48 && PET_H === 64, '猴精尺寸 48×64（2× 高密度网格）');
 }
 
 /* ============ 4. 像素基建 ============ */
@@ -445,15 +445,15 @@ ok(seeded(1)() !== seeded(2)(), '种子随机稳定性');
 }
 {
   // v0.20.2：人物再收小到店门以下，镜头略拉近，建筑更占画面
-  ok(CHAR_SCALE >= 0.46 && CHAR_SCALE <= 0.54, '角色场景显示比例缩到 0.46~0.54（26px 身高，略低于店门）');
+  ok(CHAR_SCALE >= 0.26 && CHAR_SCALE <= 0.30, '角色场景显示比例 0.26~0.30（2× 源 → 29px 身高，比旧版大且格子仍更细）');
   ok(WORLD_ZOOM >= 1.55 && WORLD_ZOOM <= 1.7, `世界镜头 1.6× 略拉近（${WORLD_ZOOM}）`);
-  const actorH = Math.round(52 * CHAR_SCALE);
+  const actorH = Math.round(104 * CHAR_SCALE);   // 2× 源高度 × 0.28 = 29 世界像素
   const shopTop = Math.min(...paintBuilding({ w: 96, h: 44, roofH: 10, sign: '杂货铺', id: 'grocery' }).map(r => r.y));
   const shopBot = Math.max(...paintBuilding({ w: 96, h: 44, roofH: 10, sign: '杂货铺', id: 'grocery' }).map(r => r.y + r.h));
   ok((shopBot - shopTop) >= actorH * 3.0, '单层屋舍高度 ≥ 人物 3 倍（人物不再显大、屋舍不再偏小）');
   const innTop = Math.min(...paintInn().map(r => r.y)), innBot = Math.max(...paintInn().map(r => r.y + r.h));
   ok((innBot - innTop) >= actorH * 4.0, '两层客栈高度 ≥ 人物 4 倍');
-  ok(Math.round(actorH * WORLD_ZOOM) <= 44 && Math.round((shopBot - shopTop) * WORLD_ZOOM) >= 130, '屏幕比例：人物 ≤44 逻辑px、单层屋舍 ≥130 逻辑px');
+  ok(Math.round(actorH * WORLD_ZOOM) <= 48 && Math.round((shopBot - shopTop) * WORLD_ZOOM) >= 130, '屏幕比例：人物 ≤48 逻辑px、单层屋舍 ≥130 逻辑px');
 }
 ok(offset([R(1, 1, 1, 1, '#fff')], 2, 3)[0].x === 3, 'offset 平移正确');
 ok(merge([R(1, 1, 1, 1, '#fff')], null, [R(2, 2, 1, 1, '#000')]).length === 2, 'merge 过滤空组');
@@ -802,11 +802,11 @@ section('战斗界面与面板布局');
   ok(unitRole({ side: 'enemy', sprite: 'bandit' }) === 'char' && unitRole({ side: 'enemy', sprite: 'monkeyKing' }) === 'char' && unitRole({ side: 'enemy', sprite: 'wildDog' }) === 'pet' && unitRole({ side: 'enemy', sprite: 'treant' }) === 'pet', '敌方人形怪与兽类分排站位');
   ok(unitRole({ side: 'enemy', sprite: 'wildDog', role: 'char' }) === 'char', '显式 role 可覆盖默认站位');
 
-  // 体型缩小：主角不再顶天立地，给画面留白
+  // 体型缩小：主角不再顶天立地，但保持足够的存在感
   const heroSz = unitDrawSize(hb, hb.units[0], fakeS);
-  ok(heroSz.h >= 52 && heroSz.h <= 64, `主角战斗身高已收小（${heroSz.h}px）`);
+  ok(heroSz.h >= 72 && heroSz.h <= 92, `主角战斗身高 v0.29.3 放大档（${heroSz.h}px）`);
   const trSz = unitDrawSize(hb, hb.units[1], fakeS);
-  ok(trSz.h > heroSz.h && trSz.h <= 74, `树妖等大体型按语义定标（${trSz.h}px，高于主角但不夸张）`);
+  ok(trSz.h > heroSz.h && trSz.h <= 96, `树妖等大体型按语义定标（${trSz.h}px，高于主角但不夸张）`);
 
   // 组队扩容：1 人物 + 若干人物/宠物都能居中成阵，满编 5 人物 + 5 宠物 = 10 席
   const squad = (nc, np) => {
@@ -964,6 +964,13 @@ section('守护捕捉与守护栏');
   ok(pet.maxHp === 70 && pet.monsterId === null, '猴精初始状态');
   const gd = makeGuardian('treant', '树妖', 3);
   ok(gd.maxHp > 70 && gd.atk > 12 && gd.monsterId === 'treant', '树妖守护按等级成长');
+  // 神兽蛟龙（v0.29.3）：特殊赠予守护，基础与成长全面高于普通守护
+  const god = makeGuardian('jiaolong', '蛟龙', 1);
+  ok(god.maxHp === 100 && god.atk === 16 && god.def === 7 && god.spd === 14 && god.monsterId === 'jiaolong', '神兽蛟龙专属成长线（强于猴精）');
+  const god5 = makeGuardian('jiaolong', '蛟龙', 5);
+  ok(god5.maxHp === 180 && god5.atk === 28, `蛟龙高成长（lv5 maxHp ${god5.maxHp} / atk ${god5.atk}）`);
+  ok(grantGodGuardian([makeGuardian()], 5).granted === true, '神兽赠礼：无蛟龙则补送（随人物等级）');
+  ok(grantGodGuardian([makeGuardian('jiaolong', '蛟龙', 1)], 5).granted === false, '神兽赠礼幂等：已有蛟龙不重复');
   gainXp(gd, 500, true);
   ok(gd.lv > 3 && gd.hp === gd.maxHp, '怪物守护升级全恢复');
 
@@ -1016,10 +1023,11 @@ section('传送结算');
 section('傲来新守护');
 {
   ok(MONSTERS.seaWorm && MONSTERS.toad, '海毛虫/蛤蟆精数值注册');
-  for (const [k, f, W, H] of [['seaWorm', paintSeaWorm, 24, 16], ['toad', paintToad, 26, 20]]) {
+  for (const [k, f, W, H] of [['seaWorm', paintSeaWorm, 48, 32], ['toad', paintToad, 52, 40], ['jiaolong', paintJiaoLong, 52, 80]]) {
     const r = f();
-    const maxX = Math.max(...r.map(q => q.x + q.w - 1)), maxY = Math.max(...r.map(q => q.y + q.h - 1));
-    ok(r.length > 20 && maxX < W + 2 && maxY < H + 2, `${MONSTERS[k].name} 画师 ${W}×${H} 内`);
+    const solid = r.filter(q => !q.c.startsWith('rgba'));
+    const maxX = Math.max(...solid.map(q => q.x + q.w - 1)), maxY = Math.max(...solid.map(q => q.y + q.h - 1));
+    ok(r.length > 20 && maxX < W + 2 && maxY < H + 2, `${MONSTERS[k].name} 画师 ${W}×${H} 内（不含贴地阴影）`);
   }
   const hb = startBattle(makeHeroState('捕手'), null, [monsterAt('seaWorm', 1)], 7);
   hb.units[1].hp = Math.floor(hb.units[1].maxHp * 0.2);
@@ -1814,12 +1822,13 @@ section('三界体系数据（种族 / 角色 / 门派 / 法术）');
 {
   ok(RACE_ORDER.length === 3 && RACE_ORDER.every(r => RACES[r] && RACES[r].base && RACES[r].growth), '三大种族齐备且各有基础属性与成长');
   for (const r of RACE_ORDER) {
-    ok(rolesFor(r).length === 2 && rolesFor(r).every(ro => ROLES[ro.id].race === r), `${RACES[r].name}有两位角色`);
+    const want = r === 'ren' ? 3 : 2;
+    ok(rolesFor(r).length === want && rolesFor(r).every(ro => ROLES[ro.id].race === r), `${RACES[r].name}有 ${want} 位可选角色`);
   }
-  ok(Object.keys(ROLES).length === 6, '共六位可选角色');
+  ok(Object.keys(ROLES).length === 7, '共七位可选角色（v0.29.3 新增逍遥生）');
   ok(Object.values(ROLES).every(ro => ro.look && typeof ro.look === 'object'), '每位角色都有专属外观');
   const sexes = RACE_ORDER.map(r => rolesFor(r).map(ro => ro.sex).sort().join(''));
-  ok(sexes.every(s => s === 'fm'), '每族一男一女');
+  ok(sexes.every(s => s === 'fm' || rolesFor(RACE_ORDER[0])[0].id === 'jianxia' && s === 'fmm' && RACE_ORDER[0] === 'ren'), '每族性别搭配（人族三男，仙魔各一男一女）');
   const sects = Object.values(SECTS);
   ok(sects.length === 12, '十二门派');
   for (const r of RACE_ORDER) ok(sects.filter(s => s.race === r).length === 4, `${RACES[r].name}四门派`);
@@ -2152,7 +2161,11 @@ section('界面回归：三界归宗（布局 / 命中 / 徽记 / 立绘）');
   ok(!!mz.horns && paintHero('down', 0, mz).some(r => r.c === mz.horns), '猛壮士立绘：头顶双角');
   ok(!!hm.ears && paintHero('down', 0, hm).some(r => r.c === hm.ears), '狐美人立绘：头顶狐耳');
   const sig = ro => JSON.stringify(paintHero('down', 0, ro.look));
-  ok(new Set(Object.values(ROLES).map(sig)).size === Object.keys(ROLES).length, '六角色像素立绘各不相同');
+  ok(new Set(Object.values(ROLES).map(sig)).size === Object.keys(ROLES).length, '七角色像素立绘各不相同');
+  const xy = ROLES.xiaoyao.look;
+  ok(xy.role === 'xiaoyao' && xy.sword === false, '逍遥生：不佩剑');
+  ok(paintHero('down', 0, xy).some(r => r.c === '#e2d2a8'), '逍遥生立绘：手持折扇');
+  ok(paintHero('side', 0, xy).some(r => r.c === '#e2d2a8'), '逍遥生侧帧：折扇随身');
 }
 
 import {
