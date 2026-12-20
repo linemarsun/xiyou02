@@ -32,7 +32,7 @@ import { ACTION_BAR, paintIcon, wrapText } from '../src/render/ui.js';
 import { paintTitleBackdrop, TITLE_BUTTONS, TITLE_BUTTONS_WITH_SAVE, NAME_BOX, NAME_BTN } from '../src/render/title.js';
 import { DIALOG_BOX, PERSON_PANEL, BAG_PANEL, bagItemRect } from '../src/render/ui.js';
 import {
-  makeHeroState, makePetState, monsterAt, startBattle, command, battleTick, endBattle,
+  makeHeroState, makePetState, monsterAt, startBattle, command, battleTick, endBattle, START_GOLD,
   gainXp, useItem, ITEMS, SKILL, MONSTERS,
 } from '../src/core/battle.js';
 import { MAPS, EAST_W, EAST_H, exitAt, inBattleZone, rollEncounter } from '../src/core/world.js';
@@ -602,9 +602,28 @@ ok(VERSION === '0.10.0', '版本号 v0.10.0');
 section('回合制战斗核心');
 {
   const hero = makeHeroState('测试侠');
-  ok(hero.maxHp === 100 && hero.mp === 50 && hero.items['金创药'] === 3, '主角初始状态（气血/法力/物品）');
+  ok(hero.maxHp === 150 && hero.mp === 60 && hero.items['金创药'] === 3 && hero.gold === START_GOLD, '主角初始状态（气血/法力/物品/初始银两）');
   const pet = makePetState();
   ok(pet.maxHp === 70 && pet.spd === 12, '猴精初始状态');
+  // v0.29.2 新手数值上调：初始银两 200 够置办一套新手装；三族基础属性更抗打
+  ok(START_GOLD === 200 && hero.gold === 200, `新档初始银两 ${START_GOLD} 文（旧版 50 文）`);
+  ok(ROLES && makeHeroState('仙', { race: 'xian' }).atk === 17 && makeHeroState('魔', { race: 'mo' }).atk === 22, '三族初始攻击同步上调（仙 17 / 魔 22）');
+  ok(makeHeroState('人').def === 10 && makeHeroState('仙', { race: 'xian' }).def === 9 && makeHeroState('魔', { race: 'mo' }).def === 10, '三族初始防御均提升至 9~10');
+  {
+    // 1 级新角色（三族默认角色 + 初始猴精）对东郊基础怪（野狗 / 树妖）稳定可胜
+    let allWin = true, total = 0;
+    for (const race of RACE_ORDER) for (const id of ['wildDog', 'treant']) for (let seed = 1; seed <= 30; seed++) {
+      const b = startBattle(makeHeroState('新侠', { race }), makePetState(), [monsterAt(id, 1)], seed);
+      let r = 0;
+      while (b.phase === 'command' && r < 30) {
+        const foe = b.units.find(u => u.side === 'enemy' && u.alive);
+        command(b, b.units[0].mp >= 12 ? { type: 'skill', target: foe } : { type: 'attack', target: foe });
+        r++;
+      }
+      total++; if (b.phase !== 'win') allWin = false;
+    }
+    ok(allWin && total === 180, `1 级新角色对野狗 / 树妖 180 场全胜（不再一个怪都打不过）`);
+  }
 
   // 怪物缩放
   const m1 = monsterAt('treant', 1), m2 = monsterAt('treant', 2);
@@ -1093,20 +1112,20 @@ section('装备防具体系');
   g1.gear = makeGear();
   g1.gold = 3000; // 测试军资
   const r1 = equipGear(g1, 'armor', '粗布长衫');
-  ok(r1.ok && g1.def === 6 + 3 && g1.maxHp === 100 + 10 && g1.gear.armor === '粗布长衫', '穿铠甲加成到位');
+  ok(r1.ok && g1.def === 10 + 3 && g1.maxHp === 150 + 10 && g1.gear.armor === '粗布长衫', '穿铠甲加成到位');
   const r2 = equipGear(g1, 'armor', '硬皮甲');
-  ok(r2.ok && g1.def === 6 + 7 && g1.gear.armor === '硬皮甲', '换更强铠甲属性重算');
+  ok(r2.ok && g1.def === 10 + 7 && g1.gear.armor === '硬皮甲', '换更强铠甲属性重算');
   const r3 = equipGear(g1, 'armor', '粗布长衫');
-  ok(!r3.ok && g1.gear.armor === '硬皮甲' && g1.def === 6 + 7, '拒绝换更差的（只可更好）');
+  ok(!r3.ok && g1.gear.armor === '硬皮甲' && g1.def === 10 + 7, '拒绝换更差的（只可更好）');
   const r4 = equipGear(g1, 'helmet', '精铁头盔');
-  ok(r4.ok && g1.def === 6 + 7 + 6, '头盔独立槽位');
+  ok(r4.ok && g1.def === 10 + 7 + 6, '头盔独立槽位');
   const r5 = equipGear(g1, 'boots', '风行靴');
-  ok(r5.ok && g1.spd === 10 + 5 && g1.def === 6 + 7 + 6 + 2, '靴子敏捷与防御双加成');
+  ok(r5.ok && g1.spd === 11 + 5 && g1.def === 10 + 7 + 6 + 2, '靴子敏捷与防御双加成');
   const r6 = equipGear(g1, 'trinket', '长命锁');
-  ok(r6.ok && g1.maxHp === 100 + 20 + 30 && g1.maxMp === 50 + 10, '佩饰气血法力加成');
+  ok(r6.ok && g1.maxHp === 150 + 20 + 30 && g1.maxMp === 60 + 10, '佩饰气血法力加成');
   // 换装卸旧属性
   const r7 = equipGear(g1, 'armor', '锁子宝甲');
-  ok(r7.ok && g1.def === 6 + 14 + 6 + 2 && g1.maxHp === 150 - 20 + 40, '换铠甲卸旧加新');
+  ok(r7.ok && g1.def === 10 + 14 + 6 + 2 && g1.maxHp === 200 - 20 + 40, '换铠甲卸旧加新');
   // 外观染色
   const tint = gearTintFor(g1);
   ok(tint && tint.hair && tint.robe && tint.boot && tint.tassel, '全套装备外观覆盖色齐备');
@@ -1123,7 +1142,7 @@ section('装备防具体系');
   buyer.gear = makeGear();
   buyer.gold = 300;
   const rb = buyItem(buyer, 'smith', '精铁头盔');
-  ok(rb.ok && buyer.gold === 120 && buyer.def === 12 && buyer.gear.helmet === '精铁头盔', '商店购买装备即穿戴');
+  ok(rb.ok && buyer.gold === 120 && buyer.def === 10 + 6 && buyer.gear.helmet === '精铁头盔', '商店购买装备即穿戴');
   const rb2 = buyItem(buyer, 'smith', '鎏金凤翅盔');
   ok(!rb2.ok && buyer.gold === 120, '银两不足拒绝购买');
 }
@@ -1157,16 +1176,16 @@ section('装备锻造强化');
   ok(per === 7, '武器每级锻造 +7（主属性 50%）');
   ok(forgeCost('weapon', 0) === 50 && forgeCost('weapon', 1) === 200, '锻造费用 50/200/450 曲线');
   const r1 = forgeItem(f1, 'weapon');
-  ok(r1.ok && f1.atk === 35 && f1.gear.weaponLv === 1 && f1.gold === 1190, '锻造 +1 属性与扣款');
+  ok(r1.ok && f1.atk === 19 + 14 + 7 && f1.gear.weaponLv === 1 && f1.gold === 1190, '锻造 +1 属性与扣款');
   forgeItem(f1, 'weapon');
   const r3 = forgeItem(f1, 'weapon');
-  ok(r3.ok && f1.gear.weaponLv === 3 && f1.atk === 49, '锻造至 +3');
+  ok(r3.ok && f1.gear.weaponLv === 3 && f1.atk === 19 + 14 + 21, '锻造至 +3');
   const r4 = forgeItem(f1, 'weapon');
-  ok(!r4.ok && f1.gear.weaponLv === 3 && f1.atk === 49, '锻造上限 +3 拒绝');
+  ok(!r4.ok && f1.gear.weaponLv === 3 && f1.atk === 19 + 14 + 21, '锻造上限 +3 拒绝');
   // 换装：卸锻造加成 + 等级清零
   f1.gold = 1200;
   equipGear(f1, 'weapon', '七星宝剑');
-  ok(f1.atk === 14 + 26 && f1.gear.weaponLv === 0, '换武器卸锻造加成并清零等级');
+  ok(f1.atk === 19 + 26 && f1.gear.weaponLv === 0, '换武器卸锻造加成并清零等级');
   // 防具锻造（主属性 def）
   f1.gold = 1200; // 补足军资
   equipGear(f1, 'helmet', '精铁头盔'); // def 6
@@ -1180,7 +1199,7 @@ section('装备锻造强化');
 section('战斗动作特效');
 {
   const h6 = makeHeroState('特效侠');
-  const B6 = startBattle(h6, null, [monsterAt('wildDog', 1)], 7);
+  const B6 = startBattle(h6, null, [monsterAt('treant', 1)], 7); // 树妖血厚，吃下普攻 + 技能后仍可捕捉
   ok(Array.isArray(B6.fx), '战斗特效队列初始化');
   B6.rng = () => 0.9;
   command(B6, { type: 'attack', target: B6.units[1] });
@@ -1248,12 +1267,12 @@ section('蟠桃与 Tier4 装备');
   const h7 = makeHeroState('蟠桃客');
   h7.items['蟠桃'] = 1; h7.hp = 30; h7.mp = 10;
   const r7 = useItem(h7, '蟠桃');
-  ok(r7.ok && h7.hp === h7.maxHp && h7.mp === h7.maxMp && h7.maxHp === 105, '蟠桃全恢复并永久 +5 气血上限');
+  ok(r7.ok && h7.hp === h7.maxHp && h7.mp === h7.maxMp && h7.maxHp === 155, '蟠桃全恢复并永久 +5 气血上限');
   const g7 = makeHeroState('猴王侠');
   g7.gold = 99999; g7.gear = makeGear();
   const seq = [['weapon', '寒铁重剑'], ['helmet', '紫金冠'], ['armor', '猴王战甲'], ['boots', '追云靴'], ['trinket', '紫金葫芦']];
   ok(seq.every(([k, id]) => equipGear(g7, k, id).ok), 'Tier4 五件全可穿戴');
-  ok(g7.atk === 14 + 38 && g7.def === 6 + 20 + 24 + 2 && g7.spd === 10 + 8 && g7.maxHp === 100 + 40 + 50, 'Tier4 属性加成结算');
+  ok(g7.atk === 19 + 38 && g7.def === 10 + 20 + 24 + 2 && g7.spd === 11 + 8 && g7.maxHp === 150 + 40 + 50, 'Tier4 属性加成结算');
   const tint = gearTintFor(g7);
   ok(tint && tint.hair === '#a878c8' && tint.robe === '#d8b040' && tint.boot === '#4a9ab8' && tint.tassel === '#e8b830', 'Tier4 外观染色齐备');
   ok(!equipGear(g7, 'weapon', '七星宝剑').ok, '降级穿戴被拒绝（只换更好）');
@@ -1686,12 +1705,12 @@ section('战利品掉落系统');
   h8.gold = 100;
   h8.gear = makeGear();
   const r8a = equipLoot(h8, 'helmet', '精铁头盔');
-  ok(r8a.ok && h8.gear.helmet === '精铁头盔' && h8.def === 6 + 6 && h8.gold === 100, '拾取更好装备免费穿上（银两不动）');
+  ok(r8a.ok && h8.gear.helmet === '精铁头盔' && h8.def === 10 + 6 && h8.gold === 100, '拾取更好装备免费穿上（银两不动）');
   const r8b = equipLoot(h8, 'helmet', '粗布头巾');
   if (!r8b.ok) h8.gold += r8b.convert; // 模拟 main 层战利品折银入账
   ok(!r8b.ok && r8b.convert === 20 && h8.gear.helmet === '精铁头盔' && h8.gold === 120, '拾取更差装备折银 +20 入账');
   const r8c = equipLoot(h8, 'weapon', '青锋剑');
-  ok(r8c.ok && h8.gear.weapon === '青锋剑' && h8.atk === 14 + 14, '空槽拾取直接穿上');
+  ok(r8c.ok && h8.gear.weapon === '青锋剑' && h8.atk === 19 + 14, '空槽拾取直接穿上');
 }
 
 /* ================= v0.23.0 心有灵犀：亲密度体系 / 捉鬼日常 ================= */
@@ -1833,9 +1852,9 @@ section('三界体系数据（种族 / 角色 / 门派 / 法术）');
 
   // 种族基础属性与成长
   const hr = makeHeroState('人'), hx = makeHeroState('仙', { race: 'xian' }), hm = makeHeroState('魔', { race: 'mo' });
-  ok(hr.race === 'ren' && hr.role === 'jianxia' && hr.sect === null && hr.maxHp === 100 && hr.maxMp === 50, '缺省创建 = 人族·剑侠客·未拜师（旧调用兼容）');
-  ok(hx.race === 'xian' && hx.role === 'chunyang' && hx.maxMp === 66 && hx.maxHp === 90, '仙族：法力高气血低，默认角色纯阳子');
-  ok(hm.race === 'mo' && hm.role === 'mengzhuang' && hm.maxHp === 118 && hm.maxMp === 40, '魔族：气血厚法力低，默认角色猛壮士');
+  ok(hr.race === 'ren' && hr.role === 'jianxia' && hr.sect === null && hr.maxHp === 150 && hr.maxMp === 60, '缺省创建 = 人族·剑侠客·未拜师（旧调用兼容）');
+  ok(hx.race === 'xian' && hx.role === 'chunyang' && hx.maxMp === 78 && hx.maxHp === 135, '仙族：法力高气血低，默认角色纯阳子');
+  ok(hm.race === 'mo' && hm.role === 'mengzhuang' && hm.maxHp === 170 && hm.maxMp === 50, '魔族：气血厚法力低，默认角色猛壮士');
   ok(hr.points === POINTS_INITIAL && hr.attrs && ATTR_ORDER.every(k => hr.attrs[k] === 0), '新角色带初始潜能与四项属性');
   const gx = makeHeroState('仙', { race: 'xian' }), gm = makeHeroState('魔', { race: 'mo' });
   gainXp(gx, 500, false); gainXp(gm, 500, false);
@@ -2004,12 +2023,12 @@ section('战斗状态：仙法 / 震慑 / 增益 / BOSS 定身');
   const dealtNoBuff = Math.max(1, Math.round(40 * 1.0 * 1.0 - 5 * 0.6));
   ok(dealt === Math.min(tHp, 47) && dealt > dealtNoBuff, `加攻后普攻更痛（${dealt} > 无增益 ${dealtNoBuff}）`);
   ok(B4.log.some(t => t.includes('牛虱阵')), '战报含加攻法术名');
-  // 加速：改变出手顺序（魔族基础敏捷 9 → ×1.3）
+  // 加速：改变出手顺序（魔族基础敏捷 10 → ×1.3）
   const sp = makeHeroState('快腿', { race: 'mo' }); sp.sect = 'shituo';
   const B5 = startBattle(sp, null, [monsterAt('bandit', 2)], 7);
   B5.rng = () => 0.0;
   command(B5, { type: 'skill', skillId: 'su1', target: B5.units[0] });
-  ok(Math.abs(effSpd(B5.units[0]) - 9 * 1.3) < 1e-9, '疾风诀：速度 +30%（9 → 11.7）');
+  ok(Math.abs(effSpd(B5.units[0]) - 10 * 1.3) < 1e-9, '疾风诀：速度 +30%（10 → 13）');
   // 加防：受到的伤害 -25%（敌方山贼敏 9 < 主角 10，本回合主角先手加防）
   const f = makeHeroState('蛛女', { race: 'mo', role: 'humei' }); f.sect = 'pansi'; f.spd = 10;
   const B6 = startBattle(f, null, [monsterAt('bandit', 2)], 7);
@@ -2516,7 +2535,7 @@ section('玩法说明（v0.29.0：文案与数据表同源 · 每页排版不溢
       return { lost: hp0 - u.hp, mp: u.mp - 20 };
     };
     const slow = round('treant', 'attack'), slowG = round('treant', 'guard');
-    const fast = round('wildDog', 'attack'), fastG = round('wildDog', 'guard');
+    const fast = round('spider', 'attack'), fastG = round('spider', 'guard'); // 蜘蛛精敏 12 高于主角 11
     const t = textOf(pageOf('battle', '遇敌与回合指令'));
     ok(slow.lost > 0 && slowG.lost === Math.max(1, Math.round(slow.lost * 0.5)) && slowG.mp === 5, `防御对后出手的敌人减伤（${slow.lost} → ${slowG.lost}）并回复 5 点法力`);
     ok(fastG.lost === fast.lost && t.includes('受伤减半、回复 5 点法力；只防后出手的敌人'), '防御防不住先出手的敌人——说明里如实写明');

@@ -7,7 +7,8 @@ import { makeGear } from './gear.js';
 import { RACES, rolesFor, raceOf, spellDef, spellPower, BOSS_SPELLS, BOSS_SPELL_FOR, POINTS_INITIAL, POINTS_PER_LEVEL, makeAttrs } from './sect.js';
 
 // —— 数值配置 ——
-export const HERO_BASE = { lv: 1, xp: 0, maxHp: 100, maxMp: 50, atk: 14, def: 6, spd: 10 };
+export const HERO_BASE = { lv: 1, xp: 0, maxHp: 150, maxMp: 60, atk: 19, def: 10, spd: 11 };
+export const START_GOLD = 200; // 新档初始银两（够置办一套新手装或几瓶药）
 export const PET_BASE = { lv: 1, xp: 0, maxHp: 70, maxMp: 20, atk: 12, def: 4, spd: 12 };
 export const SKILL = { id: 'swordQuad', name: '剑荡四方', mp: 12, mult: 1.6, unlockLv: 1, kind: 'single', desc: '剑气纵横，1.6 倍伤害' };
 export const FLEE_RATE = 0.7;
@@ -63,7 +64,7 @@ export function makeHeroState(name, opts = {}) {
   const role = opts.role || rolesFor(race.id)[0].id;
   return {
     name: name || '剑侠客', lv: HERO_BASE.lv, xp: HERO_BASE.xp, ...race.base,
-    hp: race.base.maxHp, mp: race.base.maxMp, gold: 50,
+    hp: race.base.maxHp, mp: race.base.maxMp, gold: START_GOLD,
     items: { '金创药': 3, '回魔丹': 1 }, weapon: null, roster: null, gear: makeGear(),
     race: race.id, role, sect: null,           // 未拜师；旧档由 migrateHero 补成大唐官府
     attrs: makeAttrs(), points: POINTS_INITIAL, // 潜能：新角色 5 点
