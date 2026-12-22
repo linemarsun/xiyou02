@@ -95,7 +95,9 @@ export function updateFollower(pet, trail, dt, now = null, offset = null) {
   // offset（v0.29.5 多守护）：在目标点叠加站位偏移，多只守护同行/驻足时错开不重叠
   const base = timed ? trailPointAt(trail, now - FOLLOW_DELAY_T)
     : n > 0 ? (n > LEGACY_DELAY ? trail[n - LEGACY_DELAY] : trail[0]) : { x: pet.x, y: pet.y };
-  const target = offset ? { x: base.x + (offset.x || 0), y: base.y + (offset.y || 0) } : base;
+  // 空足迹（刚进游戏 / 切图后主角还没移动）绝不叠站位偏移：此时 base 是守护自身位置，
+  // 再叠 offset 会让目标点永远悬在它前方 —— 守护每帧重算目标、朝偏移方向一路走掉（v0.29.5 漂移 bug）。
+  const target = offset && n > 0 ? { x: base.x + (offset.x || 0), y: base.y + (offset.y || 0) } : base;
   const dx = target.x - pet.x, dy = target.y - pet.y;
   const d = Math.hypot(dx, dy);
   // 贴速随行策略：落后远时加速收敛（≤1.5×主角速），贴近后步长 = 目标点位移本身。

@@ -280,3 +280,25 @@ export const MONSTER_HUNTS = {
   shanxiao:    { map: 'huaguo', tx: 30, ty: 33 },
   spider:      { map: 'huaguo', tx: 30, ty: 33 },
 };
+
+/* ================= v0.30.0 自动任务：目标调度 ================= */
+
+// 自动任务的下一步（纯函数，供 main.js 的自动任务驱动与回归测试共用）
+// 返回 { kind: 'accept' | 'hunt' | 'deliver', q, dest } | null：
+// - 有进行中的任务：没打够 → hunt（去猎区）；打够了 → deliver（回发布人处交付）
+// - 没有进行中任务：在可接任务里优先挑一次性任务（按注册顺序），全做完后再挑可循环的日常（钟馗捉鬼）
+// - dest 复用 questDestination（发布人 / 猎区），无目标可指引时 dest 可能为 null
+export function autoQuestGoal(book) {
+  if (!book) return null;
+  if (book.active) {
+    const q = questById(book.active.id);
+    if (!q) return null;
+    const spec = activeSpec(book);
+    const kind = book.active.cur >= spec.need ? 'deliver' : 'hunt';
+    return { kind, q, dest: questDestination(book, q) };
+  }
+  const avail = QUESTS.filter(q => canAccept(book, q));
+  const q = avail.find(x => !x.repeatable) || avail[0] || null;
+  if (!q) return null;
+  return { kind: 'accept', q, dest: questDestination(book, q) };
+}

@@ -60,7 +60,7 @@ const UNIT_H = {
   hero: 84, pet: 54,
   treant: 86, wildDog: 40, bandit: 78, seaWorm: 38, toad: 46,
   shanxiao: 68, spider: 40, turtle: 40, monkey: 50, stoneMonkey: 80, monkeyKing: 108,
-  jiaolong: 96,
+  jiaolong: 58,   // 横构图神龙：显示高 58，等比宽约 80
 };
 // 原画头朝左的怪：镜像后朝右迎敌
 const MONSTER_MIRROR = { wildDog: true };
@@ -161,12 +161,13 @@ export const SKILL_PICK = { x: 0, y: 0, w: 0, h: 0, btns: [] };
     { id: 'attack', label: '攻击' },
     { id: 'skill', label: '技能' },
     { id: 'item', label: '道具' },
+    { id: 'auto', label: '自动' },
     { id: 'guard', label: '防御' },
     { id: 'capture', label: '捕捉' },
     { id: 'flee', label: '逃跑' },
   ];
   defs.forEach((d, i) => {
-    BATTLE_MENU.btns.push({ ...d, x: BATTLE_MENU.x + 10 + i * 76, y: BATTLE_MENU.y + 26, w: 70, h: 26 });
+    BATTLE_MENU.btns.push({ ...d, x: BATTLE_MENU.x + 10 + i * 66, y: BATTLE_MENU.y + 26, w: 62, h: 26 });
   });
 }
 
@@ -1572,8 +1573,10 @@ function drawCommandPanel(ctx, B, G) {
       ? `请点击要施展${spellName}的我方单位……`
       : G.targeting
         ? (G.targeting === 'capture' ? '请点击要捕捉的妖物（残血更容易收服）……' : `请点击${spellName ? spellName + '的' : '要攻击的'}目标……`)
-        : `${G.heroName || ''} 的回合，请下达指令`;
-  ctx.fillStyle = G.targeting ? '#ffe08a' : '#c8b282';
+        : G.auto
+          ? `自动战斗中……点「自动」按钮或按 A 键交还手动`
+          : `${G.heroName || ''} 的回合，请下达指令`;
+  ctx.fillStyle = G.targeting ? '#ffe08a' : (G.auto && !G.skillPicking && !G.targeting ? '#a8e8b8' : '#c8b282');
   ctx.fillText(tip, M.x + 14, M.y + 17);
   // 右侧 MP 条 + 数值
   const heroU = B.units[0];
@@ -1604,6 +1607,7 @@ function drawCommandPanel(ctx, B, G) {
   // 按钮
   for (const b of M.btns) {
     const hover = mouse.inside && mouse.x >= b.x && mouse.x <= b.x + b.w && mouse.y >= b.y && mouse.y <= b.y + b.h;
+    const autoOn = b.id === 'auto' && G.auto;   // 自动战斗开启态（描边 / 文字高亮用，先于 stroke 声明）
     ctx.save();
     if (hover) {
       ctx.shadowColor = 'rgba(255,206,110,0.55)';
@@ -1621,12 +1625,13 @@ function drawCommandPanel(ctx, B, G) {
     ctx.fillStyle = 'rgba(0,0,0,0.45)';
     ctx.fillRect(b.x + 4, b.y + b.h - 2, b.w - 8, 1);
     rr(ctx, b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1, 4);
-    ctx.strokeStyle = hover ? '#ffe9a0' : 'rgba(150,118,58,0.78)';
-    ctx.lineWidth = hover ? 1.5 : 1;
+    ctx.strokeStyle = hover ? '#ffe9a0' : (autoOn ? '#5ec878' : 'rgba(150,118,58,0.78)');
+    ctx.lineWidth = hover ? 1.5 : (autoOn ? 1.6 : 1);
     ctx.stroke();
 
     let label = b.label;
     let col = hover ? '#fff0c0' : '#ecdfbe';
+    if (autoOn) { label = '自动·开'; col = hover ? '#d8ffe2' : '#a4e8b8'; }
     if (b.id === 'skill') { label = `法术 ${castable}/${spellsFor(hero).length}`; col = hover ? '#dce8ff' : '#b9cdf0'; }
     if (b.id === 'item') { label = `金创药×${(G.items && G.items['金创药']) || 0}`; col = hover ? '#d6f0c8' : '#c2d8b0'; }
     if (b.id === 'capture') col = hover ? '#ffe0cc' : '#e3c2b0';

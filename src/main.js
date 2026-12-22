@@ -4,15 +4,15 @@ import { VIEW_W, VIEW_H, TILE, VERSION, WORLD_ZOOM, AUTOSAVE_SEC } from './core/
 import { buildWorld, isBlocked, exitAt, inBattleZone, rollEncounter } from './core/world.js';
 import { makeActor, makeFollower, moveActor, seekVector, updateFollower, pushTrail, PET_FRAME_T } from './core/actors.js';
 import {
-  makeHeroState, makePetState, makeGuardian, grantGodGuardian, monsterAt, startBattle, command, battleTick, endBattle,
+  makeHeroState, makePetState, makeGuardian, grantGodGuardian, monsterAt, startBattle, command, battleTick, endBattle, autoCmd,
   SKILL, ITEMS, MONSTERS, useItem, gainXp, FEED, MAX_ACTIVE_GUARDS,
 } from './core/battle.js';
 import { SHOPS, goodsLabel, buyItem } from './core/shop.js';
-import { makeQuestBook, onKills, npcQuestAction, deliverQuest, acceptQuest, questById, questDestination, planQuestRoute, questRows } from './core/quest.js';
+import { makeQuestBook, onKills, npcQuestAction, deliverQuest, acceptQuest, questById, questDestination, planQuestRoute, questRows, autoQuestGoal } from './core/quest.js';
 import { routeForNpc, resolveTravel } from './core/world.js';
 import { findPath, pathToNpc, pathToExit, pathToBuilding , nearestWalkable } from './core/pathfind.js';
 import { DAY_CYCLE } from './core/daycycle.js';
-import { drawQuestPanel, drawTravelConfirm, TRAVEL_BTN, SHOP_PAGE, forgeBtnRect, FORGE_SLOTS, shopPageCount, drawQuestTracker, QUEST_PANEL, questGuideRect, QUEST_TRACKER } from './render/ui.js';
+import { drawQuestPanel, drawTravelConfirm, TRAVEL_BTN, SHOP_PAGE, forgeBtnRect, FORGE_SLOTS, shopPageCount, drawQuestTracker, QUEST_PANEL, questGuideRect, QUEST_TRACKER, QUEST_AUTO_BTN } from './render/ui.js';
 import { drawSkillPanel } from './render/ui.js';
 import { gearTintFor, makeGear, equipLoot } from './core/gear.js';
 import { forgeItem } from './core/gear.js';
@@ -37,7 +37,7 @@ import { drawTitle, drawSelect, paintTitleBackdrop, TITLE_BUTTONS, TITLE_BUTTONS
 import { makeSprite, normalize } from './render/sprites.js';
 import { buildHeroFrames } from './render/game.js';
 import {
-  RACE_ORDER, ROLES, rolesFor, sectsFor, SECTS, raceOf, roleOf, sectOf, spellDef, heroLook, migrateHero, joinSect, allocAttr, JOIN_LV, ATTR_ORDER,
+  RACE_ORDER, ROLES, rolesFor, sectsFor, SECTS, raceOf, roleOf, sectOf, spellDef, spellsFor, heroLook, migrateHero, joinSect, allocAttr, JOIN_LV, ATTR_ORDER,
 } from './core/sect.js';
 
 const SAVE_KEY = 'dahua3pixel_save_v2';
@@ -111,7 +111,8 @@ const GUARD_OFFSETS = [
   { x: 26, y: 10 }, { x: -26, y: 14 }, { x: 42, y: 24 }, { x: -40, y: 28 }, { x: 8, y: 34 },
 ];
 function guardOffset(i) { return GUARD_OFFSETS[Math.min(i, GUARD_OFFSETS.length - 1)]; }
-// 把出战守护按站位偏移排到主角身旁
+// 把出战守护按站位偏移排到主角身旁，并把主角当前点播为足迹起点
+// （刚进游戏 / 切图后足迹若为空，随行目标就无从算起——v0.29.5 曾因此让守护朝偏移方向一路走掉）
 function placeGuardsNearHero(hx, hy) {
   activeGuards.forEach((g, i) => {
     const o = guardOffset(i);
@@ -119,6 +120,8 @@ function placeGuardsNearHero(hx, hy) {
     g.x = hx + o.x; g.y = hy + o.y;
     g.dir = 'down'; g.state = 'idle'; g.animT = 0; g.restT = 0;
   });
+  trail.length = 0;
+  pushTrail(trail, hx, hy, G.time);
 }
 function isGuardActive(g) { return activeGuards.includes(g); }
 // 出战 / 下阵切换（v0.29.5：可多只同时出战，上限 5 只对应五个宠物席；至少保留 1 只）
@@ -164,6 +167,10 @@ const G = {
   shopRows: null,       // 商店行渲染数据
   battle: null,         // 战斗状态
   targeting: null,      // 'attack' | 'capture' | 'enemy'（敌方法术选目标）| 'ally'（我方增益法术选目标）
+  autoBattle: false,    // 自动战斗开关（v0.29.6）：command 阶段由 autoCmd 代下指令，跨战斗保持
+  autoTimer: 0,         // 自动战斗回合间节流计时（秒），留出观战间隔
+  autoTask: false,      // 自动任务开关（v0.30.0）：自动接取 → 猎区刷怪 → 回访交付 的循环
+  autoResultT: 0,       // 自动任务：战斗结算画面自动「继续」的节流计时
   skillPicking: false,  // 战斗中技能选择子菜单
   spellId: null,        // 待施展的招式 / 法术 id
   sectPick: null,       // 拜师面板（师门传送仙）：{sel: 门派 id | null}
@@ -211,8 +218,7 @@ function switchMap(mapId, sx, sy, sdir) {
   hero.x = sx !== undefined ? sx : world.spawn.x;
   hero.y = sy !== undefined ? sy : world.spawn.y;
   hero.dir = sdir || world.spawn.dir || 'down';
-  pet.x = hero.x + 26; pet.y = hero.y + 10;
-  trail.length = 0;
+  placeGuardsNearHero(hero.x, hero.y);   // 多守护一起摆到主角身旁 + 足迹起点重置
   clearPath();
   G.dialog = null;
   G.panel = null;
@@ -316,6 +322,97 @@ function updateQuestAuto(dt) {
   if (!G.path) pathToQuestStep();
 }
 
+/* ---------- 自动任务（v0.30.0） ---------- */
+// 一键循环：接取 → 猎区刷怪（自动战斗）→ 回访交付 → 下一个任务。
+// 目标调度用 autoQuestGoal（纯函数）；赶路复用任务指引 startQuestAuto（跨图寻路 + 到人自动开口）；
+// 到猎区后小范围随机游走触发遇敌；战斗结算画面自动「点继续」。
+let autoTaskKey = '';    // 当前目标 key（kind:questId）：切换目标时重置游走 / 冷却
+let autoTaskT = 0;       // 对话自动翻页计时
+let autoTaskRoamT = 0;   // 猎区游走：到达一站后的间隔计时
+let autoTaskWait = 0;    // 寻路规划失败冷却（防每帧刷屏）
+
+function toggleAutoTask(force, silent = false) {
+  const on = force != null ? force : !G.autoTask;
+  if (on === G.autoTask) return;
+  G.autoTask = on;
+  autoTaskKey = ''; autoTaskT = 0; autoTaskRoamT = 0; autoTaskWait = 0;
+  if (on) {
+    if (G.panel === 'quest') G.panel = null;
+    if (!G.autoBattle) { G.autoBattle = true; pushMsg('【自动任务】已联动开启自动战斗。', '#a8e8b8'); }
+    pushMsg('【自动任务】开启：自动接取任务 → 寻路猎怪 → 回访交付（再按 T 或点任务面板「自动任务」停止）。', '#8ae08a');
+  } else {
+    if (autoQuest) cancelQuestAuto();
+    if (G.pathGoal && G.pathGoal.kind === 'quest') clearPath();
+    G.autoTimer = 0; G.autoResultT = 0;
+    if (!silent) pushMsg(G.autoBattle ? '【自动任务】已停止（自动战斗仍开着，按 A 或战斗菜单「自动」可关）。' : '【自动任务】已停止。', '#c8b282');
+  }
+}
+
+// 猎区游走：在猎区中心附近挑一个能走到的落点走过去（走动期间 tryEncounter 掷骰遇敌）
+function autoTaskRoam(dest) {
+  const rnd = Math.random;
+  for (let i = 0; i < 10; i++) {
+    const tx = Math.floor(dest.tx + (rnd() * 2 - 1) * 5.5);
+    const ty = Math.floor(dest.ty + (rnd() * 2 - 1) * 4);
+    if (tx < 1 || ty < 1 || tx >= world.w - 1 || ty >= world.h - 1) continue;
+    if (isBlocked(world, tx, ty)) continue;
+    const g = nearestWalkable(world, tx, ty);
+    // 单站走得太短（<5 格）攒不够遇敌骰的 0.7 秒间隔：换一处
+    if (Math.hypot(g.x - hero.x, g.y - hero.y) <= TILE * 5) continue;
+    const res = findPath(world, hero.x, hero.y, g.x, g.y);
+    if (res && res.path && res.path.length) { applyPath(res, { kind: 'quest' }); return; }
+  }
+  // 兜底：朝猎区中心走
+  const c = nearestWalkable(world, Math.floor(dest.tx), Math.floor(dest.ty));
+  applyPath(findPath(world, hero.x, hero.y, c.x, c.y), { kind: 'quest' });
+}
+
+// 自动任务驱动（game 状态每帧调用；面板 / 转场 / 对话按各自节奏让路或自动推进）
+function autoTaskTick(dt) {
+  if (!G.autoTask || state !== 'game' || !hero.quests) return;
+  if (fadePhase) return;
+  // 对话：自动翻台词（0.85 秒一页），翻完由 advanceDialog 触发接取 / 交付
+  if (G.dialog) {
+    if (G.travelConfirm || G.innConfirm || G.sectPick || G.sectTask) return;
+    autoTaskT += dt;
+    if (autoTaskT >= 0.85) { autoTaskT = 0; advanceDialog(); }
+    return;
+  }
+  autoTaskT = 0;
+  if (G.panel || G.worldMap || G.travelConfirm || G.innConfirm || G.sectPick || G.sectTask) return;
+  const goal = autoQuestGoal(hero.quests);
+  if (!goal || !goal.dest) {
+    toggleAutoTask(false, true);
+    pushMsg(goal ? '【自动任务】下一个任务暂无可指引的目标，自动停止。' : '【自动任务】已无可自动完成的任务，自动停止。', '#c8b282');
+    return;
+  }
+  const key = goal.kind + ':' + goal.q.id;
+  if (key !== autoTaskKey) {
+    autoTaskKey = key; autoTaskRoamT = 0; autoTaskWait = 0;
+    if (autoQuest) cancelQuestAuto();   // 目标切换：停掉上一段指引
+  }
+  if (autoTaskWait > 0) { autoTaskWait -= dt; return; }
+  // 接取 / 交付：去发布人处（复用任务指引：跨图寻路 + 到人自动 openDialog）
+  if (goal.kind === 'accept' || goal.kind === 'deliver') {
+    if (!autoQuest) {
+      startQuestAuto(goal.q.id);
+      if (!autoQuest) autoTaskWait = 2;   // 规划失败（无路线等）：隔两秒再试，免得刷屏
+    }
+    return;
+  }
+  // hunt：去猎区
+  if (goal.dest.map !== world.id) {
+    if (!autoQuest) { startQuestAuto(goal.q.id); if (!autoQuest) autoTaskWait = 2; }
+    return;
+  }
+  if (autoQuest) return;                  // 指引还在赶路（到猎区会自动结束）
+  if (G.path && G.path.length) return;     // 正在游走
+  autoTaskRoamT += dt;
+  if (autoTaskRoamT < 0.25) return;
+  autoTaskRoamT = 0;
+  autoTaskRoam(goal.dest);
+}
+
 function centerCam(snap = false) {
   const vw = VIEW_W / WORLD_ZOOM, vh = VIEW_H / WORLD_ZOOM;
   const tcx = clamp(hero.x - vw / 2, 0, world.w * TILE - vw);
@@ -399,7 +496,6 @@ function applySave(save) {
     centerCam(true);
   }
   placeGuardsNearHero(hero.x, hero.y);
-  trail.length = 0;
 }
 
 /* ---------- 状态机 ---------- */
@@ -470,6 +566,8 @@ function enterBattle(enemyDefs, forcedRng, direct = false) {
     battle = startBattle(hero, activeGuards, enemies, (Date.now() % 100000) | 0);
     if (forcedRng) battle.rng = forcedRng;
     G.targeting = null;
+    G.autoTimer = 0;
+    G.autoResultT = 0;
     state = 'battle';
     pushMsg('【战斗】遭遇 ' + enemies.map(e => `${e.name} Lv.${e.lv}`).join('、') + '！', '#ff9a8a');
   };
@@ -519,7 +617,6 @@ function finishBattle() {
     switchMap('changan');
     hero.x = 8.5 * TILE; hero.y = 13 * TILE; hero.dir = 'up';
     placeGuardsNearHero(hero.x, hero.y);
-    trail.length = 0;
     centerCam(true);
   }
   // 捕获的守护入库
@@ -732,6 +829,17 @@ const MOVE_KEYS = {
   ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
 };
 window.addEventListener('keydown', e => {
+  // 自动战斗快捷开关（v0.29.6）：战斗中按 A 切换
+  if (e.code === 'KeyA' && state === 'battle' && battle && battle.phase === 'command') {
+    G.autoBattle = !G.autoBattle;
+    G.autoTimer = 0;
+    return;
+  }
+  // 自动任务快捷开关（v0.30.0）：游戏中按 T 切换（模态面板 / 对话 / 确认框打开时不抢）
+  if (e.code === 'KeyT' && state === 'game' && !G.worldMap && !G.dialog && !G.travelConfirm && !G.innConfirm && !G.sectPick && !G.sectTask && (!G.panel || G.panel === 'quest')) {
+    toggleAutoTask();
+    return;
+  }
   if (e.code === 'KeyM' && state === 'game') {
     G.worldMap = !G.worldMap;
     if (G.worldMap) clearPath();
@@ -938,6 +1046,7 @@ canvas.addEventListener('mousedown', e => {
       return;
     }
     if (G.panel === 'quest') {
+      if (inR(QUEST_AUTO_BTN)) { toggleAutoTask(); return; }
       const rows = (hero.quests ? questRows(hero.quests) : []);
       for (let i = 0; i < rows.length; i++) {
         const gr = questGuideRect(i);
@@ -1279,6 +1388,12 @@ function handleBattleClick(p) {
       command(battle, { type: 'item', item: '金创药', inv: hero.items });
       return;
     }
+    if (id === 'auto') {
+      G.autoBattle = !G.autoBattle;
+      G.autoTimer = 0;
+      pushMsg(G.autoBattle ? '【战斗】自动战斗开启，角色将自动出手（再点一次或按 A 键停止）。' : '【战斗】自动战斗已关闭。', G.autoBattle ? '#a8e8b8' : '#c8b282');
+      return;
+    }
     command(battle, { type: id });
     return;
   }
@@ -1307,6 +1422,7 @@ function frame(now) {
     drawSelect(ctx, previewFrames ? previewFrames['down0'] : (sprites ? sprites.hero['down0'] : null), nameInput.value, sel, selHover);
   } else if (state === 'game') {
     updateGame(dt);
+    autoTaskTick(dt);   // 自动任务驱动（v0.30.0）
     drawWorld(ctx, G);
     drawHUD(ctx, { ...G, heroName: G.heroName });
     if (hero.quests) drawQuestTracker(ctx, hero.quests, hasQuestTracker() && G.autoQuest ? G.autoQuest : null);
@@ -1316,7 +1432,7 @@ function frame(now) {
     else if (G.panel === 'skills') drawSkillPanel(ctx, hero);
     else if (G.panel === 'bag') drawBagPanel(ctx, hero);
     else if (G.panel === 'shop') drawShopPanel(ctx, G);
-    else if (G.panel === 'quest') drawQuestPanel(ctx, hero.quests || makeQuestBook());
+    else if (G.panel === 'quest') drawQuestPanel(ctx, hero.quests || makeQuestBook(), G.autoTask);
       else if (G.panel === 'guardians') drawGuardiansPanel(ctx, roster, activeGuards, G);
       else if (G.panel === 'bank') drawBankPanel(ctx, hero);          // v0.27.0 钱庄 / 当铺
       else if (G.panel === 'pawn') drawPawnPanel(ctx, hero, G);
@@ -1336,8 +1452,22 @@ function frame(now) {
     if (saveTimer > AUTOSAVE_SEC) { saveTimer = 0; saveGame(); }
   } else if (state === 'battle' && battle) {
     battleTick(battle, dt);
+    // 自动战斗（v0.29.6）：command 阶段由 AI 代下指令，回合间留 0.65s 观战间隔；
+    // 手动选目标 / 选技能时暂停，回合结算后继续；战斗结束（win/lose/fled）自然停摆
+    if (battle.phase === 'command' && G.autoBattle && !G.targeting && !G.skillPicking) {
+      G.autoTimer += dt;
+      if (G.autoTimer >= 0.65) {
+        G.autoTimer = 0;
+        command(battle, autoCmd(battle, spellsFor(hero), hero.items));
+      }
+    } else G.autoTimer = 0;
+    // 自动任务（v0.30.0）：战斗结算画面自动「点继续」（留 1.1 秒看战果，防连点重入）
+    if (G.autoTask && !fadePhase && battle && !battle.autoDismissed && (battle.phase === 'win' || battle.phase === 'lose' || battle.phase === 'fled')) {
+      G.autoResultT += dt;
+      if (G.autoResultT >= 1.1) { battle.autoDismissed = true; G.autoResultT = 0; finishBattle(); }
+    } else if (battle && battle.phase === 'command') G.autoResultT = 0;
     // 注意：skillPicking 必须传入——此前漏传导致战斗技能子菜单一直画不出来（只能盲点）
-    drawBattle(ctx, { battle, sprites, mouse: G.mouse, time: G.time, targeting: G.targeting, skillPicking: G.skillPicking, spellId: G.spellId, hero, heroName: hero.name, items: hero.items, zone: world.id });
+    drawBattle(ctx, { battle, sprites, mouse: G.mouse, time: G.time, targeting: G.targeting, skillPicking: G.skillPicking, spellId: G.spellId, hero, heroName: hero.name, items: hero.items, zone: world.id, auto: G.autoBattle });
   }
   // 转场黑幕（地图切换 / 进出战斗）
   if (fadePhase === 'out') {

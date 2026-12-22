@@ -356,6 +356,34 @@ export function command(B, cmd) {
   resolveRound(B);
 }
 
+// ============================== 自动战斗 AI（v0.29.6） ==============================
+// 生成主角的自动指令（纯函数，不改战斗状态；命令经 command() 下发后才结算）：
+// 1. 残血自保（< 40% 且背包有金创药）→ 2. 最优输出技（倍率 × 命中人数估收益，多敌优先群体技）
+// → 3. 普攻血最少的敌人（补刀收头）。控制 / 增益 / 回蓝类法术不自动施展，留给玩家手动决策。
+// skills 传 spellsFor(hero) 的 id 列表；items 传主角背包对象（引用，供用药结算回写数量）。
+export function autoCmd(B, skills, items) {
+  const hero = B.units[0];
+  const foes = B.units.filter(u => u.side === 'enemy' && u.alive);
+  if (!hero || !hero.alive || !foes.length) return { type: 'guard' };
+  const weakest = foes.slice().sort((a, b) => a.hp - b.hp)[0];
+  if (hero.hp < hero.maxHp * 0.4 && items && (items['金创药'] || 0) > 0) {
+    return { type: 'item', item: '金创药', inv: items };
+  }
+  const list = (skills || []).map(id => { const d = spellDef(id); return d ? { id, ...d } : null; })
+    .filter(d => d && d.mult > 0 && d.mp <= hero.mp && ['single', 'aoe', 'spell', 'drain'].includes(d.kind));
+  let best = null, bestScore = 1;   // 普攻基线倍率 = 1，只有更划算才出手放技能
+  for (const d of list) {
+    const hits = (d.target === 'enemies' || d.kind === 'aoe') ? foes.length : 1;
+    const score = d.mult * hits;
+    if (score > bestScore) { best = d; bestScore = score; }
+  }
+  if (best) {
+    if (best.target === 'enemies' || best.kind === 'aoe') return { type: 'skill', skillId: best.id };
+    return { type: 'skill', skillId: best.id, target: weakest };
+  }
+  return { type: 'attack', target: weakest };
+}
+
 // 守护 / BOSS 天生技能结算（single 单体 | drain 吸血 | aoe 全体 | guard 全队防御）
 function doPetSkill(B, unit, sk, pickTarget) {
   if (unit.mp < sk.mp) return;

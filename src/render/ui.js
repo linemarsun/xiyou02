@@ -711,6 +711,8 @@ import { forgeCost } from '../core/gear.js';
 import { intimacyTier } from '../core/battle.js';
 
 export const QUEST_PANEL = { x: VIEW_W / 2 - 130, y: 12, w: 260, h: 358 };
+// 「自动任务」开关按钮命中区（v0.30.0）：任务面板标题栏（左为标题、右为完成计数）
+export const QUEST_AUTO_BTN = { x: QUEST_PANEL.x + QUEST_PANEL.w - 150, y: QUEST_PANEL.y + 7, w: 74, h: 15 };
 // 每行「指引」按钮命中区（v0.24.0）
 export function questGuideRect(i) {
   return { x: QUEST_PANEL.x + QUEST_PANEL.w - 56, y: QUEST_PANEL.y + 28 + i * 52 + 28, w: 46, h: 16 };
@@ -727,12 +729,23 @@ const QUEST_BADGE = {
   locked: { text: '未开放', fg: '#77705c' },
 };
 
-export function drawQuestPanel(ctx, book) {
+export function drawQuestPanel(ctx, book, autoTask = false) {
   const { x, y, w, h } = QUEST_PANEL;
   panel(ctx, x, y, w, h, 0.94);
   ctx.font = '12px "KaiTi", "SimSun", serif';
   ctx.fillStyle = '#f4df9a';
   ctx.fillText('任 务 卷 轴', x + 12, y + 20);
+  // 自动任务开关（v0.30.0）：开启时高亮绿框
+  {
+    const btn = QUEST_AUTO_BTN;
+    ctx.fillStyle = autoTask ? 'rgba(142,232,138,0.22)' : 'rgba(201,162,39,0.10)';
+    ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+    ctx.strokeStyle = autoTask ? 'rgba(142,232,138,0.85)' : 'rgba(201,162,39,0.45)';
+    ctx.strokeRect(btn.x + 0.5, btn.y + 0.5, btn.w - 1, btn.h - 1);
+    ctx.font = '9px "KaiTi", "SimSun", serif';
+    ctx.fillStyle = autoTask ? '#a8f0b8' : '#c8b282';
+    ctx.fillText(autoTask ? '自动任务·开' : '自动任务', btn.x + 7, btn.y + 11);
+  }
   const rows = questRows(book);
   const finished = rows.filter(r => r.state === 'rewarded' && !r.q.repeatable).length;
   ctx.font = '9px "KaiTi", "SimSun", serif';

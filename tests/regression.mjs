@@ -32,7 +32,7 @@ import { ACTION_BAR, paintIcon, wrapText } from '../src/render/ui.js';
 import { paintTitleBackdrop, TITLE_BUTTONS, TITLE_BUTTONS_WITH_SAVE, NAME_BOX, NAME_BTN } from '../src/render/title.js';
 import { DIALOG_BOX, PERSON_PANEL, BAG_PANEL, bagItemRect } from '../src/render/ui.js';
 import {
-  makeHeroState, makePetState, monsterAt, startBattle, command, battleTick, endBattle, START_GOLD,
+  makeHeroState, makePetState, monsterAt, startBattle, command, battleTick, endBattle, START_GOLD, autoCmd,
   gainXp, useItem, ITEMS, SKILL, MONSTERS,
 } from '../src/core/battle.js';
 import { MAPS, EAST_W, EAST_H, exitAt, inBattleZone, rollEncounter } from '../src/core/world.js';
@@ -43,9 +43,9 @@ import { paintTreant, paintWildDog, paintBandit, MONSTER_ART } from '../src/core
 import { BATTLE_MENU, hitEnemy, unitPos, unitSlot, unitDrawSize, unitRole, ENEMY_SLOTS, ALLY_SLOTS, ALLY_CHAR_SLOTS, ALLY_PET_SLOTS } from '../src/render/battle.js';
 import { SHOPS, WEAPONS, buyItem, goodsLabel } from '../src/core/shop.js';
 import { makeGuardian, captureRate, grantGodGuardian, MAX_ACTIVE_GUARDS } from '../src/core/battle.js';
-import { QUESTS, makeQuestBook, questState, acceptQuest, onKills, deliverQuest, npcQuestAction, questRows, questById, ZHONGKUI_VARIANTS, MONSTER_HUNTS } from '../src/core/quest.js';
+import { QUESTS, makeQuestBook, questState, acceptQuest, onKills, deliverQuest, npcQuestAction, questRows, questById, ZHONGKUI_VARIANTS, MONSTER_HUNTS, autoQuestGoal } from '../src/core/quest.js';
 import { QUEST_SPOTS, questDestination, planQuestRoute } from '../src/core/quest.js';
-import { QUEST_PANEL, questGuideRect, QUEST_TRACKER } from '../src/render/ui.js';
+import { QUEST_PANEL, questGuideRect, QUEST_TRACKER, QUEST_AUTO_BTN } from '../src/render/ui.js';
 import { AOLAI_W, AOLAI_H, TRAVEL_ROUTES, routeForNpc, resolveTravel, AOLAI_POOL, EAST_POOL } from '../src/core/world.js';
 import { HUAGUO_W, HUAGUO_H, HUAGUO_POOL, HUAGUO_NPCS, T_ROCK, T_TRAIL } from '../src/core/world.js';
 import { paintMonkey, paintMonkeyKing } from '../src/core/art_monster.js';
@@ -769,7 +769,7 @@ section('怪物像素画师');
 
 section('战斗界面与面板布局');
 {
-  ok(BATTLE_MENU.btns.length === 6 && BATTLE_MENU.btns.some(b => b.id === 'capture') && BATTLE_MENU.y + BATTLE_MENU.h <= VIEW_H, '战斗命令菜单 6 键（含捕捉）完整且在视口内');
+  ok(BATTLE_MENU.btns.length === 7 && BATTLE_MENU.btns.some(b => b.id === 'capture') && BATTLE_MENU.btns.some(b => b.id === 'auto') && BATTLE_MENU.y + BATTLE_MENU.h <= VIEW_H, '战斗命令菜单 7 键（含捕捉 / 自动）完整且在视口内');
   const heroCv = { width: 26, height: 52 }, petCv = { width: 22, height: 26 };
   const fakeS = {
     hero: { side0: heroCv, side1: heroCv, down0: heroCv }, pet: { side0: petCv, side1: petCv, down0: petCv },
@@ -966,6 +966,27 @@ section('守护捕捉与守护栏');
   ok(gd.maxHp > 70 && gd.atk > 12 && gd.monsterId === 'treant', '树妖守护按等级成长');
   // 神龙（id 沿用 jiaolong）：特殊赠予守护，基础与成长全面高于普通守护
   const god = makeGuardian('jiaolong', '神龙', 1);
+  // 自动战斗 AI（v0.29.6）：残血用药 → 最优输出技（多敌群体技）→ 普攻残血敌
+  {
+    const AB = startBattle(makeHeroState('挂机侠'), null, [monsterAt('wildDog', 2), monsterAt('treant', 2)], 7);
+    const skills = spellsFor({ lv: 1, sect: null });
+    AB.units[0].hp = 20;
+    ok(autoCmd(AB, skills, { '金创药': 2 }).type === 'item', '自动战斗：残血优先用药自保');
+    AB.units[0].hp = AB.units[0].maxHp;
+    const cAuto = autoCmd(AB, skills, { '金创药': 0 });
+    const weakest = AB.units.filter(u => u.side === 'enemy' && u.alive).sort((a, b) => a.hp - b.hp)[0];
+    ok(cAuto.type === 'skill' && cAuto.skillId === 'wushuang' && cAuto.target === weakest, '自动战斗：单体输出技锁定血最少敌人（无双一击 > 普攻基线）');
+    AB.units[0].mp = 0;
+    ok(autoCmd(AB, skills, {}).type === 'attack', '自动战斗：MP 不足退普通攻击');
+    // 多敌 + 群体技解锁（横扫千军 lv5）：倍率×人数收益压过单体
+    AB.units[0].mp = AB.units[0].maxMp;
+    const cAoe = autoCmd(AB, ['wushuang', 'hengsao'], {});
+    ok(cAoe.type === 'skill' && cAoe.skillId === 'hengsao' && !cAoe.target, '自动战斗：多敌优先群体技（无单体目标）');
+    // 单敌时群体技收益（1.1×1）低于单体（1.8×1）→ 回单体
+    AB.units[1].alive = false;
+    const cSin = autoCmd(AB, ['wushuang', 'hengsao'], {});
+    ok(cSin.type === 'skill' && cSin.skillId === 'wushuang', '自动战斗：单敌回到高倍单体技');
+  }
   ok(god.maxHp === 100 && god.atk === 16 && god.def === 7 && god.spd === 14 && god.monsterId === 'jiaolong', '神兽神龙专属成长线（强于猴精）');
   ok(MONSTERS.jiaolong.name === '神龙', '神龙注册名（MONSTERS.jiaolong）');
   const god5 = makeGuardian('jiaolong', '神龙', 5);
@@ -1026,7 +1047,7 @@ section('传送结算');
 section('傲来新守护');
 {
   ok(MONSTERS.seaWorm && MONSTERS.toad, '海毛虫/蛤蟆精数值注册');
-  for (const [k, f, W, H] of [['seaWorm', paintSeaWorm, 48, 32], ['toad', paintToad, 52, 40], ['jiaolong', paintShenLong, 52, 80]]) {
+  for (const [k, f, W, H] of [['seaWorm', paintSeaWorm, 48, 32], ['toad', paintToad, 52, 40], ['jiaolong', paintShenLong, 72, 52]]) {
     const r = f();
     const solid = r.filter(q => !q.c.startsWith('rgba'));
     const maxX = Math.max(...solid.map(q => q.x + q.w - 1)), maxY = Math.max(...solid.map(q => q.y + q.h - 1));
@@ -1873,6 +1894,39 @@ section('任务自动寻路');
   ok(QUEST_PANEL.y + QUEST_PANEL.h <= VIEW_H && QUEST_TRACKER.y + QUEST_TRACKER.h <= VIEW_H, '任务面板与追踪栏都在视口内');
 }
 
+section('自动任务（v0.30.0）：目标调度 / 面板开关');
+{
+  // 空任务簿：优先一次性任务（东郊除患）→ 指向发布人接取
+  const b0 = makeQuestBook();
+  const g0 = autoQuestGoal(b0);
+  ok(g0 && g0.kind === 'accept' && g0.q.id === 'escortWolves' && g0.dest && g0.dest.kind === 'giver', '无进行中任务：先接第一件一次性任务（指向发布人）');
+  // 接取后：目标切到猎区
+  acceptQuest(b0, g0.q, () => 0);
+  const g1 = autoQuestGoal(b0);
+  ok(g1 && g1.kind === 'hunt' && g1.q.id === 'escortWolves' && g1.dest && g1.dest.kind === 'hunt' && g1.dest.map === 'east', '进行中未满：目标切到猎区');
+  // 进度打满：目标切回发布人交付
+  onKills(b0, ['wildDog', 'wildDog', 'wildDog']);
+  const g2 = autoQuestGoal(b0);
+  ok(g2 && g2.kind === 'deliver' && g2.q.id === 'escortWolves' && g2.dest && g2.dest.kind === 'giver', '进度打满：目标切回发布人交付');
+  // 交付后：自动挑下一个可接任务（不重复已完成的）
+  deliverQuest(b0, g2.q, { gold: 0, xp: 0, items: {} });
+  const g3 = autoQuestGoal(b0);
+  ok(g3 && g3.kind === 'accept' && g3.q.id !== 'escortWolves' && g3.dest && g3.dest.kind === 'giver', '交付后自动挑下一个可接任务');
+  // 一次性任务全完成后：回落到可循环的日常（钟馗捉鬼）
+  const b1 = makeQuestBook();
+  b1.done = ['escortWolves', 'doctorTreant', 'guardBandit', 'seaWormHunt', 'toadPatrol'];
+  const g4 = autoQuestGoal(b1);
+  ok(g4 && g4.kind === 'accept' && g4.q.id === 'zhongkuiGhosts', '一次性任务全完成后落地可循环日常（钟馗捉鬼）');
+  // 进行中的轮差任务：猎区随变体目标走（接取后 autoQuestGoal 给的 dest 是花果山猎区）
+  acceptQuest(b1, g4.q, () => 0);
+  const g5 = autoQuestGoal(b1);
+  ok(g5 && g5.kind === 'hunt' && g5.dest && g5.dest.map === 'huaguo', '轮差日常的猎区跟随变体目标');
+  // 自动任务面板开关命中区：在面板标题栏内且不与「指引」/完成计数重叠
+  const ab = QUEST_AUTO_BTN;
+  ok(ab.x > QUEST_PANEL.x && ab.x + ab.w < QUEST_PANEL.x + QUEST_PANEL.w && ab.y > QUEST_PANEL.y && ab.y + ab.h < QUEST_PANEL.y + 24, '自动任务按钮命中区在任务面板标题栏内');
+  ok(ab.y + ab.h <= QUEST_PANEL.y + 28, '自动任务按钮不压到第一行任务条目');
+}
+
 /* ================= v0.26.0 三界归宗：种族 / 角色 / 门派 / 法术 / 战斗状态 / 属性点 ================= */
 
 section('三界体系数据（种族 / 角色 / 门派 / 法术）');
@@ -2494,6 +2548,15 @@ section('守护随行平滑（v0.28.1：时间插值目标点，主角低于满�
     const idle = makeFollower(100, 100);
     updateFollower(idle, [], 0.016, 5);
     ok(idle.x === 100 && idle.y === 100 && idle.state === 'idle', '没有足迹（刚切换地图）时守护原地不动');
+    // v0.29.5 bug 回归：空足迹 + 站位偏移时守护不能漂移（刚进游戏神龙会朝偏移方向一路走掉）
+    const idleOff = makeFollower(74, 114);
+    for (let i = 0; i < 600; i++) updateFollower(idleOff, [], 0.016, i * 0.016, { x: -26, y: 14 });
+    ok(idleOff.x === 74 && idleOff.y === 114 && idleOff.state === 'idle', '空足迹 + 站位偏移：守护原地驻停（不漂移）');
+    const seeded = makeFollower(74, 114);
+    const seedTrail = [];
+    pushTrail(seedTrail, 100, 100, 0);
+    for (let i = 0; i < 600; i++) updateFollower(seeded, seedTrail, 0.016, i * 0.016, { x: -26, y: 14 });
+    ok(Math.abs(seeded.x - 74) < 0.5 && Math.abs(seeded.y - 114) < 0.5 && seeded.state === 'idle', '足迹种子点 + 站位偏移：守护在主角身旁站定');
     const far = makeFollower(100, 100);
     const farTrail = [];
     pushTrail(farTrail, 300, 300, 0);

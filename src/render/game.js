@@ -376,7 +376,7 @@ export function buildSprites(world, heroLook = null) {
   S.monsters.stoneMonkey = makeSprite(normalize(paintStoneMonkey(), 22, 96));
   S.monsters.monkeyKing = makeSprite(normalize(paintMonkeyKing(), 26, 72));
   // 神兽守护（不出现在野外，默认赠予）：神龙（52×80 精细网格，锚点底边中点）
-  S.monsters.jiaolong = makeSprite(normalize(paintShenLong(), 26, 80));
+  S.monsters.jiaolong = makeSprite(normalize(paintShenLong(), 36, 52));   // 横构图：底边中点
   return S;
 }
 
