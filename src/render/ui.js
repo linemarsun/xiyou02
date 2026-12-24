@@ -3,7 +3,7 @@
 // v0.7.0：适配 112×88 新城池小地图；整体上调字号、行高与面板尺寸，配合高分渲染提升可读性。
 
 import { VIEW_W, VIEW_H, TILE, PAL } from '../core/constants.js';
-import { worldMinimapColors, buildWorld } from '../core/world.js';
+import { worldMinimapColors, buildWorld, MAPS, TRAVEL_ROUTES } from '../core/world.js';
 import { dayTint } from '../core/daycycle.js';
 import {
   WORLD_MAP_BOX, ATLAS_NODES, ATLAS_LINKS, GATE_GUIDE, atlasCard, mapBtnRect,
@@ -713,10 +713,18 @@ import { intimacyTier } from '../core/battle.js';
 export const QUEST_PANEL = { x: VIEW_W / 2 - 130, y: 12, w: 260, h: 358 };
 // 「自动任务」开关按钮命中区（v0.30.0）：任务面板标题栏（左为标题、右为完成计数）
 export const QUEST_AUTO_BTN = { x: QUEST_PANEL.x + QUEST_PANEL.w - 150, y: QUEST_PANEL.y + 7, w: 74, h: 15 };
-// 每行「指引」按钮命中区（v0.24.0）
+// 任务卷轴分页（v0.32.0）：每页 6 条、行高收紧，任务多于 6 条时可翻页
+export const QUEST_PAGE_SIZE = 6, QUEST_ROW_H = 42;
+export function questPageCount(total) { return Math.max(1, Math.ceil(total / QUEST_PAGE_SIZE)); }
+// 每行「指引」按钮命中区（v0.24.0）：i 为任务全局序号，按页内第 (i % 6) 行定位
 export function questGuideRect(i) {
-  return { x: QUEST_PANEL.x + QUEST_PANEL.w - 56, y: QUEST_PANEL.y + 28 + i * 52 + 28, w: 46, h: 16 };
+  return { x: QUEST_PANEL.x + QUEST_PANEL.w - 56, y: QUEST_PANEL.y + 28 + (i % QUEST_PAGE_SIZE) * QUEST_ROW_H + 23, w: 46, h: 15 };
 }
+// 翻页按钮命中区（页脚两侧；仅当任务多于 6 条时显示与响应）
+export const QUEST_PAGE_BTN = {
+  prev: { x: QUEST_PANEL.x + 12, y: QUEST_PANEL.y + QUEST_PANEL.h - 34, w: 58, h: 16 },
+  next: { x: QUEST_PANEL.x + QUEST_PANEL.w - 70, y: QUEST_PANEL.y + QUEST_PANEL.h - 34, w: 58, h: 16 },
+};
 // 任务追踪栏（罗盘下方；点击开始/取消指引）
 export const QUEST_TRACKER = { x: VIEW_W - 140, y: 114, w: 136, h: 52 };
 
@@ -729,7 +737,7 @@ const QUEST_BADGE = {
   locked: { text: '未开放', fg: '#77705c' },
 };
 
-export function drawQuestPanel(ctx, book, autoTask = false) {
+export function drawQuestPanel(ctx, book, autoTask = false, page = 0) {
   const { x, y, w, h } = QUEST_PANEL;
   panel(ctx, x, y, w, h, 0.94);
   ctx.font = '12px "KaiTi", "SimSun", serif';
@@ -747,28 +755,32 @@ export function drawQuestPanel(ctx, book, autoTask = false) {
     ctx.fillText(autoTask ? '自动任务·开' : '自动任务', btn.x + 7, btn.y + 11);
   }
   const rows = questRows(book);
+  const pages = questPageCount(rows.length);
+  const cur = Math.max(0, Math.min(page | 0, pages - 1));
   const finished = rows.filter(r => r.state === 'rewarded' && !r.q.repeatable).length;
   ctx.font = '9px "KaiTi", "SimSun", serif';
   ctx.fillStyle = '#9a8a60';
   ctx.fillText(`${finished}/${rows.length}`, x + w - 34, y + 19);
 
-  rows.forEach((r, i) => {
+  // 每页 6 条（v0.32.0 分页）：按页切片，行高收紧到 42
+  rows.slice(cur * QUEST_PAGE_SIZE, cur * QUEST_PAGE_SIZE + QUEST_PAGE_SIZE).forEach((r, li) => {
+    const i = cur * QUEST_PAGE_SIZE + li; // 全局序号（指引按钮命中区按页内行定位）
     const q = r.q;
-    const ry = y + 28 + i * 52;
+    const ry = y + 28 + li * QUEST_ROW_H;
     const badge = QUEST_BADGE[r.state] || QUEST_BADGE.locked;
     ctx.fillStyle = r.state === 'done' ? 'rgba(255,180,74,0.10)' : 'rgba(201,162,39,0.07)';
-    ctx.fillRect(x + 8, ry, w - 16, 46);
+    ctx.fillRect(x + 8, ry, w - 16, 38);
     ctx.strokeStyle = r.state === 'done' ? 'rgba(255,180,74,0.45)' : 'rgba(201,162,39,0.3)';
-    ctx.strokeRect(x + 8.5, ry + 0.5, w - 17, 45);
+    ctx.strokeRect(x + 8.5, ry + 0.5, w - 17, 37);
     // 标题 + 发布人 + 徽记
     ctx.font = '10px "KaiTi", "SimSun", serif';
     ctx.fillStyle = r.state === 'locked' ? '#77705c' : '#e8dcc0';
-    ctx.fillText((r.title || q.title).slice(0, 8), x + 13, ry + 14);
+    ctx.fillText((r.title || q.title).slice(0, 8), x + 13, ry + 11);
     ctx.font = '9px "KaiTi", "SimSun", serif';
     ctx.fillStyle = '#9a8a60';
-    ctx.fillText(q.giver, x + 84, ry + 14);
+    ctx.fillText(q.giver, x + 84, ry + 11);
     ctx.fillStyle = badge.fg;
-    ctx.fillText(badge.text, x + w - 48, ry + 14);
+    ctx.fillText(badge.text, x + w - 48, ry + 11);
     // 第二行：状态文案（左）+ 去处（右对齐）
     ctx.fillStyle = '#c8bda0';
     let line2 = '';
@@ -776,12 +788,12 @@ export function drawQuestPanel(ctx, book, autoTask = false) {
     else if (r.state === 'available') line2 = q.give;
     else if (r.state === 'rewarded') line2 = '谢仪已领，江湖再会。';
     else line2 = `完成「${(QUEST_SPOTS_PREREQ[q.prereq] || '前置任务')}」后开放`;
-    ctx.fillText(line2.slice(0, 11), x + 13, ry + 28);
+    ctx.fillText(line2.slice(0, 11), x + 13, ry + 23);
     const dest = questDestination(book, q);
     ctx.textAlign = 'right';
     if (dest && r.state !== 'locked') {
       ctx.fillStyle = '#7ec8a0';
-      ctx.fillText('去处：' + dest.label.slice(0, 10), x + w - 14, ry + 28);
+      ctx.fillText('去处：' + dest.label.slice(0, 10), x + w - 14, ry + 23);
     }
     ctx.textAlign = 'left';
     // 第三行：赏格（左）+ 指引按钮（右）
@@ -791,7 +803,7 @@ export function drawQuestPanel(ctx, book, autoTask = false) {
     if (rw.xp) parts.push(`经验${rw.xp}`);
     if (rw.items) for (const [k, v] of Object.entries(rw.items)) parts.push(`${k}×${v}`);
     ctx.fillStyle = '#8a7442';
-    ctx.fillText(parts.length ? '赏：' + parts.join('　').slice(0, 16) : '', x + 13, ry + 41);
+    ctx.fillText(parts.length ? '赏：' + parts.join('　').slice(0, 16) : '', x + 13, ry + 34);
     if (dest && r.state !== 'locked') {
       const gr = questGuideRect(i);
       ctx.fillStyle = 'rgba(142,232,138,0.15)';
@@ -802,6 +814,25 @@ export function drawQuestPanel(ctx, book, autoTask = false) {
       ctx.fillText('指引▸', gr.x + 8, gr.y + 12);
     }
   });
+  // 翻页（任务多于 6 条时）：页脚两侧 ◀ / ▶ + 中间页码
+  if (pages > 1) {
+    for (const [btn, label, ok] of [[QUEST_PAGE_BTN.prev, '◀ 上页', cur > 0], [QUEST_PAGE_BTN.next, '下页 ▶', cur < pages - 1]]) {
+      ctx.fillStyle = ok ? 'rgba(120,84,30,0.95)' : 'rgba(42,32,16,0.92)';
+      ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+      ctx.strokeStyle = ok ? 'rgba(201,162,39,0.8)' : 'rgba(201,162,39,0.3)';
+      ctx.strokeRect(btn.x + 0.5, btn.y + 0.5, btn.w - 1, btn.h - 1);
+      ctx.font = '9px "KaiTi", "SimSun", serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = ok ? '#f4df9a' : '#6e665a';
+      ctx.fillText(label, btn.x + btn.w / 2, btn.y + 11);
+      ctx.textAlign = 'left';
+    }
+    ctx.font = '9px "KaiTi", "SimSun", serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#c8b282';
+    ctx.fillText(`第 ${cur + 1}/${pages} 页`, x + w / 2, QUEST_PAGE_BTN.prev.y + 11);
+    ctx.textAlign = 'left';
+  }
   ctx.font = '9px "KaiTi", "SimSun", serif';
   ctx.textAlign = 'center';
   ctx.fillStyle = '#77705c';
@@ -854,7 +885,7 @@ export function drawTravelConfirm(ctx, G) {
 
 /* ================= v0.20.2 追加：天下舆图（全局地图浮层） ================= */
 
-// 缩略图缓存：四张地图的 1px=1tile 小地图 canvas（首次打开时生成）
+// 缩略图缓存：各地图的 1px=1tile 小地图 canvas（首次打开时生成）
 const ATLAS_THUMB = {};
 function atlasThumb(id, mapW, mapH) {
   if (!ATLAS_THUMB[id]) ATLAS_THUMB[id] = buildMinimap(buildWorld(id));
@@ -862,7 +893,7 @@ function atlasThumb(id, mapW, mapH) {
 }
 
 /**
- * 天下舆图：四张地图示意卡 + 连线 + 当前位置 + 城门/渡口指引
+ * 天下舆图：五张地图示意卡 + 连线 + 当前位置 + 城门/渡口指引
  * G: { world, hero, time }
  */
 export function drawWorldMap(ctx, G) {
@@ -982,10 +1013,12 @@ export function drawWorldMap(ctx, G) {
   const mapName = id => (ATLAS_NODES.find(n => n.id === id) || {}).name || id;
   const leftRows = GATE_GUIDE.filter(g => g.map === 'changan')
     .map(g => ({ text: `${g.dir} ${g.gate} → ${g.dest}`, map: g.map }));
-  leftRows.push({ text: '车夫·赵长运（西市南）→ 傲来国 20文', map: 'changan' });
+  // 驿车航线（v0.32.0 起由 TRAVEL_ROUTES 派生，不再手写）
+  for (const r of TRAVEL_ROUTES.filter(r => r.from === 'changan')) {
+    leftRows.push({ text: `${r.npc}（${r.where}）→ ${MAPS[r.to].name} ${r.cost}文`, map: r.from });
+  }
   const rightRows = GATE_GUIDE.filter(g => g.map !== 'changan')
     .map(g => ({ text: `${mapName(g.map)} ${g.dir}${g.gate} → ${g.dest}`, map: g.map }));
-  rightRows.push({ text: '点击小地图 / 按 M 开关此图', map: null });
   ctx.font = `9px ${FONT}`;
   leftRows.forEach((r, i) => {
     ctx.fillStyle = r.map === curId ? '#f4e6b8' : '#bfae86';
@@ -1530,5 +1563,84 @@ export function drawHelpPanel(ctx, view = {}) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#a8956a';
   ctx.fillText(pages.length > 1 ? '点击空白或按 Esc 关闭' : '点击页签切换 · 点击空白或按 Esc 关闭', x + w / 2, y + h - 13);
+  ctx.textAlign = 'left';
+}
+
+
+/* ================= v0.31.0 追加：大雁塔 · 七层镇妖面板 ================= */
+
+import { TOWER_FLOORS, TOWER_TOTAL, towerOf, towerStatus, towerEnemyLabel, towerCrownLabel } from '../core/tower.js';
+
+export const TOWER_PANEL = { x: VIEW_W / 2 - 152, y: 10, w: 304, h: 358 };
+export const TOWER_ROW_H = 40;                        // 每层占高（含行距）
+export const TOWER_ROW_TOP = TOWER_PANEL.y + 34;      // 首行顶
+export function towerRowRect(i) {
+  return { x: TOWER_PANEL.x + 10, y: TOWER_ROW_TOP + i * TOWER_ROW_H, w: TOWER_PANEL.w - 20, h: TOWER_ROW_H - 2 };
+}
+// 每层「挑战 / 再战」按钮命中区（行内右侧）
+export function towerBtnRect(i) {
+  const r = towerRowRect(i);
+  return { x: r.x + r.w - 60, y: r.y + 9, w: 58, h: 20 };
+}
+
+/** 大雁塔面板（模态）：七层列表 —— 层名 / 守塔阵容 / 首通礼 / 挑战按钮 */
+export function drawTowerPanel(ctx, hero) {
+  const { x, y, w, h } = TOWER_PANEL;
+  const t = towerOf(hero);
+  panel(ctx, x, y, w, h, 0.95);
+  ctx.font = `bold 13px ${FONT}`;
+  ctx.fillStyle = '#f4df9a';
+  ctx.fillText('大 雁 塔 · 七 层 镇 妖', x + 12, y + 21);
+  ctx.font = `10px ${FONT}`;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = t.best >= TOWER_TOTAL ? '#f0c060' : '#a8956a';
+  ctx.fillText(`已通关 ${t.best}/${TOWER_TOTAL}`, x + w - 12, y + 21);
+  ctx.textAlign = 'left';
+  ctx.strokeStyle = 'rgba(110,86,40,0.7)';
+  ctx.beginPath(); ctx.moveTo(x + 12, y + 27); ctx.lineTo(x + w - 12, y + 27); ctx.stroke();
+
+  for (let i = 0; i < TOWER_TOTAL; i++) {
+    const st = towerStatus(hero, i);
+    const r = towerRowRect(i);
+    const locked = st === 'locked';
+    // 行底：当前可挑战的一层亮金边，已通关的层略暗
+    ctx.fillStyle = st === 'open' ? 'rgba(120,90,40,0.30)' : (st === 'cleared' ? 'rgba(60,52,36,0.45)' : 'rgba(30,24,16,0.45)');
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = st === 'open' ? 'rgba(231,196,92,0.6)' : 'rgba(110,86,40,0.35)';
+    ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+    // 层名
+    ctx.font = `bold 11px ${FONT}`;
+    ctx.fillStyle = locked ? '#77705c' : (st === 'cleared' ? '#c8b282' : '#f4df9a');
+    ctx.fillText(TOWER_FLOORS[i].name, r.x + 8, r.y + 14);
+    // 守塔阵容
+    ctx.font = `9px ${FONT}`;
+    ctx.fillStyle = locked ? '#6e665a' : '#e0d4b8';
+    ctx.fillText('守塔：' + towerEnemyLabel(i), r.x + 8, r.y + 25);
+    // 首通礼
+    ctx.fillStyle = st === 'cleared' ? '#8a8068' : (locked ? '#6e665a' : '#f0c060');
+    ctx.fillText(st === 'cleared' ? '首通礼 已领' : (locked ? '先通关上一层' : '首通礼 ' + towerCrownLabel(i)), r.x + 8, r.y + 36);
+    // 右侧按钮
+    const b = towerBtnRect(i);
+    if (locked) {
+      ctx.fillStyle = '#332c20';
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+      ctx.strokeStyle = 'rgba(110,86,40,0.4)';
+      ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+      ctx.font = `10px ${FONT}`;
+      ctx.fillStyle = '#6e665a';
+      ctx.textAlign = 'center';
+      ctx.fillText('未解锁', b.x + b.w / 2, b.y + 14);
+      ctx.textAlign = 'left';
+    } else {
+      solidBtn(ctx, b, st === 'open' ? '挑 战' : '再 战', st === 'open' ? '#4a7e34' : '#4a5a44');
+    }
+  }
+  // 页脚提示
+  ctx.font = `10px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#a8956a';
+  ctx.fillText('点「挑战」登塔 · 通关一层解锁下一层 · 已通关的层可再战', x + w / 2, y + h - 22);
+  ctx.fillStyle = '#8a8068';
+  ctx.fillText('首通礼每层一次 · 七层尽通「雁塔题名」· 点空白 / Esc 关闭', x + w / 2, y + h - 9);
   ctx.textAlign = 'left';
 }

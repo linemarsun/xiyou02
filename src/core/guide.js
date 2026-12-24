@@ -9,12 +9,14 @@ import { SHOPS } from './shop.js';
 import { GEAR_KINDS, FORGE_CAP, forgeCost, equipLoot, makeGear } from './gear.js';
 import {
   CHANGAN_NPCS, HUAGUO_NPCS, EAST_POOL, AOLAI_POOL, HUAGUO_POOL, MAPS, TRAVEL_ROUTES,
+  JIANGZHOU_POOL, JIANGZHOU_NPCS,
 } from './world.js';
 import { PAWN_SELL_RATE, PAWN_SLOTS, DEFEAT_LOSS, innCost } from './economy.js';
 import { JOIN_LV, POINTS_INITIAL, POINTS_PER_LEVEL, SECTS, RACES, RACE_ORDER } from './sect.js';
 import { SECT_DAILY_LIMIT, SECT_BONUS_EVERY, SECT_TASK_KIND } from './secttask.js';
 import { QUESTS } from './quest.js';
 import { AUTOSAVE_SEC } from './constants.js';
+import { TOWER_FLOORS, TOWER_TOTAL, towerEnemyLabel } from './tower.js';
 
 /* ---------- 版式常量（渲染与回归共用） ---------- */
 export const GUIDE_FS = 10, GUIDE_LH = 14;       // 正文字号 / 行高
@@ -87,11 +89,12 @@ const ZONES = [
   { name: '长安东郊', pool: EAST_POOL, npcs: [] },
   { name: '傲来国', pool: AOLAI_POOL, npcs: [] },
   { name: '花果山', pool: HUAGUO_POOL, npcs: HUAGUO_NPCS },
+  { name: '江州城', pool: JIANGZHOU_POOL, npcs: JIANGZHOU_NPCS },
 ];
 // 山贼钱袋（rollLoot 内写死 15 + floor(rng×20)，回归用 rollLoot 实跑校验）
 export const BANDIT_PURSE = { min: 15, max: 34 };
 
-const shopNpc = id => CHANGAN_NPCS.find(n => n.shop === id) || HUAGUO_NPCS.find(n => n.shop === id) || null;
+const shopNpc = id => CHANGAN_NPCS.find(n => n.shop === id) || HUAGUO_NPCS.find(n => n.shop === id) || JIANGZHOU_NPCS.find(n => n.shop === id) || null;
 const gearDropsOf = id => (DROP_TABLE[id] || []).filter(d => d.kind === 'gear');
 const mustItemsOf = id => (DROP_TABLE[id] || []).filter(d => d.kind === 'item' && d.w >= 100).map(d => d.id);
 const priceText = its => its.map(it => `${it.id} ${it.price}`).join(' · ');
@@ -178,7 +181,7 @@ function equipPages() {
       tab: 'equip', title: '打怪掉落',
       blocks: [
         { t: '战斗胜利后按概率掉落，每只怪单独判定。', c: 'dim' },
-        ...drops.flatMap(z => [
+        ...drops.filter(z => z.fresh.length).flatMap(z => [
           { h: z.name },
           ...z.fresh.flatMap(m => [
             { row: [[m.name], [m.drops.map(d => `${d.id} ${d.w}%`).join(' · ') + (m.id === 'bandit' ? ` · 另掉${BANDIT_PURSE.min}到${BANDIT_PURSE.max}文` : '')]], x: DROP_X },
@@ -186,6 +189,8 @@ function equipPages() {
           ]),
           ...(z.again.length ? [{ row: [['另有', 'dim'], [`${z.again.map(a => a.name).join('、')}：掉落同${z.again[0].zone}`]], x: DROP_X }] : []),
         ]),
+        // 没有新掉落的猎区（如江州城）并作一行，免得掉落页溢出
+        ...drops.filter(z => !z.fresh.length && z.again.length).map(z => ({ t: `${z.name}：${z.again.map(a => a.name).join('、')} 掉落同${z.again[0].zone}。`, c: 'dim' })),
         { t: `${drops.flatMap(z => z.none).join('、')}只掉药品，不掉装备。`, c: 'dim' },
       ],
     },
@@ -293,7 +298,7 @@ function buildPages() {
     ],
   });
 
-  // —— 日常 ——
+  // —— 日常：长安生活与差事（v0.32.0：出远门 / 江州并入下一页，本页瘦身留白） ——
   const innBase = innCost({ lv: 0 }), innPer = innCost({ lv: 1 }) - innBase;
   const grocery = SHOPS.grocery.goods.filter(g => g.kind === 'item');
   const medicine = SHOPS.medicine.goods.filter(g => g.kind === 'item');
@@ -308,15 +313,46 @@ function buildPages() {
       { h: '买药（长安东市）' },
       { row: [['杂货铺'], [priceText(grocery), 'gold']], x: CMD_X },
       { row: [['回春堂'], [priceText(medicine) + (allCheaper ? '（更便宜）' : ''), 'gold']], x: CMD_X },
-      { h: '出远门' },
-      ...TRAVEL_ROUTES.map(r => {
-        const [who, name] = r.npc.split('·');
-        return { row: [[who], [`${name}（${r.from === 'changan' ? '西市' : '渡口'}）：${r.cost} 文${r.from === 'changan' ? '坐车' : '坐船'}去${MAPS[r.to].name}`]], x: CMD_X };
-      }),
-      { t: '也可步行：东门春明门、南门明德门通长安东郊；西门金光门通傲来国；傲来国东岙栈桥通花果山。' },
       { h: '师门差事与任务' },
       { t: `已拜师的弟子在师门传送仙处领差事（${Object.values(SECT_TASK_KIND).map(k => k.name).join(' / ')}），每日 ${SECT_DAILY_LIMIT} 件，连续完成每 ${SECT_BONUS_EVERY} 件另有嘉奖。` },
       { t: `任务找 NPC 交谈接取（如${QUESTS[0].giver}）；点任务追踪栏自动寻路指引。` },
+      { t: '车船与江州城、大雁塔，见后两页。', c: 'dim' },
+    ],
+  });
+
+  // —— 日常 · 江州城（v0.32.0）：车船出远门 / 步行路网 / 江州去处与苇荡猎场（同源取自 TRAVEL_ROUTES / JIANGZHOU_POOL） ——
+  const jzShop = SHOPS.jiangzhou.goods.filter(g => g.kind === 'item');
+  pages.push({
+    tab: 'daily', title: '江州城 · 烟雨江南',
+    blocks: [
+      { h: '出远门（车船）' },
+      ...TRAVEL_ROUTES.map(r => {
+        const seg = r.npc.includes('·') ? r.npc.split('·') : [r.npc, ''];
+        const label = seg[1] ? `${seg[1]}（${r.where}）` : `${seg[0]}（${r.where}）`;
+        return { row: [[r.short || seg[0]], [`${label}：${r.cost} 文坐${r.mode}去${MAPS[r.to].name}`]], x: CMD_X };
+      }),
+      { t: '也可步行：长安东门春明门 / 南门明德门通东郊，西门金光门通傲来；东郊东口石径通江州城，傲来东岙栈桥通花果山。' },
+      { h: '江州城内' },
+      { row: [['仁和堂'], [priceText(jzShop), 'gold']], x: CMD_X },
+      { row: [['客栈'], ['江州客栈：回满气血法力并睡到卯时']], x: CMD_X },
+      { row: [['江州驿'], [`${TRAVEL_ROUTES.find(r => r.from === 'jiangzhou').cost} 文坐车回长安东市`]], x: CMD_X },
+      { h: '苇荡猎场（城东石桥外）' },
+      { t: `苇荡出没：${JIANGZHOU_POOL.map(m => `${MONSTERS[m.id].name} Lv.${m.lv}`).join(' · ')}，等级高于花果山。` },
+      { t: '江州府衙与渔婆各有一件差事，接取指引与长安一般便利。', c: 'dim' },
+    ],
+  });
+
+  // —— 日常 · 大雁塔（v0.31.0）：七层守妖与首通礼（同源取自 TOWER_FLOORS）——
+  pages.push({
+    tab: 'daily', title: '大雁塔 · 七层镇妖',
+    blocks: [
+      { h: '登塔' },
+      { t: `慈恩寺方丈处可登大雁塔：${TOWER_TOTAL} 层浮屠层层有守塔妖，通一层方开下一层；七层尽通即「雁塔题名」。` },
+      { t: '每层首通有「首通礼」（银两 + 寺中谢礼，只发一次）；已通关的层可再战，只算常规经验、银两与掉落。' },
+      { h: '各层守妖' },
+      ...TOWER_FLOORS.map((f, i) => ({ row: [[f.name, 'h'], [towerEnemyLabel(i)]], x: [0, 100] })),
+      { h: '首通礼（每层一次）' },
+      { t: TOWER_FLOORS.map(f => `${f.name.split(' · ')[0]} 银${f.crown.gold} ` + Object.entries(f.crown.items || {}).map(([k, v]) => `${k}×${v}`).join(' ')).join('；') + '。' },
     ],
   });
 

@@ -45,8 +45,8 @@ import { SHOPS, WEAPONS, buyItem, goodsLabel } from '../src/core/shop.js';
 import { makeGuardian, captureRate, grantGodGuardian, MAX_ACTIVE_GUARDS } from '../src/core/battle.js';
 import { QUESTS, makeQuestBook, questState, acceptQuest, onKills, deliverQuest, npcQuestAction, questRows, questById, ZHONGKUI_VARIANTS, MONSTER_HUNTS, autoQuestGoal } from '../src/core/quest.js';
 import { QUEST_SPOTS, questDestination, planQuestRoute } from '../src/core/quest.js';
-import { QUEST_PANEL, questGuideRect, QUEST_TRACKER, QUEST_AUTO_BTN } from '../src/render/ui.js';
-import { AOLAI_W, AOLAI_H, TRAVEL_ROUTES, routeForNpc, resolveTravel, AOLAI_POOL, EAST_POOL } from '../src/core/world.js';
+import { QUEST_PANEL, questGuideRect, QUEST_TRACKER, QUEST_AUTO_BTN, QUEST_PAGE_SIZE, QUEST_ROW_H, questPageCount, QUEST_PAGE_BTN } from '../src/render/ui.js';
+import { AOLAI_W, AOLAI_H, TRAVEL_ROUTES, routeForNpc, resolveTravel, AOLAI_POOL, EAST_POOL, JIANGZHOU_W, JIANGZHOU_H, JIANGZHOU_POOL, JIANGZHOU_NPCS } from '../src/core/world.js';
 import { HUAGUO_W, HUAGUO_H, HUAGUO_POOL, HUAGUO_NPCS, T_ROCK, T_TRAIL } from '../src/core/world.js';
 import { paintMonkey, paintMonkeyKing } from '../src/core/art_monster.js';
 import { paintRockTile, paintTrailTile, paintCaveHole } from '../src/core/pixel.js';
@@ -736,7 +736,7 @@ section('长安东郊与多地图');
   ok(!isBlocked(ca, Math.floor(toEast.sx / TILE), Math.floor(toEast.sy / TILE)), '长安去东郊（西口）落点可站立');
   const toSouth = ca.exits.find(e => e.gate === 'south');
   ok(!isBlocked(ca, Math.floor(toSouth.sx / TILE), Math.floor(toSouth.sy / TILE)), '长安去东郊（南口）落点在东郊支径上可站');
-  ok(east.exits.length === 2 && exitAt(east, 30, 50)?.to === 'changan' && exitAt(east, 31, 51)?.to === 'changan' && !isBlocked(east, 30, 46), '东郊南侧支径口通回长安明德门');
+  ok(east.exits.length === 3 && exitAt(east, 30, 50)?.to === 'changan' && exitAt(east, 31, 51)?.to === 'changan' && !isBlocked(east, 30, 46) && exitAt(east, 62, 19)?.to === 'jiangzhou', '东郊南侧支径口通回长安明德门，东口石径通江州城');
   const backCa = east.exits.find(e => e.to === 'changan' && e.x0 === 0);
   ok(!isBlocked(ca, Math.floor(backCa.sx / TILE), Math.floor(backCa.sy / TILE)), '东郊回城落点（春明门内）可站立');
   ok(ca.tiles[Math.floor(backCa.sy / TILE) * MAP_W + Math.floor(backCa.sx / TILE)] === T_STONE, '东郊回城落点在春明门内石街上');
@@ -747,7 +747,7 @@ section('长安东郊与多地图');
   ok(ca.npcs.length === 26 && ca.npcs.every(n => n.dialog && n.dialog.length >= 2), '长安 NPC 26 位、台词齐备');
   ok(ca.npcs.filter(n => n.shop).length === 3 && ['grocery', 'medicine', 'smith'].every(id => ca.npcs.some(n => n.shop === id)), '商店 NPC 开店关联（杂货/回春堂/铁匠）');
   ok(!inBattleZone(ca, 56, 30), '城内安全区不遇敌');
-  ok(Object.keys(MAPS).length === 4 && MAPS.changan.w === MAP_W && MAPS.huaguo && MAPS.aolai, '地图注册表尺寸与常量一致（含傲来/花果山）');
+  ok(Object.keys(MAPS).length === 5 && MAPS.changan.w === MAP_W && MAPS.huaguo && MAPS.aolai && MAPS.jiangzhou && MAPS.jiangzhou.w === 72, '地图注册表尺寸与常量一致（含傲来/花果山/江州）');
 
   // 遇敌随机表
   const pool = east.monsterPool;
@@ -876,8 +876,8 @@ section('战斗界面与面板布局');
 
 section('任务系统');
 {
-  ok(QUESTS.length === 6 && QUESTS.every(q => q.giver && q.title && q.give && q.done && q.reward), '任务注册表六条齐备（含钟馗捉鬼日常）');
-  ok(new Set(QUESTS.map(q => q.giver)).size === 6, '六位发布人各一任务');
+  ok(QUESTS.length === 8 && QUESTS.every(q => q.giver && q.title && q.give && q.done && q.reward), '任务注册表八条齐备（含钟馗捉鬼日常与江州两件）');
+  ok(new Set(QUESTS.map(q => q.giver)).size === 8, '八位发布人各一任务');
   ok(QUESTS[2].prereq === QUESTS[0].id, '缉拿山贼前置链挂在东郊除患');
 
   const book = makeQuestBook();
@@ -900,7 +900,7 @@ section('任务系统');
   onKills(book, ['bandit']);
   ok(book.active.cur === 1, '山贼计数正常');
   ok(npcQuestAction(book, '镖师·赛天威') === null, '已领赏 NPC 无动作');
-  ok(questRows(book).length === 6 && questRows(book)[2].state === 'active', '面板行数据状态正确（6 条任务）');
+  ok(questRows(book).length === 8 && questRows(book)[2].state === 'active', '面板行数据状态正确（8 条任务）');
 }
 
 /* ================= v0.3.0 集市与驯守：商店 / 捕捉 / 守护栏 ================= */
@@ -1134,6 +1134,9 @@ import { HELMETS, ARMORS, BOOTS, TRINKETS, GEAR_KINDS, makeGear, equipGear, gear
 import { forgeItem, forgeCost, forgePerLevel, FORGE_CAP } from '../src/core/gear.js';
 import { equipLoot } from '../src/core/gear.js';
 import { DROP_TABLE, rollLoot } from '../src/core/battle.js';
+import { xpNeeded } from '../src/core/battle.js';
+import { TOWER_FLOORS, TOWER_TOTAL, towerOf, towerStatus, towerCanChallenge, towerEnemyDefs, towerEnemyLabel, towerCrownLabel, towerWin } from '../src/core/tower.js';
+import { TOWER_PANEL, towerRowRect, towerBtnRect } from '../src/render/ui.js';
 import { intimacyTier, skillTriggerRate, intimacyMult } from '../src/core/battle.js';
 import { HERO_SKILLS, PET_SKILLS, heroSkillsFor, skillMult, petSkillFor } from '../src/core/skill.js';
 import { paintShanXiao, paintSpider, paintTurtle } from '../src/core/art_monster.js';
@@ -1487,7 +1490,7 @@ section('自动寻路（A* 与跨地图连通）');
 
   // 7) 全部地图 × 全部 NPC：从出生点出发都能寻路走到对话范围
   let npcTotal = 0, npcOk = 0;
-  for (const id of ['changan', 'east', 'aolai', 'huaguo']) {
+  for (const id of ['changan', 'east', 'aolai', 'huaguo', 'jiangzhou']) {
     const w = buildWorld(id);
     for (const n of w.npcs) {
       npcTotal++;
@@ -1497,11 +1500,11 @@ section('自动寻路（A* 与跨地图连通）');
       if (sim.reached && Math.hypot(sim.x - n.x, sim.y - n.y) < 56) npcOk++;
     }
   }
-  ok(npcTotal >= 28 && npcOk === npcTotal, `四张地图全部 ${npcTotal} 位可达 NPC 均可从出生点自动寻路走近对话`);
+  ok(npcTotal >= 36 && npcOk === npcTotal, `五张地图全部 ${npcTotal} 位可达 NPC 均可从出生点自动寻路走近对话`);
 
   // 8) 点击建筑 → 走到正门前（不落在阻挡格 / 不到屋后）
   let bTotal = 0, bOk = 0;
-  for (const id of ['changan', 'aolai']) {
+  for (const id of ['changan', 'aolai', 'jiangzhou']) {
     const w = buildWorld(id);
     const list = (w.buildings || []).concat(w.arena ? [w.arena] : []);
     for (const b of list) {
@@ -1532,7 +1535,7 @@ section('建筑门牌文字清晰度（高分辨率字模）');
   const badMark = marks.filter(p => { const l = plaqueLayout(p.w, p.h, p.text); return !l || l.fs < 7.5 || l.fs > l.innerW + 1e-6; });
   ok(badMark.length === 0, `8 块地标匾额字号均 ≥7.5px 且不溢出（最小 ${Math.min(...marks.map(p => plaqueLayout(p.w, p.h, p.text).fs)).toFixed(1)}px）`);
   // 全部世界商号：按 buildingSignRect 实际几何验证字号可读、不越界
-  const allSigns = ['changan', 'aolai'].flatMap(id => buildWorld(id).buildings.filter(b => b.sign));
+  const allSigns = ['changan', 'aolai', 'jiangzhou'].flatMap(id => buildWorld(id).buildings.filter(b => b.sign));
   const badSign = allSigns.filter(b => {
     const r = buildingSignRect({ w: b.bw * TILE, roofH: b.roofH, sign: b.sign, tiers: b.tiers });
     const l = plaqueLayout(r.w, r.h, b.sign);
@@ -1546,7 +1549,7 @@ section('天下舆图与城门出路（全局地图 / 三座城门皆可出城�
 {
   // 1) 舆图节点：覆盖全部四张地图，名称与地图注册表一致，卡片落在面板内
   const ids = ATLAS_NODES.map(n => n.id).sort().join();
-  ok(ids === 'aolai,changan,east,huaguo', '天下舆图四节点覆盖长安 / 东郊 / 傲来 / 花果山');
+  ok(ids === 'aolai,changan,east,huaguo,jiangzhou', '天下舆图五节点覆盖长安 / 东郊 / 傲来 / 花果山 / 江州');
   ok(ATLAS_NODES.every(n => MAPS[n.id] && n.name === MAPS[n.id].name && n.mapW === MAPS[n.id].w && n.mapH === MAPS[n.id].h && n.tw > 0 && n.th > 0),
     '节点名称 / 宽高与地图注册表一致，缩略图尺寸有效');
   ok(ATLAS_NODES.every(n => {
@@ -1560,7 +1563,7 @@ section('天下舆图与城门出路（全局地图 / 三座城门皆可出城�
   for (const l of ATLAS_LINKS) { (adj[l.from] = adj[l.from] || []).push(l.to); (adj[l.to] = adj[l.to] || []).push(l.from); }
   const seen = new Set(['changan']); const q = ['changan'];
   while (q.length) { for (const nx of adj[q.shift()] || []) if (!seen.has(nx)) { seen.add(nx); q.push(nx); } }
-  ok(seen.size === 4 && ATLAS_LINKS.length >= 3 && ATLAS_LINKS.every(l => l.label && MAPS[l.from] && MAPS[l.to]), '舆图连线将四张地图连成可达路网');
+  ok(seen.size === 5 && ATLAS_LINKS.length >= 4 && ATLAS_LINKS.every(l => l.label && MAPS[l.from] && MAPS[l.to]), '舆图连线将五张地图连成可达路网');
 
   // 3) 城门去向牌 / 指引与真实城门、传送区一一对应
   const ca = buildWorld('changan');
@@ -1576,7 +1579,7 @@ section('天下舆图与城门出路（全局地图 / 三座城门皆可出城�
   }), '傲来 / 花果山渡口栈桥指引均有真实出口对应');
 
   // 4) 全部出入口：从本图出生点寻路可达，落点可站且不落在传送区内（不会来回弹）
-  const allMaps = ['changan', 'east', 'aolai', 'huaguo'];
+  const allMaps = ['changan', 'east', 'aolai', 'huaguo', 'jiangzhou'];
   let exTot = 0, exOk = 0;
   for (const id of allMaps) {
     const w = buildWorld(id);
@@ -1589,7 +1592,7 @@ section('天下舆图与城门出路（全局地图 / 三座城门皆可出城�
       if (!isBlocked(dest, tx, ty) && canStandAt(dest, ex.sx, ex.sy) && exitAt(dest, tx, ty) === null) exOk++;
     }
   }
-  ok(exTot === 8 && exOk === exTot, `四图共 ${exTot} 处出入口（含新开明德门 / 金光门 / 东郊南口 / 傲来西渡口）均可寻路抵达且落点安全`);
+  ok(exTot === 10 && exOk === exTot, `五图共 ${exTot} 处出入口（含新开明德门 / 金光门 / 东郊南口 / 东郊东口 / 傲来西渡口）均可寻路抵达且落点安全`);
 
   // 5) 模拟行走穿过三座城门 & 回程（东郊南口 / 傲来西渡口）
   const simExit = (w, ex) => {
@@ -1914,7 +1917,7 @@ section('自动任务（v0.30.0）：目标调度 / 面板开关');
   ok(g3 && g3.kind === 'accept' && g3.q.id !== 'escortWolves' && g3.dest && g3.dest.kind === 'giver', '交付后自动挑下一个可接任务');
   // 一次性任务全完成后：回落到可循环的日常（钟馗捉鬼）
   const b1 = makeQuestBook();
-  b1.done = ['escortWolves', 'doctorTreant', 'guardBandit', 'seaWormHunt', 'toadPatrol'];
+  b1.done = ['escortWolves', 'doctorTreant', 'guardBandit', 'seaWormHunt', 'toadPatrol', 'jzToad', 'jzTurtle'];
   const g4 = autoQuestGoal(b1);
   ok(g4 && g4.kind === 'accept' && g4.q.id === 'zhongkuiGhosts', '一次性任务全完成后落地可循环日常（钟馗捉鬼）');
   // 进行中的轮差任务：猎区随变体目标走（接取后 autoQuestGoal 给的 dest 是花果山猎区）
@@ -2216,7 +2219,7 @@ section('界面回归：三界归宗（布局 / 命中 / 徽记 / 立绘）');
   const within = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
   const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const view = { x: 0, y: 0, w: VIEW_W, h: VIEW_H };
-  ok(VERSION === '0.10.0' && RELEASE === '0.29.5' && RELEASE_NAME === '多守护出战', '发布版本号与版本名同步更新（当前 0.29.5），存档兼容版本保持 0.10.0');
+  ok(VERSION === '0.10.0' && RELEASE === '0.32.0' && RELEASE_NAME === '江州烟雨', '发布版本号与版本名同步更新（当前 0.32.0），存档兼容版本保持 0.10.0');
   // 创建角色
   ok(SELECT_RACE_TABS.length === 3 && SELECT_RACE_TABS.map(t => t.id).join() === RACE_ORDER.join() && SELECT_RACE_TABS.every(t => within(t, view)), '创建角色：人 / 仙 / 魔三个种族页签按序排列且在视口内');
   const info = { x: 236, y: 92, w: 268, h: 176 }; // drawSelect 右侧属性面板
@@ -2407,7 +2410,7 @@ section('师门差事（v0.28.0：斩妖 / 寻物 / 拜山 · 每日限领 · �
   ok(SECT_VISIT_POOL.length >= 10 && new Set(SECT_VISIT_POOL.map(v => v.name)).size === SECT_VISIT_POOL.length, '拜山池目标互不重复');
   // 目标表与世界一致
   const npcsOf = {};
-  for (const m of ['changan', 'aolai', 'huaguo']) npcsOf[m] = buildWorld(m).npcs;
+  for (const m of ['changan', 'aolai', 'huaguo', 'jiangzhou']) npcsOf[m] = buildWorld(m).npcs;
   ok(SECT_VISIT_POOL.every(v => npcsOf[v.map].some(n => n.name === v.name)), '拜山目标都是对应地图上真实存在的 NPC');
   ok(SECT_VISIT_POOL.every(v => { const n = npcsOf[v.map].find(x => x.name === v.name); return n && Math.abs(n.x / TILE - v.tx) < 0.01 && Math.abs(n.y / TILE - v.ty) < 0.01; }), '拜山坐标与 NPC 实际站位一致');
   ok(npcsOf.changan.some(n => n.name === SECT_GIVER.name && n.sectGate) && Math.abs(npcsOf.changan.find(n => n.name === SECT_GIVER.name).x / TILE - SECT_GIVER.tx) < 0.01, '差事由东市师门传送仙发放');
@@ -2698,7 +2701,8 @@ section('玩法说明（v0.29.0：文案与数据表同源 · 每页排版不溢
     const t = textOf(pageOf('daily', '长安生活与差事'));
     const base = innCost({ lv: 0 }), per = innCost({ lv: 1 }) - base;
     ok(t.includes(`房钱 ${base} + 等级 × ${per} 文`) && [1, 5, 20].every(lv => innCost({ lv }) === base + lv * per), '客栈房钱公式与 innCost 一致');
-    ok(TRAVEL_ROUTES.every(r => { const [, name] = r.npc.split('·'); return t.includes(name) && t.includes(`${r.cost} 文`) && t.includes(MAPS[r.to].name); }), '出远门的车船费用与去向取自 TRAVEL_ROUTES');
+    const travelText = guidePagesOf('daily').map(textOf).join('\n');
+    ok(TRAVEL_ROUTES.every(r => { const name = r.npc.split('·').pop(); return travelText.includes(name) && travelText.includes(`${r.cost} 文`) && travelText.includes(MAPS[r.to].name); }), '出远门的车船费用与去向取自 TRAVEL_ROUTES（每日页签内）');
     const hero = makeHeroState('测试侠'); hero.gold = 1000;
     ok(defeatLoss(hero) === Math.round(1000 * DEFEAT_LOSS) && t.includes('钱庄') && textOf(pageOf('start', '操作与界面')).includes('存进钱庄的不算') && PAWN_SELL_RATE === 0.6, '战败折损与当铺收货价说明与 economy.js 一致');
     ok(textOf(pageOf('start', '操作与界面')).includes(`每 ${AUTOSAVE_SEC} 秒自动存档`), `上手页写出的自动存档间隔（${AUTOSAVE_SEC} 秒）取自常量`);
@@ -2733,6 +2737,265 @@ section('玩法说明（v0.29.0：文案与数据表同源 · 每页排版不溢
   }
 }
 
+section('大雁塔 · 七层镇妖（v0.31.0）：逐层解锁 / 首通礼 / 难度门槛 / 面板几何');
+{
+  const within = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+  const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const view = { x: 0, y: 0, w: VIEW_W, h: VIEW_H };
+
+  /* ---- 数据表 ---- */
+  ok(TOWER_TOTAL === 7 && TOWER_FLOORS.every((f, i) => f.key === 't' + (i + 1) && f.name && f.enemies.length >= 2 && f.enemies.every(e => MONSTERS[e.id])),
+    '七层塔按 t1~t7 排列，每层有题名与守妖，守妖都在 MONSTERS 里');
+  ok(TOWER_FLOORS.slice(0, 6).every(f => f.enemies.every(e => !e.boss)) && TOWER_FLOORS[6].enemies.filter(e => e.boss).length === 1,
+    '只有第七层有 BOSS 守塔（美猴王）');
+  ok(TOWER_FLOORS.every(f => f.crown && f.crown.gold > 0) && TOWER_FLOORS.every((f, i) => i === 0 || f.crown.gold > TOWER_FLOORS[i - 1].crown.gold),
+    `每层首通礼都有银两，且逐层递增（银 ${TOWER_FLOORS.map(f => f.crown.gold).join(' / ')}）`);
+  ok(TOWER_FLOORS.every(f => Object.entries(f.crown.items || {}).every(([k, v]) => ITEMS[k] && v > 0)), '首通礼里的物品都在 ITEMS 表里');
+  ok(TOWER_FLOORS.every((f, i) => towerEnemyLabel(i).includes('Lv')) && towerCrownLabel(0).includes(String(TOWER_FLOORS[0].crown.gold)) && towerCrownLabel(6).includes('蟠桃×1'),
+    `守妖阵容与首通礼文案取自同源数据（${towerEnemyLabel(2)} / ${towerCrownLabel(6)}）`);
+  ok(towerEnemyLabel(0).includes('×2') && !towerEnemyLabel(6).includes('×1') && towerEnemyLabel(6).includes(' · '), '同种守妖合并计数（野狗 Lv1 ×2），单个守妖不标 ×1');
+  ok(TOWER_FLOORS.every((f, i) => {
+    const d = towerEnemyDefs(i);
+    return d.length === f.enemies.length && d.every((e, j) => e.id === f.enemies[j].id && e.lv === f.enemies[j].lv && e !== f.enemies[j]);
+  }), 'towerEnemyDefs 给出同阵容的副本（不写回数据表）');
+  ok(Math.max(...TOWER_FLOORS.flatMap(f => f.enemies.map(e => e.lv))) === 6, '守妖等级不超过世界怪物等级上限（6）');
+  ok(towerEnemyDefs(99).length === 0 && towerEnemyLabel(99) === '' && towerCrownLabel(-1) === '', '越界层号取阵容 / 文案返回空');
+
+  /* ---- 进度簿与解锁规则 ---- */
+  {
+    const hero = makeHeroState('塔客');
+    ok(hero.tower === undefined || hero.tower === null, '新侠（未登塔）hero.tower 尚未写入');
+    ok(towerOf(hero) === hero.tower && hero.tower.best === 0 && hero.tower.clears === 0, 'towerOf 就地补齐进度簿 { best:0, clears:0 }（旧档缺字段也补）');
+    ok(towerStatus(hero, 0) === 'open' && towerStatus(hero, 1) === 'locked' && !towerCanChallenge(hero, 1) && towerCanChallenge(hero, 0),
+      '初登塔：一层可挑战，二层起锁着');
+    ok(towerStatus(hero, -1) === 'locked' && towerStatus(hero, TOWER_TOTAL) === 'locked' && !towerCanChallenge(hero, 9), '越界层号一律 locked');
+    const aberrant = { tower: { best: 99, clears: -3 } }, arrHero = { tower: [] };
+    ok(towerOf(aberrant).best === TOWER_TOTAL && towerOf(aberrant).clears === 0 && towerOf(arrHero).best === 0, '进度簿异常值钳制（best 封顶 7、clears 不为负、非对象重建）');
+    const g0 = hero.gold, f0 = TOWER_FLOORS[0], it0 = { ...hero.items };
+    const r1 = towerWin(hero, 0);
+    ok(r1.ok && r1.first && r1.crown && r1.crown.gold === f0.crown.gold && !r1.justAllClear && hero.tower.best === 1 && hero.tower.clears === 1,
+      '首通一层：first=true，进度 best 0→1，clears=1');
+    ok(hero.gold === g0 + f0.crown.gold && Object.entries(f0.crown.items).every(([k, v]) => hero.items[k] === (it0[k] || 0) + v),
+      `首通礼入账：银 +${f0.crown.gold}、金创药 ×${f0.crown.items['金创药']}`);
+    ok(towerStatus(hero, 0) === 'cleared' && towerStatus(hero, 1) === 'open', '通关后一层转「已通关」、二层转「可挑战」');
+    const g1 = hero.gold, items1 = JSON.stringify(hero.items);
+    const r2 = towerWin(hero, 0);
+    ok(r2.ok && !r2.first && r2.crown === null && hero.gold === g1 && JSON.stringify(hero.items) === items1 && hero.tower.best === 1 && hero.tower.clears === 2,
+      '再战已通关的层：不发首通礼、不涨进度，只累计 clears');
+    const r9 = towerWin(hero, 99);
+    ok(!r9.ok && !r9.first && r9.crown === null && hero.tower.clears === 2, '越界层号 towerWin 直接拒绝，不动进度');
+    const rest = [];
+    for (let i = 1; i < TOWER_TOTAL; i++) rest.push(towerWin(hero, i));
+    ok(rest.every(r => r.ok && r.first && r.crown) && rest.slice(0, -1).every(r => !r.justAllClear) && rest[rest.length - 1].justAllClear,
+      '第二层起逐层首通，最后一层触发「雁塔题名」（justAllClear）');
+    ok(hero.tower.best === TOWER_TOTAL && TOWER_FLOORS.every((f, i) => towerStatus(hero, i) === 'cleared') && !towerCanChallenge(hero, TOWER_TOTAL),
+      '七层尽通：best=7，全层转「已通关」');
+    const crownSum = TOWER_FLOORS.reduce((n, f) => n + f.crown.gold, 0);
+    ok(hero.gold === g0 + crownSum, `七层首通礼银两合计 ${crownSum} 文入账`);
+    const allClearAgain = towerWin(hero, 6);
+    ok(allClearAgain.ok && !allClearAgain.first && !allClearAgain.justAllClear && allClearAgain.crown === null && hero.tower.clears === TOWER_TOTAL + 2,
+      '七层尽通后再战七层不再报「雁塔题名」');
+  }
+
+  /* ---- 难度门槛：同级（猴精 + 神龙、5 金创药、自动出招）实测 85% 胜率线 ---- */
+  {
+    const THRESH = [1, 2, 3, 4, 4, 6, 8]; // 一层 Lv1 / 二层 Lv2 / 三层 Lv3 / 四层 Lv4 / 五层 Lv4 / 六层 Lv6 / 七层 Lv8
+    const simWin = (lv, defs) => {
+      let win = 0;
+      const seeds = 40;
+      for (let s = 1; s <= seeds; s++) {
+        const h = makeHeroState('测试侠', { race: 'ren' });
+        while (h.lv < lv) gainXp(h, xpNeeded(h.lv) - h.xp);
+        h.hp = h.maxHp; h.mp = h.maxMp; h.items['金创药'] = 5;
+        const enemies = defs.map(d => ({ ...monsterAt(d.id, d.lv), boss: !!d.boss }));
+        const B = startBattle(h, [makeGuardian('monkey', '猴精', lv), makeGuardian('jiaolong', '神龙', lv)], enemies, 4000 + s * 83);
+        let round = 0;
+        while (B.phase === 'command' && round < 120) { command(B, autoCmd(B, spellsFor(h), h.items)); round++; }
+        if (B.phase === 'win') win++;
+      }
+      return win / seeds;
+    };
+    const rates = TOWER_FLOORS.map((f, i) => simWin(THRESH[i], f.enemies));
+    ok(rates.every(r => r >= 0.85), `各层在标定等级（${THRESH.join(' / ')} 级）下胜率 ≥85%（实测 ${rates.map(r => Math.round(r * 100) + '%').join(' / ')}）`);
+    const lower = TOWER_FLOORS.map((f, i) => (THRESH[i] === 1 ? null : simWin(THRESH[i] - 1, f.enemies)));
+    ok(lower.every((r, i) => r === null || r < 0.85), `低一级登该层胜率不足 85%（${lower.map(r => (r === null ? '—' : Math.round(r * 100) + '%')).join(' / ')}）`);
+    ok(THRESH[0] === 1 && THRESH[TOWER_TOTAL - 1] === 8 && THRESH[TOWER_TOTAL - 1] > THRESH[TOWER_TOTAL - 2], '七层门槛最高（Lv8），适合作为通关后段挑战');
+  }
+
+  /* ---- 面板几何（render/ui.js） ---- */
+  {
+    ok(within(TOWER_PANEL, view) && TOWER_PANEL.w >= 280 && TOWER_PANEL.h >= 340, '大雁塔面板在视口内，够宽够高');
+    const rows = Array.from({ length: TOWER_TOTAL }, (_, i) => towerRowRect(i));
+    ok(rows.every(r => within(r, TOWER_PANEL)) && !rows.some((r, i) => rows.some((q, j) => i < j && overlap(r, q))), '七行塔层都在面板内且互不重叠');
+    ok(rows[TOWER_TOTAL - 1].y + rows[TOWER_TOTAL - 1].h <= TOWER_PANEL.y + TOWER_PANEL.h - 28, '七行排完不压页脚提示（留两行文案位）');
+    const btns = Array.from({ length: TOWER_TOTAL }, (_, i) => towerBtnRect(i));
+    ok(btns.every((b, i) => within(b, rows[i])) && btns.every((b, i) => b.x >= rows[i].x + rows[i].w * 0.55), '「挑战 / 再战」按钮在各自行的右侧、不越界');
+    ok(!btns.some((b, i) => btns.some((q, j) => i < j && overlap(b, q))), '按钮互不重叠');
+    ok(TOWER_FLOORS.every((f, i) => f.name.length <= 12 && towerEnemyLabel(i).length <= 22 && towerCrownLabel(i).length <= 22), '层名 / 守妖 / 首通礼文案都不会超过行宽');
+  }
+
+  /* ---- 引导与接线（说明页与 main.js 同源） ---- */
+  {
+    const towerPage = GUIDE_PAGES.find(p => p.tab === 'daily' && p.title === '大雁塔 · 七层镇妖');
+    const t = towerPage ? towerPage.blocks.map(b => b.h || b.t || (b.row ? b.row.map(c => c[0]).join(' ') : '')).join('\n') : '';
+    ok(!!towerPage && TOWER_FLOORS.every((f, i) => t.includes(f.name) && t.includes(towerEnemyLabel(i))), '说明「日常」页列出七层题名与守妖阵容（同源）');
+    ok(t.includes('首通礼') && t.includes(`银${TOWER_FLOORS[0].crown.gold}`) && t.includes('雁塔题名'), '说明页写明首通礼与「雁塔题名」');
+    const src = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+    ok(src.includes('npc.towerGate) openTower()') && src.includes('inR(towerBtnRect(i))) { challengeTower(i); return; }') && src.includes('if (G.tower) drawTowerPanel(ctx, hero)'),
+      'main.js 接入：方丈对话 → 塔面板 → 点行挑战 → 渲染');
+    ok(src.includes('tower: hero.tower || null') && src.includes('hero.tower = save.tower && typeof') && src.includes('hero.tower = null'),
+      '大雁塔进度随存档读写（旧档补空、新档清零）');
+    ok(src.includes('towerWin(hero, idx)') && src.includes('G.towerBattle = idx') && src.includes('G.towerBattle = null') && src.includes('七层尽通，雁塔题名！'),
+      '胜后结清首通礼并清掉塔战标记（败 / 逃也有提示）');
+    const fz = CHANGAN_NPCS.find(n => n.towerGate);
+    ok(!!fz && fz.name === '慈恩寺·方丈' && fz.dialog.join('\n').includes('雁塔'), '长安慈恩寺方丈挂 towerGate 并提到雁塔');
+  }
+}
+
+/* ================= v0.32.0 江州城（烟雨江南）：新城池 / 车船 / 任务 / 舆图 / 说明 ================= */
+
+section('江州城（v0.32.0）：水城地图 / 车船 / 任务 / 舆图 / 说明');
+{
+  const jz = buildWorld('jiangzhou');
+  ok(jz.id === 'jiangzhou' && jz.name === '江州城' && jz.w === JIANGZHOU_W && jz.h === JIANGZHOU_H && MAPS.jiangzhou.w === 72,
+    '江州城规格注册（72×52，地图注册表含江州）');
+  let waterN = 0, stoneN = 0, bridgeN = 0, grassN = 0;
+  for (let i = 0; i < jz.tiles.length; i++) {
+    const t = jz.tiles[i];
+    if (t === 8) waterN++; else if (t === 1) stoneN++; else if (t === 7) bridgeN++; else if (t === 0) grassN++;
+  }
+  ok(waterN > 380 && bridgeN >= 18 && grassN > 600 && stoneN > 800,
+    `水城格局齐备（水 ${waterN} 格 · 石桥 ${bridgeN} 格 · 石板 ${stoneN} 格 · 苇荡草地 ${grassN} 格）`);
+  ok(inBattleZone(jz, 50, 24) && inBattleZone(jz, 56, 22) && !inBattleZone(jz, 12, 26) && !inBattleZone(jz, 30, 10),
+    '遇敌区只在城东苇荡，城内不遇敌');
+  ok(JIANGZHOU_POOL.length >= 4 && JIANGZHOU_POOL.every(m => MONSTERS[m.id]) && JIANGZHOU_POOL.every(m => m.lv >= 6),
+    '江州怪物池均已注册（等级 ≥6，高于东郊 / 傲来）');
+  ok(jz.npcs.length === JIANGZHOU_NPCS.length && jz.npcs.length >= 8 && jz.npcs.every(n => n.dialog && n.dialog.length >= 2),
+    '江州 NPC 八位齐备且各有台词');
+  ok(jz.npcs.every(n => !isBlocked(jz, Math.floor(n.x / TILE), Math.floor(n.y / TILE))), '江州 NPC 站位无一阻挡');
+  ok(!isBlocked(jz, Math.floor(jz.spawn.x / TILE), Math.floor(jz.spawn.y / TILE)) && exitAt(jz, Math.floor(jz.spawn.x / TILE), Math.floor(jz.spawn.y / TILE)) === null,
+    '江州出生点可站且不落传送区');
+  ok(jz.npcs.some(n => n.inn) && jz.npcs.some(n => n.shop === 'jiangzhou') && jz.npcs.some(n => n.travel) && jz.npcs.filter(n => n.quest).length === 2,
+    '江州城内客栈 / 药铺 / 驿使 / 两位任务发布人齐备');
+  ok(jz.buildings.length >= 12 && jz.buildings.some(b => b.art === 'inn') && jz.buildings.some(b => b.art === 'temple') && jz.buildings.some(b => b.art === 'yamen'),
+    '江州建筑含客栈 / 佛寺（金山寺）/ 府衙');
+
+  // 步行：东郊东口 ↔ 江州西门石桥；落点可站且不落传送区
+  const east = buildWorld('east');
+  const exE = east.exits.find(e => e.to === 'jiangzhou');
+  ok(!!exE && exE.x0 === 62 && exE.y0 === 18 && canStandAt(jz, exE.sx, exE.sy) && exitAt(jz, Math.floor(exE.sx / TILE), Math.floor(exE.sy / TILE)) === null,
+    '东郊东口石径落点江州西门可站且不落传送区');
+  const exJ = jz.exits.find(e => e.to === 'east');
+  ok(!!exJ && exJ.x0 === 0 && exitAt(jz, 0, 26) === exJ && canStandAt(east, exJ.sx, exJ.sy)
+    && east.tiles[Math.floor(exJ.sy / TILE) * east.w + Math.floor(exJ.sx / TILE)] === T_STONE,
+    '江州西石桥回东郊落点在东口石径上');
+  ok(planQuestRoute('changan', { map: 'jiangzhou', tx: 50, ty: 24, kind: 'hunt' }).map(s => s.map).join() === 'changan,east,jiangzhou'
+    && planQuestRoute('jiangzhou', { map: 'changan', tx: 8.5, ty: 62.5, kind: 'giver' }).length === 3,
+    '长安 → 东郊 → 江州跨图指引（经东郊东口往返）');
+
+  // 车船：长安东市 ↔ 江州西门
+  const router = TRAVEL_ROUTES.filter(r => r.from === 'jiangzhou' || r.to === 'jiangzhou');
+  ok(TRAVEL_ROUTES.length === 4 && router.length === 2 && routeForNpc('东市车夫').to === 'jiangzhou' && routeForNpc('江州驿·马快脚').to === 'changan',
+    '江州双向驿车注册（东市车夫 ⇄ 江州驿·马快脚，各 40 文）');
+  ok(CHANGAN_NPCS.find(n => n.name === '东市车夫').travel && CHANGAN_NPCS.find(n => n.name === '东市车夫').dialog.join().includes('江州城'),
+    '东市车夫挂牌江州航线（travel 标记 + 台词提到江州城）');
+  ok(router.every(r => r.cost === 40 && r.where && r.mode === '车' && r.arrive), '江州航线数据齐全（车资 / 上车点 / 抵达名）');
+  {
+    const hj = makeHeroState('车客'); hj.gold = 100;
+    const tRes = resolveTravel(hj, routeForNpc('东市车夫'));
+    ok(tRes.ok && hj.gold === 60 && tRes.msg.includes('40'), '江州车资 40 文扣款');
+    const hj2 = makeHeroState('穷人'); hj2.gold = 10;
+    const bad = resolveTravel(hj2, routeForNpc('江州驿·马快脚'));
+    ok(!bad.ok && hj2.gold === 10 && bad.msg.includes('长安城'), '盘缠不足拒绝，提示目的地图名（长安城）');
+  }
+
+  // 江州任务链：苇荡除蟆 → 江心老鼋
+  {
+    const bookJ = makeQuestBook();
+    const qa = questById('jzToad'), qb = questById('jzTurtle');
+    ok(!!qa && !!qb && qa.giver === '江州捕头·雷震' && qb.giver === '渔婆·阿萍' && qb.prereq === 'jzToad', '江州任务链：苇荡除蟆 → 江心老鼋（前置挂接）');
+    ok(questState(bookJ, qb) === 'locked' && questState(bookJ, qa) === 'available', '江心老鼋未完成前置时锁定');
+    const act = npcQuestAction(bookJ, '江州捕头·雷震');
+    ok(act && act.kind === 'accept' && act.q.id === 'jzToad' && acceptQuest(bookJ, act.q).ok, '江州捕头可接苇荡除蟆');
+    onKills(bookJ, ['toad']);
+    const dh = questDestination(bookJ, qa);
+    ok(dh && dh.kind === 'hunt' && dh.map === 'jiangzhou' && dh.label === '江州城·猎区',
+      '进行中任务的指引落在江州城猎区（不被傲来猎区顶掉）');
+    onKills(bookJ, ['toad', 'toad']);
+    ok(questState(bookJ, qa) === 'done', '三只蛤蟆精打满可交付');
+    const rewardA = { gold: 0, xp: 0, items: {} };
+    const rA = deliverQuest(bookJ, qa, rewardA);
+    ok(rA.ok && rewardA.gold === 260 && rewardA.xp === 110 && rewardA.items['回魔丹'] === 2, '苇荡除蟆赏格入账（银 260 · 经验 110 · 回魔丹×2）');
+    ok(questState(bookJ, qb) === 'available' && npcQuestAction(bookJ, '渔婆·阿萍').kind === 'accept', '交付后江心老鼋解锁可接');
+    acceptQuest(bookJ, qb);
+    onKills(bookJ, ['turtle', 'turtle']);
+    const rewardB = { gold: 0, xp: 0, items: {} };
+    const rB = deliverQuest(bookJ, qb, rewardB);
+    ok(rB.ok && rewardB.gold === 320 && rewardB.xp === 150 && rewardB.items['蟠桃'] === 1, '江心老鼋赏格入账（银 320 · 经验 150 · 蟠桃×1）');
+    // 自动任务：一次性任务全做完后，江州两件进入可自动调度队列
+    const bAuto = makeQuestBook();
+    bAuto.done = ['escortWolves', 'doctorTreant', 'guardBandit', 'seaWormHunt', 'toadPatrol'];
+    const gJ = autoQuestGoal(bAuto);
+    ok(gJ && gJ.kind === 'accept' && gJ.q.id === 'jzToad' && gJ.dest && gJ.dest.map === 'jiangzhou', '自动任务：东郊 / 傲来任务清完后接江州任务（指引到江州）');
+  }
+
+  // 仁和堂药铺
+  {
+    ok(SHOPS.jiangzhou && SHOPS.jiangzhou.goods.some(g => g.id === '回魔丹' && g.price === 10)
+      && SHOPS.jiangzhou.goods.some(g => g.id === '金创药' && g.price === 14) && SHOPS.jiangzhou.goods.some(g => g.id === '蟠桃' && g.price === 280),
+      '仁和堂货架：金创药 14 / 回魔丹 10 / 蟠桃 280');
+    const med = jz.npcs.find(n => n.shop === 'jiangzhou');
+    ok(med && med.name === '仁和堂·沈药师' && med.skin === 'doctor', '仁和堂沈药师（doctor 造型）挂着江州药铺');
+    const buyer = makeHeroState('买药客'); buyer.gold = 100;
+    const buy = buyItem(buyer, 'jiangzhou', '回魔丹');
+    ok(buy.ok && buyer.gold === 90 && buyer.items['回魔丹'] === 2, '江州药铺可买回魔丹（100 → 90 文，1 → 2 枚）');
+  }
+
+  // 舆图：江州节点 / 连线 / 城门指引 / 卡片不重叠
+  {
+    const within = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+    const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    ok(ATLAS_NODES.some(n => n.id === 'jiangzhou' && n.name === '江州城' && n.mapW === JIANGZHOU_W && n.mapH === JIANGZHOU_H && n.tw > 0 && n.th > 0),
+      '舆图新增江州节点（缩略图尺寸与地图宽高一致）');
+    const cards = ATLAS_NODES.map(atlasCard);
+    ok(cards.every(c => within(c, WORLD_MAP_BOX)) && !cards.some((a, i) => cards.some((b, j) => i < j && overlap(a, b))),
+      '五张舆图节点卡片都在面板内且互不重叠');
+    ok(ATLAS_LINKS.some(l => l.from === 'east' && l.to === 'jiangzhou' && l.label && l.label.includes('东郊东口'))
+      && ATLAS_LINKS.every(l => { const a = ATLAS_NODES.find(n => n.id === l.from), b = ATLAS_NODES.find(n => n.id === l.to); return a && b; }),
+      '东郊东口连线接通江州（节点存在）');
+    ok(WORLD_MAP_BOX.y + WORLD_MAP_BOX.h <= VIEW_H, '舆图面板（含扩高的速查区）仍在视口内');
+    ok(GATE_GUIDE.some(g => g.map === 'east' && g.to === 'jiangzhou') && GATE_GUIDE.some(g => g.map === 'jiangzhou' && g.to === 'east'),
+      '城门渡口速查补上东郊东口 / 江州西门');
+  }
+
+  // 玩法说明：江州页（车船 / 仁和堂 / 苇荡猎场同源）
+  {
+    const jzPage = GUIDE_PAGES.find(p => p.tab === 'daily' && p.title === '江州城 · 烟雨江南');
+    const jzTxt = jzPage ? jzPage.blocks.map(b => b.h || b.t || (b.row ? b.row.map(c => c[0]).join(' ') : '')).filter(Boolean).join('\n') : '';
+    ok(!!jzPage && jzTxt.includes('江州城') && jzTxt.includes('40 文') && jzTxt.includes('仁和堂')
+      && JIANGZHOU_POOL.every(m => jzTxt.includes(MONSTERS[m.id].name)),
+      '玩法说明新增「江州城 · 烟雨江南」页（车船 / 仁和堂 / 苇荡猎场同源）');
+    ok(GUIDE_PAGES.filter(p => p.tab === 'daily').length === 3, '日常页签共三页（长安 / 江州 / 大雁塔）');
+    const battleTxt = GUIDE_PAGES.find(p => p.tab === 'battle').blocks.map(b => b.h || b.t || '').join('\n');
+    ok(battleTxt.includes('江州城'), '战斗页「遇敌区」名单含江州城（取自 ZONES）');
+  }
+
+  // 任务卷轴分页（8 条任务 → 2 页）
+  {
+    const within = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+    ok(QUEST_PAGE_SIZE === 6 && questPageCount(8) === 2 && questPageCount(6) === 1 && questPageCount(0) === 1, '任务卷轴每页 6 条：8 条任务分 2 页');
+    ok(questGuideRect(6).y === questGuideRect(0).y && questGuideRect(0).y > QUEST_PANEL.y && questGuideRect(0).y + questGuideRect(0).h < QUEST_PANEL.y + QUEST_PANEL.h,
+      '第二页指引按钮与首页同一行位置且在面板内');
+    ok(QUEST_PAGE_BTN.prev.y === QUEST_PAGE_BTN.next.y && QUEST_PAGE_BTN.next.x > QUEST_PAGE_BTN.prev.x
+      && within(QUEST_PAGE_BTN.prev, QUEST_PANEL) && within(QUEST_PAGE_BTN.next, QUEST_PANEL),
+      '翻页按钮在面板页脚两侧且在面板内');
+    ok(QUEST_PAGE_BTN.prev.y >= QUEST_PANEL.y + 28 + QUEST_PAGE_SIZE * QUEST_ROW_H, '翻页按钮在 6 行任务之下，不压任务条目');
+    const src = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+    ok(src.includes("'jiangzhou'].includes(qs.get('map'))") && src.includes('QUEST_PAGE_BTN.next') && src.includes('G.questPage')
+      && src.includes('r.arrive') && src.includes('MAPS[route.to]'),
+      'main.js 接入：调试 map=jiangzhou / 任务卷轴翻页 / 抵达文案按航线（不再写死傲来 / 长安）');
+  }
+}
 console.log('');
 if (fail === 0) {
   console.log(`✅ 回归 ${pass} 全绿（共 ${pass} 条断言）`);

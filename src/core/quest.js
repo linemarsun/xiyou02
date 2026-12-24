@@ -70,6 +70,28 @@ export const QUESTS = [
     reward: { gold: 160, xp: 60, items: { '回魔丹': 2 } },
     prereq: 'seaWormHunt',
   },
+  {
+    id: 'jzToad',
+    giver: '江州捕头·雷震',
+    title: '苇荡除蟆',
+    give: '城东苇荡的蛤蟆精聚众成精，扰得渔船不敢出港。少侠替府衙除去三只，赏格一文不少！',
+    running: '蛤蟆精还在苇荡里鼓噪呢，少侠再去会会它们。',
+    done: '好！三只蛤蟆精伏诛，苇荡总算清静了。这是府衙的赏格，请少侠收下！',
+    type: 'kill', target: 'toad', need: 3,
+    reward: { gold: 260, xp: 110, items: { '回魔丹': 2 } },
+    prereq: null,
+  },
+  {
+    id: 'jzTurtle',
+    giver: '渔婆·阿萍',
+    title: '江心老鼋',
+    give: '苇荡里那些老鼋成了精，翻船伤人。少侠替老身收拾两只，婆婆把压箱底的谢仪都给你！',
+    running: '老鼋还潜在苇荡里呢，少侠小心它的硬壳。',
+    done: '阿弥陀佛……两只老鼋都除了！这枚蟠桃是婆婆留着救命的，如今该谢少侠。',
+    type: 'kill', target: 'turtle', need: 2,
+    reward: { gold: 320, xp: 150, items: { '蟠桃': 1 } },
+    prereq: 'jzToad',
+  },
 ];
 
 // —— 存档友好的任务簿（挂 hero.quests）——
@@ -194,15 +216,18 @@ export const QUEST_SPOTS = {
   zhongkuiGhosts: { spot: { map: 'changan', tx: 64.5, ty: 22.5 },  hunt: { map: 'huaguo', tx: 30,   ty: 33 } },
   seaWormHunt:    { spot: { map: 'aolai',   tx: 20.5, ty: 27.5 },  hunt: { map: 'aolai',  tx: 46,   ty: 25 } },
   toadPatrol:     { spot: { map: 'aolai',   tx: 6.2,  ty: 24.8 },  hunt: { map: 'aolai',  tx: 46,   ty: 25 } },
+  jzToad:         { spot: { map: 'jiangzhou', tx: 30.5, ty: 9.5 }, hunt: { map: 'jiangzhou', tx: 50, ty: 24 } },
+  jzTurtle:       { spot: { map: 'jiangzhou', tx: 24.5, ty: 30.5 }, hunt: { map: 'jiangzhou', tx: 56, ty: 22 } },
 };
 
-const ROUTE_MAP_NAMES = { changan: '长安城', east: '长安东郊', aolai: '傲来国', huaguo: '花果山' };
+const ROUTE_MAP_NAMES = { changan: '长安城', east: '长安东郊', aolai: '傲来国', huaguo: '花果山', jiangzhou: '江州城' };
 
 // 跨图边表（全部为免费步行出口；中心 tile 为寻路落点）
 const ROUTE_EDGES = [
   { a: 'changan', b: 'east',   aExit: { tx: 109.5, ty: 45.5 }, bExit: { tx: 0.5, ty: 26 } },
   { a: 'changan', b: 'aolai',  aExit: { tx: 0.5,   ty: 45.5 }, bExit: { tx: 0.5, ty: 24.5 } },
   { a: 'aolai',   b: 'huaguo', aExit: { tx: 62.5,  ty: 26 },   bExit: { tx: 0.5, ty: 26 } },
+  { a: 'east',    b: 'jiangzhou', aExit: { tx: 62.5, ty: 19.5 }, bExit: { tx: 0.5, ty: 26 } },
 ];
 
 // 任务当前应去的目的地：可接/可交付 → 发布人；进行中杀怪任务 → 猎区
@@ -213,7 +238,7 @@ export function questDestination(book, q) {
   if (st === 'active' && q.type === 'kill') {
     // 轮差任务：猎区随当次目标怪物走（MONSTER_HUNTS），回退 QUEST_SPOTS 静态猎区
     const spec = activeSpec(book);
-    const hunt = (spec && MONSTER_HUNTS[spec.target]) || sp.hunt;
+    const hunt = (q.variants === 'zhongkui' && MONSTER_HUNTS[spec.target]) || sp.hunt;
     if (hunt) return { ...hunt, kind: 'hunt', label: ROUTE_MAP_NAMES[hunt.map] + '·猎区' };
   }
   if (st === 'locked' || st === 'rewarded') return null;

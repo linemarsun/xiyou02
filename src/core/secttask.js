@@ -13,7 +13,7 @@ export const SECT_BONUS_ITEM = { '回魔丹': 2 };
 // 发差事的 NPC（师门传送仙）
 export const SECT_GIVER = { name: '师门传送仙', map: 'changan', tx: 92.5, ty: 35.5, where: '长安·东市' };
 
-const MAP_NAMES = { changan: '长安城', east: '长安东郊', aolai: '傲来国', huaguo: '花果山' };
+const MAP_NAMES = { changan: '长安城', east: '长安东郊', aolai: '傲来国', huaguo: '花果山', jiangzhou: '江州城' };
 
 export const SECT_TASK_KIND = {
   kill:  { name: '斩妖', hint: '去猎区斩杀' },
@@ -47,6 +47,7 @@ export const SECT_VISIT_POOL = [
   { name: '渔翁·老欧', map: 'aolai', tx: 25.5, ty: 18.5, where: '傲来·渔家' },
   { name: '老猴贩·猢狲伯', map: 'huaguo', tx: 14.5, ty: 24.5, where: '花果山·猴贩摊' },
   { name: '猴群斥候·小溜', map: 'huaguo', tx: 30.5, ty: 22.5, where: '花果山·猴群' },
+  { name: '江州捕头·雷震', map: 'jiangzhou', tx: 30.5, ty: 9.5, where: '江州·府衙' },
 ];
 
 /* ---------- 差事簿（挂 hero.tasks，存档友好） ---------- */

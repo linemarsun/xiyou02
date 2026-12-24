@@ -110,9 +110,9 @@ export const CHANGAN_NPCS = [
     dialog: ['吾乃师门传送仙，奉三界掌门之命，在此接引新入门的弟子。',
              '人、仙、魔三族各有四派，择一门拜入便习得本门法术。修到三级，便可来此择师。',
              '已拜师的弟子，可来此领师门差事：斩妖、寻物、拜山，每日十件，连续完成另有嘉奖。'] },
-  { name: '东市车夫', skin: 'boatman', x: 101.5, y: 35.5, dir: 'down',
-    dialog: ['东市车夫在此！西市、傲来、江洲洪洲，皆可乘车前往。',
-             '眼下只通东郊春明门，其余路线待路修好了再开。'] },
+  { name: '东市车夫', skin: 'boatman', x: 101.5, y: 35.5, dir: 'down', travel: true,
+    dialog: ['东市车夫在此！去江州城走驿道，四十文一程，半日就到。',
+             '往东出春明门是东郊大路；去傲来国，到西市找赵长运的牛车。'] },
   { name: '智黎华', skin: 'scholar', x: 65.5, y: 36.5, dir: 'down',
     dialog: ['客官吃茶么？清风茶楼临渠而建，一壶雀舌可消半日闲。',
              '帮派引荐的事找我便是——不过眼下帮派尚未开张。'] },
@@ -143,9 +143,11 @@ export const CHANGAN_NPCS = [
   { name: '庙祝', skin: 'shrinekeeper', x: 44.5, y: 62.5, dir: 'down',
     dialog: ['土地庙虽小，保佑这一方百姓丰衣足食。',
              '少侠且添一炷香，出门在外，平安最要紧。'] },
-  { name: '慈恩寺·方丈', skin: 'monk', x: 84.5, y: 64.5, dir: 'down',
+  { name: '慈恩寺·方丈', skin: 'monk', x: 84.5, y: 64.5, dir: 'down', towerGate: true,
     dialog: ['阿弥陀佛。大雁塔七层浮屠，藏尽西行求来的经卷。',
-             '施主风尘仆仆，不如在寺中庭院歇歇脚，听一听风铃清音。'] },
+             '近来塔中镇着的妖物蠢蠢欲动，贫僧年迈，只得托请少侠登塔降妖。',
+             '七层塔关，层层有守塔妖；通了此层方开上一层，首通另有寺中谢礼。',
+             '施主风尘仆仆，不如先在寺中庭院歇歇脚，听一听风铃清音。'] },
   { name: '芙蓉妹妹', skin: 'lady', x: 90.5, y: 69.5, dir: 'left',
     dialog: ['曲江池畔芙蓉开得正好，走过小桥便是湖心亭。',
              '池中有画舫，只是船家今日只载有缘人，暂不出航呢。'] },
@@ -483,7 +485,7 @@ function buildEastSuburb() {
   }
 
   // 4) 东西向石径（蜿蜒）
-  const way = [[2, 26], [8, 27], [16, 26], [24, 24], [32, 23], [40, 21], [48, 20], [54, 19]];
+  const way = [[2, 26], [8, 27], [16, 26], [24, 24], [32, 23], [40, 21], [48, 20], [54, 19], [61, 19]];
   for (let i = 0; i < way.length - 1; i++) {
     const [ax, ay] = way[i], [bx, by] = way[i + 1];
     const steps = Math.max(Math.abs(bx - ax), Math.abs(by - ay)) * 2;
@@ -502,6 +504,13 @@ function buildEastSuburb() {
   for (let i = decors.length - 1; i >= 0; i--) {
     const d = decors[i];
     if (d.x >= 29 && d.x <= 32 && d.y >= 22) decors.splice(i, 1);
+  }
+
+  // 4.6) 东侧石径口（通江州城）：x62-63, y18-21 开门（树墙改铺石板并清 decor）
+  for (let y = 18; y <= 21; y++) { setTile(62, y, T_GATE); setTile(63, y, T_GATE); }
+  for (let i = decors.length - 1; i >= 0; i--) {
+    const d = decors[i];
+    if (d.x >= 60 && d.y >= 18 && d.y <= 21) decors.splice(i, 1);
   }
 
   // 5) 花草簇 / 石块 / 零散树（固定种子，避让石径）
@@ -543,6 +552,8 @@ function buildEastSuburb() {
       { x0: 0, y0: 24, x1: 1, y1: 28, to: 'changan', sx: 106.5 * TILE, sy: 45.5 * TILE, sdir: 'left' },
       // 南侧支径口 → 回长安（明德门内广场）
       { x0: 30, y0: 49, x1: 31, y1: 51, to: 'changan', sx: 56.5 * TILE, sy: 84.5 * TILE, sdir: 'up' },
+      // 东口石径 → 江州城（石桥入城）
+      { x0: 62, y0: 18, x1: 63, y1: 21, to: 'jiangzhou', sx: 6.5 * TILE, sy: 26.5 * TILE, sdir: 'right' },
     ],
     // 遇敌区（整片野外）与怪物池
     battleZones: [{ x0: 8, y0: 4, x1: W - 9, y1: H - 6 }],
@@ -646,6 +657,7 @@ export function buildWorld(mapId = 'changan') {
   if (mapId === 'east') return buildEastSuburb();
   if (mapId === 'aolai') return buildAolai();
   if (mapId === 'huaguo') return buildHuaguo();
+  if (mapId === 'jiangzhou') return buildJiangzhou();
   return buildChangAn();
 }
 
@@ -760,11 +772,21 @@ export const AOLAI_POOL = [
 // 传送航线（车夫/船夫付费传送；spawn 为到达点）
 export const TRAVEL_ROUTES = [
   { id: 'toAolai',   from: 'changan', npc: '车夫·赵长运', to: 'aolai',   cost: 20,
+    where: '西市', mode: '车', arrive: '傲来国渡口', short: '车夫',
     intro: '牛车吱呀碾过官道，海风扑面——换乘海船，直达傲来国渡口。',
     spawn: { x: 12.5 * TILE, y: 24.5 * TILE, dir: 'right' } },
   { id: 'toChangan', from: 'aolai',   npc: '船夫·海叔',   to: 'changan', cost: 20,
+    where: '渡口', mode: '船', arrive: '长安城西市', short: '船夫',
     intro: '海船破浪西行，靠岸后换牛车，回到长安西门车马行。',
     spawn: { x: 10.5 * TILE, y: 52.5 * TILE, dir: 'down' } },
+  { id: 'toJiangzhou', from: 'changan', npc: '东市车夫',   to: 'jiangzhou', cost: 40,
+    where: '东市', mode: '车', arrive: '江州城西门', short: '车夫',
+    intro: '马车沿官道南行，渡石桥、过驿亭，烟雨中的江州城渐入眼帘。',
+    spawn: { x: 6.5 * TILE, y: 26.5 * TILE, dir: 'right' } },
+  { id: 'toChanganEast', from: 'jiangzhou', npc: '江州驿·马快脚', to: 'changan', cost: 40,
+    where: '西门', mode: '车', arrive: '长安城东市', short: '江州驿',
+    intro: '快马加鞭北上，半日便回长安东市车马行。',
+    spawn: { x: 101.5 * TILE, y: 37.5 * TILE, dir: 'down' } },
 ];
 
 export function routeForNpc(name) {
@@ -774,7 +796,7 @@ export function routeForNpc(name) {
 // 传送结算（纯逻辑可测）：银两不足拒绝，足够则扣款
 export function resolveTravel(hero, route) {
   if (!route) return { ok: false, msg: '没有这条航线。' };
-  if (hero.gold < route.cost) return { ok: false, msg: `盘缠不够，坐船去${route.to === 'aolai' ? '傲来国' : '长安'}要 ${route.cost} 文。` };
+  if (hero.gold < route.cost) return { ok: false, msg: `盘缠不够，坐${route.mode || '车'}去${(MAPS[route.to] && MAPS[route.to].name) || route.to}要 ${route.cost} 文。` };
   hero.gold -= route.cost;
   return { ok: true, msg: `付了 ${route.cost} 文船资。` };
 }
@@ -919,5 +941,189 @@ function buildAolai() {
     spawn, petSpawn,
     battleZones: [{ x0: 34, x1: 59, y0: 6, y1: 45 }],
     monsterPool: AOLAI_POOL,
+  };
+}
+
+/* ================= v0.32.0 江州城（烟雨江南 · 水城苇荡） ================= */
+
+export const JIANGZHOU_W = 72, JIANGZHOU_H = 52;
+MAPS.jiangzhou = { id: 'jiangzhou', name: '江州城', w: JIANGZHOU_W, h: JIANGZHOU_H };
+
+// 城东苇荡的怪物池（比花果山再高一档，西行路上的新猎场）
+export const JIANGZHOU_POOL = [
+  { id: 'toad',     w: 4, lv: 6 },
+  { id: 'turtle',   w: 4, lv: 7 },
+  { id: 'spider',   w: 3, lv: 7 },
+  { id: 'shanxiao', w: 2, lv: 8 },
+];
+
+// 江州城 NPC：客栈 / 药铺 / 驿使 / 捕头 / 渔婆 / 说书 / 绣娘 / 船家
+export const JIANGZHOU_NPCS = [
+  { name: '江州客栈·柳掌柜', skin: 'merchant', x: 8.5, y: 10.5, dir: 'down', inn: true,
+    dialog: ['客官打尖还是住店？江州客栈临水而建，夜里有橹声伴你入眠。',
+             '上楼歇一夜，气血法力都回满；被妖物打败了，伙计也会把你抬回来。'] },
+  { name: '仁和堂·沈药师', skin: 'doctor', x: 7.5, y: 17.5, dir: 'down', shop: 'jiangzhou',
+    dialog: ['仁和堂的药材，江州城里数第一。金创药、回魔丹都比别处便宜一文。',
+             '苇荡里蛤蟆精、老鼋横行，伤着了可不划算，出门多带两瓶。'] },
+  { name: '江州驿·马快脚', skin: 'escort', x: 8.5, y: 26.5, dir: 'right', travel: true,
+    dialog: ['江州驿的快马，一日千里！回长安东市，四十文一程。',
+             '城西石桥出去是往东郊的大路；城东石桥那头，便是苇荡。'] },
+  { name: '江州捕头·雷震', skin: 'guard', x: 30.5, y: 9.5, dir: 'down', quest: 'jzToad',
+    dialog: ['江州城近来水患不止，城东苇荡的蛤蟆精聚众成精，扰得渔船不敢出港。',
+             '少侠若能除去三只蛤蟆精，府衙的赏格绝不含糊！'] },
+  { name: '渔婆·阿萍', skin: 'lady', x: 24.5, y: 30.5, dir: 'left', quest: 'jzTurtle',
+    dialog: ['老身打了一辈子鱼，苇荡里那些老鼋如今已成精作怪，翻船伤人。',
+             '少侠若肯替老身收拾两只老鼋，婆婆把压箱底的谢仪都给你。'] },
+  { name: '说书先生·陆半仙', skin: 'scholar', x: 26.5, y: 27.5, dir: 'down',
+    dialog: ['说书说书，江州烟雨最销魂！少侠可要听一段『江水滔滔』？',
+             '听闻洪州城的驿路也在修了，日后江州往南又是一番光景。'] },
+  { name: '绣娘·苏三娘', skin: 'lady', x: 15.5, y: 25.5, dir: 'down',
+    dialog: ['江州锦绣甲天下，一针一线都是水乡的纹样。',
+             '公子瞧这方丝帕，绣的可就是城东那座石桥呢。'] },
+  { name: '渡头船家·老周', skin: 'boatman', x: 44.5, y: 26.5, dir: 'left',
+    dialog: ['苇荡水深，船往南去可到洪州。眼下没船，少侠且等等。',
+             '芦苇里蛤蟆精多得是，走夜路可得留神脚下。'] },
+];
+
+function buildJiangzhou() {
+  const W = JIANGZHOU_W, H = JIANGZHOU_H;
+  const { tiles, blocked, setTile, blockAt } = makeGrid(W, H);
+  const decors = [];
+  const fill = (x0, y0, x1, y1, t, solid = false) => {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) setTile(x, y, t, solid);
+  };
+
+  // 1) 草地底（城外苇荡）→ 城内石板（x2-39）→ 城东水道（x40-42）
+  tiles.fill(T_GRASS);
+  fill(2, 2, 39, 49, T_STONE);
+  fill(40, 2, 42, 49, T_WATER, true);
+
+  // 2) 外围江水（2 圈，阻挡）
+  fill(0, 0, W - 1, 1, T_WATER, true);
+  fill(0, H - 2, W - 1, H - 1, T_WATER, true);
+  fill(0, 1, 1, H - 2, T_WATER, true);
+  fill(W - 2, 1, W - 1, H - 2, T_WATER, true);
+
+  // 3) 西侧石桥（通长安东郊）：外圈开口铺桥；城东水道上的两座石桥 + 东岸桥头石径
+  fill(0, 24, 1, 27, T_BRIDGE);
+  fill(40, 22, 42, 23, T_BRIDGE);
+  fill(40, 36, 42, 37, T_BRIDGE);
+  fill(43, 21, 45, 24, T_STONE);
+  fill(43, 35, 45, 38, T_STONE);
+  // 西岸柳岸（草地，桥头处仍铺石）：x37-39 全线
+  fill(37, 2, 39, 49, T_GRASS);
+  fill(37, 22, 39, 23, T_STONE);
+  fill(37, 36, 39, 37, T_STONE);
+
+  // 4) 中央广场与市集（城内）
+  fill(20, 19, 33, 29, T_PLAZA);
+  fill(6, 32, 18, 41, T_MARKET);
+
+  // 5) 城外苇荡的水塘（一大一小两片椭圆水面）
+  const pond = (cx, cy, rx, ry) => {
+    for (let y = cy - ry; y <= cy + ry; y++) for (let x = cx - rx; x <= cx + rx; x++) {
+      if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1) setTile(x, y, T_WATER, true);
+    }
+  };
+  pond(58, 30, 7, 5);
+  pond(55, 10, 5, 3);
+
+  // 6) 城内建筑（footprint 阻挡）
+  const BUILDINGS_JZ = [
+    { id: 'jz_inn',      name: '江州客栈', sign: '江州客栈', bx: 5,  by: 5,  bw: 7, bh: 4, roofH: 12, art: 'inn' },
+    { id: 'jz_temple',   name: '金山寺',   sign: '金山寺',   bx: 15, by: 4,  bw: 8, bh: 4, roofH: 14, art: 'temple' },
+    { id: 'jz_yamen',    name: '江州府衙', sign: '江州府衙', bx: 27, by: 4,  bw: 8, bh: 5, roofH: 12, art: 'yamen' },
+    { id: 'jz_med',      name: '仁和堂',   sign: '仁和堂',   bx: 5,  by: 13, bw: 6, bh: 4, roofH: 12 },
+    { id: 'jz_silk',     name: '锦绣绸庄', sign: '锦绣绸庄', bx: 13, by: 13, bw: 6, bh: 4, roofH: 12, tiers: 2 },
+    { id: 'jz_house_a',  name: '民居',     sign: '',         bx: 3,  by: 21, bw: 5, bh: 4, roofH: 10 },
+    { id: 'jz_tea',      name: '望江楼',   sign: '望江楼',   bx: 23, by: 22, bw: 6, bh: 4, roofH: 12, tiers: 2 },
+    { id: 'jz_house_b',  name: '民居',     sign: '',         bx: 4,  by: 43, bw: 6, bh: 4, roofH: 10 },
+    { id: 'jz_house_c',  name: '民居',     sign: '',         bx: 13, by: 43, bw: 6, bh: 4, roofH: 10 },
+    { id: 'jz_house_d',  name: '民居',     sign: '',         bx: 23, by: 36, bw: 6, bh: 4, roofH: 10 },
+    { id: 'jz_house_e',  name: '民居',     sign: '',         bx: 30, by: 36, bw: 5, bh: 4, roofH: 10 },
+    { id: 'jz_pavilion', name: '望江亭',   sign: '',         bx: 33, by: 43, bw: 3, bh: 3, roofH: 10, art: 'pavilion' },
+    { id: 'jz_store',    name: '江州货栈', sign: '江州货栈', bx: 23, by: 43, bw: 6, bh: 4, roofH: 12 },
+  ];
+  for (const b of BUILDINGS_JZ) {
+    for (let y = b.by; y < b.by + b.bh; y++) for (let x = b.bx; x < b.bx + b.bw; x++) setTile(x, y, T_STONE, true);
+  }
+
+  // 7) 城内装饰：柳岸垂柳 / 广场灯 / 市集摊 / 店铺前什物
+  const D = [
+    // 柳岸（x37-39 草地，避让两座石桥与桥头）
+    ['tree', 38, 5, { tree: 'willow' }], ['tree', 38, 10, { tree: 'willow' }], ['tree', 38, 15, { tree: 'willow' }],
+    ['tree', 38, 27, { tree: 'willow' }], ['tree', 38, 31, { tree: 'willow' }], ['tree', 38, 41, { tree: 'willow' }],
+    ['tree', 38, 45, { tree: 'willow' }], ['tree', 36, 14, { tree: 'willow' }], ['tree', 36, 33, { tree: 'willow' }],
+    ['reed', 37, 17], ['reed', 39, 20], ['reed', 37, 30], ['reed', 39, 40],
+    // 广场：灯柱 / 石灯 / 花 / 告示
+    ['lantern', 21, 20], ['lantern', 32, 20], ['lantern', 21, 28], ['lantern', 32, 28],
+    ['stonelamp', 24, 21], ['stonelamp', 29, 21], ['stonelamp', 24, 26], ['stonelamp', 29, 26],
+    ['notice', 22, 25], ['well', 31, 24],
+    ['flower', 21, 22], ['flower', 22, 24], ['flower', 31, 21], ['flower', 32, 26],
+    // 客栈与寺前
+    ['banner', 4, 9], ['barrel', 12, 9], ['crate', 4, 10], ['lantern', 6, 9], ['lantern', 11, 9],
+    ['censer', 18, 8], ['tree', 14, 5, { tree: 'pine' }], ['tree', 23, 4, { tree: 'pine' }],
+    ['stonelamp', 16, 8], ['stonelamp', 22, 8],
+    // 府衙
+    ['lion', 26, 9], ['lion', 35, 9], ['lantern', 28, 9], ['lantern', 33, 9], ['banner', 35, 5],
+    // 仁和堂 / 绸庄
+    ['lantern', 5, 17], ['lantern', 10, 17], ['lantern', 13, 17], ['lantern', 18, 17],
+    ['barrel', 11, 13], ['crate', 19, 15], ['stall', 12, 19, { seed: 31 }],
+    // 市集（x6-18, y32-41）
+    ['stall', 8, 34, { seed: 33 }], ['stall', 12, 36, { seed: 35 }], ['stall', 15, 34, { seed: 37 }],
+    ['stall', 9, 39, { seed: 39 }], ['stall', 15, 40, { seed: 41 }],
+    ['cart', 7, 37], ['crate', 17, 33], ['barrel', 17, 34], ['barrel', 6, 40], ['crate', 11, 32], ['notice', 16, 38],
+    ['lantern', 6, 32], ['lantern', 18, 32], ['lantern', 6, 41], ['lantern', 18, 41],
+    // 南侧民居 / 望江亭 / 货栈
+    ['lantern', 4, 42], ['lantern', 10, 46], ['lantern', 13, 42], ['lantern', 19, 46],
+    ['tree', 20, 44, { tree: 'peach' }], ['tree', 29, 40, { tree: 'locust' }], ['tree', 11, 47, { tree: 'willow' }],
+    ['well', 21, 40], ['stall', 30, 47, { seed: 43 }], ['cart', 35, 41],
+    ['barrel', 22, 46], ['crate', 30, 43],
+    ['flower', 2, 47], ['flower', 21, 33], ['flower', 35, 22], ['flower', 3, 15],
+    // 东岸桥头与苇荡
+    ['lantern', 43, 21], ['lantern', 45, 24], ['lantern', 43, 35], ['lantern', 45, 38],
+    ['tree', 45, 17, { tree: 'willow' }], ['tree', 46, 28, { tree: 'willow' }], ['tree', 47, 41, { tree: 'willow' }],
+    ['reed', 51, 26], ['reed', 52, 34], ['reed', 64, 29], ['reed', 57, 6], ['reed', 60, 8], ['reed', 50, 11],
+    ['lotus', 55, 29], ['lotus', 59, 31], ['lotus', 61, 32], ['lotus', 54, 10], ['lotus', 57, 11],
+    ['boat', 57, 33], ['rock', 49, 37], ['rock', 66, 14], ['driftwood', 46, 34],
+  ];
+  const NON_BLOCKING = new Set(['flower', 'rock', 'lotus', 'reed', 'boat', 'driftwood']);
+  for (const [kind, x, y, extra] of D) {
+    decors.push({ kind, x, y, ...(extra || {}) });
+    if (!NON_BLOCKING.has(kind)) blockAt(x, y);
+  }
+
+  // 8) 苇荡里的垂柳（确定性散布，避让水面 / 桥头 / 已有装饰）
+  {
+    const rng = seeded(20261223);
+    const taken = new Set(decors.map(d => d.x + ',' + d.y));
+    let placed = 0, guard = 0;
+    while (placed < 14 && guard < 600) {
+      guard++;
+      const x = 46 + Math.floor(rng() * 22), y = 3 + Math.floor(rng() * 44);
+      if (tiles[y * W + x] !== T_GRASS || blocked[y * W + x] || taken.has(x + ',' + y)) continue;
+      if (Math.abs(x - 44.5) < 2 && Math.abs(y - 26.5) < 2) continue; // 船家身旁留空
+      decors.push({ kind: 'tree', x, y, tree: rng() < 0.5 ? 'willow' : 'locust' });
+      blockAt(x, y);
+      taken.add(x + ',' + y);
+      placed++;
+    }
+  }
+
+  return {
+    id: 'jiangzhou', name: '江州城',
+    w: W, h: H, tiles, blocked,
+    buildings: BUILDINGS_JZ, arena: null, decors,
+    gates: [], palaceGate: null, archways: [],
+    groundDecors: [],
+    exits: [
+      // 西侧石桥 → 长安东郊（东口）
+      { x0: 0, y0: 24, x1: 1, y1: 27, to: 'east', sx: 60.5 * TILE, sy: 19.5 * TILE, sdir: 'left' },
+    ],
+    npcs: JIANGZHOU_NPCS.map(n => ({ ...n, x: n.x * TILE, y: n.y * TILE })),
+    spawn: { x: 6.5 * TILE, y: 26.5 * TILE, dir: 'right' },
+    petSpawn: { x: 7.5 * TILE, y: 27.5 * TILE },
+    battleZones: [{ x0: 43, y0: 3, x1: 68, y1: 48 }],
+    monsterPool: JIANGZHOU_POOL,
   };
 }

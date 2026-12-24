@@ -2,8 +2,8 @@
 
 export const VERSION = '0.10.0';
 // 当前发布版本号与版本名（标题界面展示用；VERSION 为存档兼容版本，改动会使旧存档落回出生点）
-export const RELEASE = '0.29.5';
-export const RELEASE_NAME = '多守护出战';
+export const RELEASE = '0.32.0';
+export const RELEASE_NAME = '江州烟雨';
 // 游戏内定时存档间隔（秒；玩法说明引用）
 export const AUTOSAVE_SEC = 8;
 

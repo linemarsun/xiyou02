@@ -9,10 +9,10 @@ import {
 } from './core/battle.js';
 import { SHOPS, goodsLabel, buyItem } from './core/shop.js';
 import { makeQuestBook, onKills, npcQuestAction, deliverQuest, acceptQuest, questById, questDestination, planQuestRoute, questRows, autoQuestGoal } from './core/quest.js';
-import { routeForNpc, resolveTravel } from './core/world.js';
+import { routeForNpc, resolveTravel, MAPS } from './core/world.js';
 import { findPath, pathToNpc, pathToExit, pathToBuilding , nearestWalkable } from './core/pathfind.js';
 import { DAY_CYCLE } from './core/daycycle.js';
-import { drawQuestPanel, drawTravelConfirm, TRAVEL_BTN, SHOP_PAGE, forgeBtnRect, FORGE_SLOTS, shopPageCount, drawQuestTracker, QUEST_PANEL, questGuideRect, QUEST_TRACKER, QUEST_AUTO_BTN } from './render/ui.js';
+import { drawQuestPanel, drawTravelConfirm, TRAVEL_BTN, SHOP_PAGE, forgeBtnRect, FORGE_SLOTS, shopPageCount, drawQuestTracker, QUEST_PANEL, questGuideRect, QUEST_TRACKER, QUEST_AUTO_BTN, QUEST_PAGE_SIZE, questPageCount, QUEST_PAGE_BTN } from './render/ui.js';
 import { drawSkillPanel } from './render/ui.js';
 import { gearTintFor, makeGear, equipLoot } from './core/gear.js';
 import { forgeItem } from './core/gear.js';
@@ -25,6 +25,8 @@ import {
 } from './render/ui.js';
 import { deposit, withdraw, sellItem, storeItem, takeItem, stayInn, defeatLoss, innCost, bagEntries, storageEntries } from './core/economy.js';
 import { drawSectTaskPanel, SECTTASK_BTN, drawSectTracker, sectTrackerRect } from './render/ui.js';
+import { drawTowerPanel, towerBtnRect } from './render/ui.js';
+import { TOWER_FLOORS, TOWER_TOTAL, towerOf, towerStatus, towerEnemyDefs, towerEnemyLabel, towerCrownLabel, towerWin } from './core/tower.js';
 import { drawHelpPanel, HELP_PAGE, helpTabRect, gearHelpRect } from './render/ui.js';
 import { GUIDE_TABS, guidePagesOf } from './core/guide.js';
 import {
@@ -161,6 +163,7 @@ const G = {
   panel: null,          // null | 'person' | 'bag' | 'shop' | 'help' …
   helpTab: 'start',     // 玩法说明当前页签（记住上次看的那一页，v0.29.0）
   helpPage: 0,          // 玩法说明当前页（多页页签用）
+  questPage: 0,         // 任务卷轴当前页（v0.32.0：每页 6 条，超 6 条可翻页）
   dialog: null,         // {npc, idx}
   pendingTalk: null,    // 走近后要对话的 NPC
   shopData: null,       // {id, name, goods}
@@ -181,10 +184,12 @@ const G = {
   pawnTab: 'sell',      // 当铺页签：'sell' 出售 | 'store' 寄存（v0.27.0）
   pawnPageBag: 0, pawnPageStore: 0, // 当铺行囊 / 库房分页
   sectTask: false,     // 师门差事面板（模态，v0.28.0）
+  tower: false,        // 大雁塔 · 七层镇妖面板（模态，v0.31.0）
+  towerBattle: null,   // 大雁塔当前挑战层（胜后结算首通礼；非塔战为 null）
   worldMap: false,      // 天下舆图浮层（全局地图）
   fade: 0,              // 转场黑幕 alpha
 };
-const MAP_NAMES = { changan: '长安城', east: '长安东郊', aolai: '傲来国', huaguo: '花果山' };
+const MAP_NAMES = { changan: '长安城', east: '长安东郊', aolai: '傲来国', huaguo: '花果山', jiangzhou: '江州城' };
 
 // 精灵引用后置（构建地图时填充）
 Object.defineProperty(G, 'sprites', { get() { return sprites; } });
@@ -373,13 +378,13 @@ function autoTaskTick(dt) {
   if (fadePhase) return;
   // 对话：自动翻台词（0.85 秒一页），翻完由 advanceDialog 触发接取 / 交付
   if (G.dialog) {
-    if (G.travelConfirm || G.innConfirm || G.sectPick || G.sectTask) return;
+    if (G.travelConfirm || G.innConfirm || G.sectPick || G.sectTask || G.tower) return;
     autoTaskT += dt;
     if (autoTaskT >= 0.85) { autoTaskT = 0; advanceDialog(); }
     return;
   }
   autoTaskT = 0;
-  if (G.panel || G.worldMap || G.travelConfirm || G.innConfirm || G.sectPick || G.sectTask) return;
+  if (G.panel || G.worldMap || G.travelConfirm || G.innConfirm || G.sectPick || G.sectTask || G.tower) return;
   const goal = autoQuestGoal(hero.quests);
   if (!goal || !goal.dest) {
     toggleAutoTask(false, true);
@@ -442,6 +447,7 @@ function saveGame() {
       race: hero.race, role: hero.role, sect: hero.sect, attrs: hero.attrs, points: hero.points, // v0.26.0 三界归宗
       bank: hero.bank || 0, storage: hero.storage || {}, // v0.27.0 钱庄存款 / 当铺寄存
       tasks: hero.tasks || null, // v0.28.0 师门差事簿
+      tower: hero.tower || null, // v0.31.0 大雁塔进度 { best, clears }
       v: VERSION, ts: Date.now(),
     }));
   } catch (e) { /* 忽略隐私模式 */ }
@@ -462,6 +468,7 @@ function applySave(save) {
   hero.bank = save.bank > 0 ? save.bank : 0;            // v0.27.0 钱庄存款（旧档无此字段 = 0）
   hero.storage = save.storage && typeof save.storage === 'object' ? save.storage : {}; // 当铺寄存
   hero.tasks = save.tasks && typeof save.tasks === 'object' ? save.tasks : null; // 师门差事簿（旧档无）
+  hero.tower = save.tower && typeof save.tower === 'object' ? save.tower : null; // 大雁塔进度（旧档无，towerOf 按 0 层补）
   // 种族 / 角色 / 门派 / 潜能（v0.26.0；旧档由 migrateHero 补默认：人族·剑侠客·大唐官府）
   hero.race = save.race; hero.role = save.role; hero.sect = save.sect;
   hero.attrs = save.attrs; hero.points = save.points;
@@ -525,7 +532,7 @@ function startGame(name, fromSave) {
     if (name) { hero.name = name; G.heroName = name; }
     // 新档重置状态（按创建页选择的种族 / 角色）
     Object.assign(hero, makeHeroState(hero.name, { race: sel.race, role: sel.role }));
-    hero.bank = 0; hero.storage = {}; hero.tasks = null; // 新档清空钱庄存款 / 当铺寄存 / 师门差事簿（v0.27-0.28；hero 为长寿命对象需显式重置）
+    hero.bank = 0; hero.storage = {}; hero.tasks = null; hero.tower = null; // 新档清空钱庄存款 / 当铺寄存 / 师门差事簿 / 大雁塔进度（v0.27-0.31；hero 为长寿命对象需显式重置）
     hero.quests = makeQuestBook();
     roster = [makeGuardian('monkey', '猴精', 1), makeGuardian('jiaolong', '神龙', 1)];
     activeGuards = [roster[0], roster[1]];   // 新档：猴精 + 神兽神龙同时出战（v0.29.5 可多只出战）
@@ -606,6 +613,17 @@ function finishBattle() {
       }
       if (looted) rebuildHeroSprites(); // 穿戴外观即时生效
     }
+    // 大雁塔首通礼（v0.31.0）：首次打通当前最前线的一层，发寺中谢礼
+    if (G.towerBattle != null) {
+      const idx = G.towerBattle, f = TOWER_FLOORS[idx];
+      const res = towerWin(hero, idx);
+      if (res.ok && res.first) {
+        pushMsg('【大雁塔】首通' + f.name + '！寺中谢礼：' + towerCrownLabel(idx) + '。', '#ffd700');
+        if (res.justAllClear) pushMsg('【大雁塔】七层尽通，雁塔题名！慈恩寺方丈合十称谢。', '#ffd700');
+      } else if (res.ok) {
+        pushMsg('【大雁塔】再战' + f.name + '得胜（只算常规战利品）。', '#d8ccb0');
+      }
+    }
   } else if (battle.phase === 'fled') {
     pushMsg('【战斗】成功脱离战斗。', '#d8ccb0');
   } else if (battle.phase === 'lose') {
@@ -619,6 +637,11 @@ function finishBattle() {
     placeGuardsNearHero(hero.x, hero.y);
     centerCam(true);
   }
+  // 大雁塔：非胜离塔的提示（胜已在上方结清）；随后清掉塔战标记
+  if (G.towerBattle != null && battle.phase !== 'win') {
+    pushMsg('【大雁塔】' + (battle.phase === 'lose' ? '不敌守塔妖，被送回长安客栈——养好伤再登此层。' : '已脱离塔中，守塔妖仍在原层。'), '#9a8a60');
+  }
+  G.towerBattle = null;
   // 捕获的守护入库
   if (battle.captured) {
     const c = battle.captured;
@@ -692,6 +715,7 @@ function advanceDialog() {
     else if (npc.bank) { G.panel = 'bank'; pushMsg('【钱庄】孟长安：存银取银，童叟无欺。', '#d8ccb0'); }        // v0.27.0 长安西市三件套
     else if (npc.pawn) { G.panel = 'pawn'; G.pawnTab = 'sell'; G.pawnPageBag = 0; G.pawnPageStore = 0; pushMsg('【当铺】九算子：卖出六成价，寄存不收保管费。', '#d8ccb0'); }
     else if (npc.inn) openInn();
+    else if (npc.towerGate) openTower(); // 慈恩寺方丈 → 大雁塔七层镇妖（v0.31.0）
   }
 }
 
@@ -708,7 +732,7 @@ function openSectPick() {
 function openTravelConfirm(npc) {
   const route = routeForNpc(npc.name);
   if (!route) return;
-  const dest = route.to === 'aolai' ? '傲来国' : '长安城';
+  const dest = (MAPS[route.to] && MAPS[route.to].name) || route.to;
   G.travelConfirm = { npc, route, title: `前往${dest}`, intro: route.intro, cost: route.cost, gold: hero.gold };
   G.dialog = null;
 }
@@ -729,7 +753,7 @@ function confirmTravel() {
     switchMap(r.to, r.spawn.x, r.spawn.y, r.spawn.dir);
     centerCam(true);
     saveGame();
-    pushMsg('【系统】抵达' + (r.to === 'aolai' ? '傲来国渡口' : '长安城西市') + '，' + hero.name + '（Lv.' + hero.lv + '）。', '#f4df9a');
+    pushMsg('【系统】抵达' + (r.arrive || (MAPS[r.to] && MAPS[r.to].name) || r.to) + '，' + hero.name + '（Lv.' + hero.lv + '）。', '#f4df9a');
   });
 }
 
@@ -769,6 +793,22 @@ function helpHit(p) {
   }
   return null;
 }
+/* ---------- 大雁塔 · 七层镇妖（v0.31.0）：慈恩寺方丈处登塔 ---------- */
+function openTower() {
+  G.dialog = null;
+  G.tower = true;
+  pushMsg('【大雁塔】已通关 ' + towerOf(hero).best + '/' + TOWER_TOTAL + ' 层——点某层的「挑战」登塔。', '#d8ccb0');
+}
+function challengeTower(idx) {
+  const f = TOWER_FLOORS[idx];
+  if (!f) return;
+  if (towerStatus(hero, idx) === 'locked') { pushMsg('【大雁塔】先通关上一层，此层塔门方开。', '#9a8a60'); return; }
+  G.tower = false;
+  G.towerBattle = idx;
+  pushMsg('【大雁塔】' + f.name + ' 守塔妖现身——' + towerEnemyLabel(idx) + '！', '#ffb44a');
+  enterBattle(towerEnemyDefs(idx), undefined, false);
+}
+
 // 师门差事面板（v0.28.0）：已拜师弟子在师门传送仙处领差事
 function openSectTasks() {
   syncDay(hero);
@@ -836,7 +876,7 @@ window.addEventListener('keydown', e => {
     return;
   }
   // 自动任务快捷开关（v0.30.0）：游戏中按 T 切换（模态面板 / 对话 / 确认框打开时不抢）
-  if (e.code === 'KeyT' && state === 'game' && !G.worldMap && !G.dialog && !G.travelConfirm && !G.innConfirm && !G.sectPick && !G.sectTask && (!G.panel || G.panel === 'quest')) {
+  if (e.code === 'KeyT' && state === 'game' && !G.worldMap && !G.dialog && !G.travelConfirm && !G.innConfirm && !G.sectPick && !G.sectTask && !G.tower && (!G.panel || G.panel === 'quest')) {
     toggleAutoTask();
     return;
   }
@@ -846,7 +886,7 @@ window.addEventListener('keydown', e => {
     return;
   }
   // 玩法说明（v0.29.0）：H 键开关；对话 / 确认框 / 拜师 / 差事等模态打开时不抢
-  if (e.code === 'KeyH' && state === 'game' && !G.worldMap && !G.dialog && !G.travelConfirm && !G.innConfirm && !G.sectPick && !G.sectTask) {
+  if (e.code === 'KeyH' && state === 'game' && !G.worldMap && !G.dialog && !G.travelConfirm && !G.innConfirm && !G.sectPick && !G.sectTask && !G.tower) {
     if (G.panel === 'help') G.panel = null; else openHelp();
     return;
   }
@@ -855,6 +895,7 @@ window.addEventListener('keydown', e => {
     if (state === 'battle') { G.targeting = null; G.skillPicking = false; return; }
     if (G.sectPick) { G.sectPick = null; return; } // 拜师面板
     if (G.sectTask) { G.sectTask = false; return; } // 师门差事面板
+    if (G.tower) { G.tower = false; return; } // 大雁塔面板
     if (G.travelConfirm) { G.travelConfirm = null; return; }
     if (G.innConfirm) { G.innConfirm = null; return; }
     if (G.autoQuest) { cancelQuestAuto('指引已取消。'); return; }
@@ -980,6 +1021,14 @@ canvas.addEventListener('mousedown', e => {
     G.sectTask = false; // 点空白关闭
     return;
   }
+  // 大雁塔面板（模态，v0.31.0）：点某层「挑战」登塔；点空白关闭
+  if (G.tower) {
+    for (let i = 0; i < TOWER_TOTAL; i++) {
+      if (inR(towerBtnRect(i))) { challengeTower(i); return; }
+    }
+    G.tower = false;
+    return;
+  }
   // 拜师面板（模态）
   if (G.sectPick) {
     if (inR(SECT_JOIN_BTN)) {
@@ -1048,7 +1097,15 @@ canvas.addEventListener('mousedown', e => {
     if (G.panel === 'quest') {
       if (inR(QUEST_AUTO_BTN)) { toggleAutoTask(); return; }
       const rows = (hero.quests ? questRows(hero.quests) : []);
-      for (let i = 0; i < rows.length; i++) {
+      const pages = questPageCount(rows.length);
+      const cur = Math.max(0, Math.min(G.questPage || 0, pages - 1));
+      if (pages > 1) { // 任务多于 6 条：页脚翻页（v0.32.0）
+        if (inR(QUEST_PAGE_BTN.prev)) { G.questPage = Math.max(0, cur - 1); return; }
+        if (inR(QUEST_PAGE_BTN.next)) { G.questPage = Math.min(pages - 1, cur + 1); return; }
+      }
+      for (let li = 0; li < QUEST_PAGE_SIZE; li++) {
+        const i = cur * QUEST_PAGE_SIZE + li;
+        if (i >= rows.length) break;
         const gr = questGuideRect(i);
         if (p.x >= gr.x && p.x <= gr.x + gr.w && p.y >= gr.y && p.y <= gr.y + gr.h) {
           startQuestAuto(rows[i].q.id);
@@ -1257,7 +1314,7 @@ canvas.addEventListener('mousedown', e => {
     if (id === 'person') G.panel = G.panel === 'person' ? null : 'person';
     else if (id === 'skill') G.panel = G.panel === 'skills' ? null : 'skills';
     else if (id === 'bag') G.panel = G.panel === 'bag' ? null : 'bag';
-    else if (id === 'quest') G.panel = G.panel === 'quest' ? null : 'quest';
+    else if (id === 'quest') { G.panel = G.panel === 'quest' ? null : 'quest'; G.questPage = 0; }
     else if (id === 'pet') G.panel = G.panel === 'guardians' ? null : 'guardians';
     else if (id === 'system') saveGame();
     else if (id === 'help') openHelp(); // 玩法说明（v0.29.0；已开着时点不到——面板盖在操作栏上，点面板空白即关）
@@ -1432,7 +1489,7 @@ function frame(now) {
     else if (G.panel === 'skills') drawSkillPanel(ctx, hero);
     else if (G.panel === 'bag') drawBagPanel(ctx, hero);
     else if (G.panel === 'shop') drawShopPanel(ctx, G);
-    else if (G.panel === 'quest') drawQuestPanel(ctx, hero.quests || makeQuestBook(), G.autoTask);
+    else if (G.panel === 'quest') drawQuestPanel(ctx, hero.quests || makeQuestBook(), G.autoTask, G.questPage || 0);
       else if (G.panel === 'guardians') drawGuardiansPanel(ctx, roster, activeGuards, G);
       else if (G.panel === 'bank') drawBankPanel(ctx, hero);          // v0.27.0 钱庄 / 当铺
       else if (G.panel === 'pawn') drawPawnPanel(ctx, hero, G);
@@ -1446,6 +1503,7 @@ function frame(now) {
     if (G.innConfirm) drawTravelConfirm(ctx, { travelConfirm: G.innConfirm }); // 客栈住店（v0.27.0，同款确认框）
     if (G.sectPick) drawSectPanel(ctx, hero, G);
     if (G.sectTask) drawSectTaskPanel(ctx, hero, canTakeSectTask(hero));
+    if (G.tower) drawTowerPanel(ctx, hero); // 大雁塔 · 七层镇妖（v0.31.0）
     if (G.worldMap) drawWorldMap(ctx, { world, hero, time: G.time });
     // 定时存档
     saveTimer += dt;
@@ -1609,7 +1667,7 @@ if (qs.get('debug') === '1') {
       if (qs.get('attr')) for (const k of (qs.get('attr') || '').split(',')) { if (ATTR_ORDER.includes(k)) allocAttr(hero, k); }
       rebuildHeroSprites();
     }
-    if (['east', 'aolai', 'huaguo'].includes(qs.get('map'))) switchMap(qs.get('map'));
+    if (['east', 'aolai', 'huaguo', 'jiangzhou'].includes(qs.get('map'))) switchMap(qs.get('map'));
     hero.x = parseFloat(qs.get('x') || String(hero.x));
     hero.y = parseFloat(qs.get('y') || String(hero.y));
     hero.dir = qs.get('dir') || hero.dir;
@@ -1675,6 +1733,10 @@ if (qs.get('debug') === '1') {
       tasksOf(hero).cur = task;
     }
     if (qs.get('st') === '1') { syncDay(hero); G.sectTask = true; }
+    // v0.31.0 调试注入：tw=N 预置大雁塔已通关层数；panel=tower 打开大雁塔面板；auto=1 预开自动战斗（塔战验证用）
+    if (qs.get('tw')) towerOf(hero).best = Math.max(0, Math.min(TOWER_TOTAL, parseInt(qs.get('tw'), 10) || 0));
+    if (qs.get('panel') === 'tower') openTower();
+    if (qs.get('auto') === '1') G.autoBattle = true;
   } else if (st === 'battle') {
     startGame('云飞扬', false);
     chat.length = 0;

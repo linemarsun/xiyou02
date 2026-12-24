@@ -31,6 +31,14 @@ export const SHOPS = {
       { kind: 'item', id: '回魔丹', price: 11 },
     ],
   },
+  jiangzhou: {
+    name: '江州 · 仁和堂沈药师',
+    goods: [
+      { kind: 'item', id: '金创药', price: 14 },
+      { kind: 'item', id: '回魔丹', price: 10 },
+      { kind: 'item', id: '蟠桃', price: 280 },
+    ],
+  },
   mountain: {
     name: '花果山 · 老猴贩猢狲伯',
     goods: [
