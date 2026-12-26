@@ -50,7 +50,7 @@ import { AOLAI_W, AOLAI_H, TRAVEL_ROUTES, routeForNpc, resolveTravel, AOLAI_POOL
 import { HUAGUO_W, HUAGUO_H, HUAGUO_POOL, HUAGUO_NPCS, T_ROCK, T_TRAIL } from '../src/core/world.js';
 import { paintMonkey, paintMonkeyKing } from '../src/core/art_monster.js';
 import { paintRockTile, paintTrailTile, paintCaveHole } from '../src/core/pixel.js';
-import { paintSeaWorm, paintToad, paintShenLong } from '../src/core/art_monster.js';
+import { paintSeaWorm, paintToad, paintShenLong, paintShenLong4x, paintShenLong8x } from '../src/core/art_monster.js';
 import { paintSandTile, paintPalmTree, paintDriftwood } from '../src/core/pixel.js';
 import { TRAVEL_BOX, TRAVEL_BTN } from '../src/render/ui.js';
 import { SHOP_PANEL, GUARD_PANEL, shopRowRect, guardRowRect, guardToggleRect } from '../src/render/ui.js';
@@ -306,7 +306,7 @@ section('长安专属画师（地标 / 新地砖 / 市井装饰）');
 /* ============ 2. 剑侠客画师 ============ */
 section('剑侠客（写实比例）');
 ok(HERO_DIRS.length === 3 && HERO_PHASES.length === 6, '帧表 3 方向 × 6 相位');
-ok(paintHero('down', 0).length > 0 && HERO_W === 48 && HERO_H === 104, '精修比例 48×104（2× 高密度网格 + 自动外轮廓）');
+ok(paintHero('down', 0).length > 0 && HERO_W === 192 && HERO_H === 416, '精修比例 192×416（v0.34 8× 超精细网格 + 自动外轮廓）');
 let heroOk = true, heroBounds = true;
 for (const dir of HERO_DIRS) for (const ph of HERO_PHASES) {
   const rects = paintHero(dir, ph);
@@ -342,7 +342,7 @@ ok(heroBounds, '全部帧坐标在 24×52 画布（含外扩 2px 描边）内');
   const idle1 = paintHero('down', 1).filter(r => r.c !== '#17131c');
   const minY0 = Math.min(...idle0.map(r => r.y));
   const minY1 = Math.min(...idle1.map(r => r.y));
-  ok(minY1 === minY0 - 2, 'idle 呼吸帧头部上移 2px（2× 网格 1px 半格步长）');
+  ok(minY1 === minY0 - 8, 'idle 呼吸帧头部上移 8px（8× 网格 1px 八分之一格步长）');
 }
 
 // 自动外轮廓 + 三阶明暗 + 职业差异
@@ -352,7 +352,7 @@ ok(heroBounds, '全部帧坐标在 24×52 画布（含外扩 2px 描边）内');
   const g = paintHero('down', 0, NPC_SKINS.guard), v = paintHero('down', 0, NPC_SKINS.vendor);
   ok(JSON.stringify(g) !== JSON.stringify(v), '不同职业造型（守卫/货郎）输出不同');
   ok(g.some(r => r.c === '#8e9aa8'), '守卫含铁甲钢色');
-  const hilt = r => r.some(x => x.c === PAL.hiltGold && x.w <= 8 && x.y >= 18 && x.y < 38);
+  const hilt = r => r.some(x => x.c === PAL.hiltGold && x.w <= 32 && x.y >= 72 && x.y < 152);
   ok(!hilt(v), '布衣货郎不佩剑（无剑柄）');
   ok(hilt(paintHero('down', 0)), '主角佩剑（肩后剑柄）');
   const sp = paintHero('side', 0, NPC_SKINS.merchant);
@@ -377,7 +377,7 @@ ok(petOk, '18 帧全部非空');
   const colors = new Set(rects.map(r => r.c));
   ok(colors.has(PAL.furBrown) && colors.has(PAL.furFace), '猴精棕毛/浅脸配色齐备');
   ok(paintPet('side', 0).some(r => r.c === '#1e130b'), '猴精带深色自动外轮廓');
-  ok(PET_W === 48 && PET_H === 64, '猴精尺寸 48×64（2× 高密度网格）');
+  ok(PET_W === 192 && PET_H === 256, '猴精尺寸 192×256（v0.34 8× 超精细网格）');
 }
 
 /* ============ 4. 像素基建 ============ */
@@ -445,9 +445,9 @@ ok(seeded(1)() !== seeded(2)(), '种子随机稳定性');
 }
 {
   // v0.20.2：人物再收小到店门以下，镜头略拉近，建筑更占画面
-  ok(CHAR_SCALE >= 0.26 && CHAR_SCALE <= 0.30, '角色场景显示比例 0.26~0.30（2× 源 → 29px 身高，比旧版大且格子仍更细）');
+  ok(CHAR_SCALE >= 0.06 && CHAR_SCALE <= 0.08, '角色场景显示比例 0.06~0.08（8× 源 × 0.07 → 29px 身高，显示大小不变、格子更细）');
   ok(WORLD_ZOOM >= 1.55 && WORLD_ZOOM <= 1.7, `世界镜头 1.6× 略拉近（${WORLD_ZOOM}）`);
-  const actorH = Math.round(104 * CHAR_SCALE);   // 2× 源高度 × 0.28 = 29 世界像素
+  const actorH = Math.round(416 * CHAR_SCALE);   // 8× 源高度 × 0.07 = 29 世界像素
   const shopTop = Math.min(...paintBuilding({ w: 96, h: 44, roofH: 10, sign: '杂货铺', id: 'grocery' }).map(r => r.y));
   const shopBot = Math.max(...paintBuilding({ w: 96, h: 44, roofH: 10, sign: '杂货铺', id: 'grocery' }).map(r => r.y + r.h));
   ok((shopBot - shopTop) >= actorH * 3.0, '单层屋舍高度 ≥ 人物 3 倍（人物不再显大、屋舍不再偏小）');
@@ -1047,7 +1047,7 @@ section('传送结算');
 section('傲来新守护');
 {
   ok(MONSTERS.seaWorm && MONSTERS.toad, '海毛虫/蛤蟆精数值注册');
-  for (const [k, f, W, H] of [['seaWorm', paintSeaWorm, 48, 32], ['toad', paintToad, 52, 40], ['jiaolong', paintShenLong, 72, 52]]) {
+  for (const [k, f, W, H] of [['seaWorm', paintSeaWorm, 192, 128], ['toad', paintToad, 208, 160], ['jiaolong', paintShenLong, 72, 52]]) {
     const r = f();
     const solid = r.filter(q => !q.c.startsWith('rgba'));
     const maxX = Math.max(...solid.map(q => q.x + q.w - 1)), maxY = Math.max(...solid.map(q => q.y + q.h - 1));
@@ -2219,7 +2219,7 @@ section('界面回归：三界归宗（布局 / 命中 / 徽记 / 立绘）');
   const within = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
   const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const view = { x: 0, y: 0, w: VIEW_W, h: VIEW_H };
-  ok(VERSION === '0.10.0' && RELEASE === '0.32.0' && RELEASE_NAME === '江州烟雨', '发布版本号与版本名同步更新（当前 0.32.0），存档兼容版本保持 0.10.0');
+  ok(VERSION === '0.10.0' && RELEASE === '0.34.0' && RELEASE_NAME === '纤毫毕现', '发布版本号与版本名同步更新（当前 0.34.0），存档兼容版本保持 0.10.0');
   // 创建角色
   ok(SELECT_RACE_TABS.length === 3 && SELECT_RACE_TABS.map(t => t.id).join() === RACE_ORDER.join() && SELECT_RACE_TABS.every(t => within(t, view)), '创建角色：人 / 仙 / 魔三个种族页签按序排列且在视口内');
   const info = { x: 236, y: 92, w: 268, h: 176 }; // drawSelect 右侧属性面板
@@ -2996,6 +2996,41 @@ section('江州城（v0.32.0）：水城地图 / 车船 / 任务 / 舆图 / 说�
       'main.js 接入：调试 map=jiangzhou / 任务卷轴翻页 / 抵达文案按航线（不再写死傲来 / 长安）');
   }
 }
+/* ================= v0.3/* ================= v0.34.0 8× 超精细网格（人物 192×416 / 宠物 192×256） ================= */
+
+section('8× 超精细网格（v0.34）：人物 192×416 / 宠物 192×256 / 怪物同密度 / 八分之一格微雕 / 渲染适配');
+{
+  ok(HERO_W === 192 && HERO_H === 416 && PET_W === 192 && PET_H === 256, '人物 192×416、宠物 192×256（4× → 8× 再翻倍，源码坐标不变）');
+  const h0 = paintHero('down', 0), p0 = paintPet('down', 0);
+  const thin = rs => rs.filter(r => r.w === 1 || r.h === 1).length;
+  ok(thin(h0) >= 2000 && thin(p0) >= 1000, `8× 网格 1px 细线成规模（人物 ${thin(h0)} 条 / 宠物 ${thin(p0)} 条）`);
+  // 八分之一格微雕层（0.125 单位 = 8× 网格 1px，4× / 2× / 1× 版都没有的细节）
+  ok(h0.some(r => r.c === '#e8f4ff') && p0.some(r => r.c === '#fff9e8'), '八分之一格微雕：瞳仁反光像素点（人物 / 宠物）');
+  ok(h0.some(r => r.c === '#fffbe8') && p0.some(r => r.c === '#fff6c0'), '八分之一格微雕：红宝针尖闪 / 紧箍最亮线');
+  ok(h0.some(r => r.c === '#7e3a30') && p0.some(r => r.c === '#7a4a3c'), '八分之一格微雕：唇下暗线（人物 / 宠物）');
+  // 怪物同 8× 网格密度（守护可带捕捉来的怪，场景缩放同一 CHAR_SCALE）
+  const solidMax = rs => { const s = rs.filter(q => !q.c.startsWith('rgba')); return [Math.max(...s.map(q => q.x + q.w)), Math.max(...s.map(q => q.y + q.h))]; };
+  const tr = solidMax(paintTreant()), wd = solidMax(paintWildDog());
+  ok(tr[0] >= 204 && tr[0] <= 212 && tr[1] >= 284 && tr[1] <= 292, `树妖 8× 网格（${tr[0]}×${tr[1]}）`);
+  ok(wd[0] >= 208 && wd[0] <= 224 && wd[1] >= 136 && wd[1] <= 152, `野狗 8× 网格（${wd[0]}×${wd[1]}）`);
+  // 神龙 8× 真重绘：72×52 基准稿按 4 倍栅格重绘到 284×208（不是重采样）
+  const sl = paintShenLong8x(), s0 = paintShenLong();
+  const mx = rs => Math.max(...rs.filter(q => !q.c.startsWith('rgba')).map(q => q.x + q.w));
+  ok(mx(sl) === mx(s0) * 4 && sl.length > s0.length * 4, `神龙 8× 版按 4 倍栅格真重绘（宽 ${mx(sl)}，矩形 ${sl.length} 条 vs 基准 ${s0.length} 条）`);
+  // 4× 版仍保留（真重绘 2 倍栅格），供 4× 网格对照
+  const s2 = paintShenLong4x();
+  ok(mx(s2) === mx(s0) * 2 && s2.length > s0.length * 2, '神龙 4× 版同步改为 2 倍栅格真重绘（非重采样）');
+  // 渲染适配：场景显示大小不变（人物 29 / 宠物 18 逻辑px），头像裁切、选人立绘与神龙接线同步
+  ok(Math.round(HERO_H * CHAR_SCALE) === 29 && Math.round(PET_H * CHAR_SCALE) === 18, '场景显示大小不变：人物 29px / 宠物 18px（8× 源 × CHAR_SCALE 0.07）');
+  const uiSrc = readFileSync(new URL('../src/render/ui.js', import.meta.url), 'utf8');
+  const titleSrc = readFileSync(new URL('../src/render/title.js', import.meta.url), 'utf8');
+  const gameSrc = readFileSync(new URL('../src/render/game.js', import.meta.url), 'utf8');
+  ok(uiSrc.includes('drawImage(headCv, 0, 16, 192, 208, 9, 9, 30, 32.5)'), 'HUD 头像按 8× 源裁切头部（192×208 → 30×32.5）');
+  ok(titleSrc.includes('PS = 0.4375'), '选人立绘 PS 0.4375（显示尺寸与 2× / 4× 版一致）');
+  ok(gameSrc.includes('paintShenLong8x(), 144, 208'), '神龙 8× 精灵接入 buildSprites');
+  ok(gameSrc.includes('NPC_SPR_CACHE') && gameSrc.includes('function npcSkinSprites'), 'NPC 换装精灵全局共享缓存（8× 画布不随地图重复）');
+}
+
 console.log('');
 if (fail === 0) {
   console.log(`✅ 回归 ${pass} 全绿（共 ${pass} 条断言）`);

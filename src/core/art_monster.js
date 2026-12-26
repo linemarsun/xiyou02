@@ -1,12 +1,21 @@
-// 怪物像素画师 —— 东郊野外遭遇战用（2× 高密度重制版）
-// 树妖（52×72 自绘）、野狗（56×36 自绘）、山贼（复用剑侠客 2× 写实骨架换装）。
-// 画笔 R1 采用半格坐标（源码坐标不变，输出自动翻倍到精细网格），
+// 怪物像素画师 —— 东郊野外遭遇战用（8× 超精细重制版）
+// 树妖（208×288 自绘）、野狗（224×144 自绘）、山贼（复用剑侠客 8× 写实骨架换装）。
+// 画笔 R1 采用八分之一格坐标（源码坐标不变，输出自动放大到 8× 网格），
 // 战斗内只用单帧 idle，上下浮动由渲染层 bob 实现。
 
-import { R, merge, noise, seeded, addOutline } from './pixel.js';
+import { R, merge, seeded, addOutline } from './pixel.js';
 
-// 半格坐标画笔：坐标/宽高 ×2 输出到精细网格（0.5 步长 = 网格 1px）
-const R1 = (x, y, w, h, c) => R(x * 2, y * 2, Math.round(w * 2), Math.round(h * 2), c);
+// 八分之一格坐标画笔：坐标/宽高 ×8 输出到 8× 网格（0.125 步长 = 网格 1px）
+const R1 = (x, y, w, h, c) => R(x * 8, y * 8, Math.round(w * 8), Math.round(h * 8), c);
+
+// 8× 网格噪点：4× 版的 2×2 块 → 8× 的 4×4 块，范围 ×2、点数 ×4 保持疏密
+const speckle = (out, x, y, w, h, colors, n, seed) => {
+  const rnd = seeded(seed);
+  for (let i = 0; i < n * 4; i++) {
+    const px = (x + Math.floor(rnd() * w)) * 2, py = (y + Math.floor(rnd() * h)) * 2;
+    out.push(R(px, py, 4, 4, colors[Math.floor(rnd() * colors.length)]));
+  }
+};
 import { PAL } from './constants.js';
 import { paintHero } from './art_hero.js';
 
@@ -21,7 +30,7 @@ export function paintTreant() {
   out.push(R1(6, 0, 5, 1, C2), R1(14, 0, 6, 1, C2), R1(1, 6, 2, 2, C2), R1(23, 5, 2, 3, C2), R1(0, 11, 2, 3, C1), R1(24, 10, 2, 3, C1));
   out.push(R1(7, 1, 6, 3, C3), R1(4, 5, 8, 3, C4), R1(14, 4, 7, 4, C3), R1(10, 9, 6, 3, C4), R1(3, 10, 5, 2, C3), R1(19, 11, 5, 2, C3));
   out.push(R1(5, 13, 4, 2, C2), R1(17, 14, 5, 2, C2));
-  noise(out, 4, 2, 44, 30, [C2, C4, C3], 2, 17);
+  speckle(out, 8, 4, 88, 60, [C2, C4, C3], 8, 17);
   // 树干（三阶 + outline + 皲裂）
   out.push(R1(8, 17, 10, 14, '#6a5640'));
   out.push(R1(8, 17, 1, 14, OUT), R1(17, 17, 1, 14, OUT), R1(9, 17, 1, 14, '#54422e'), R1(16, 17, 1, 14, '#7e6a50'));
@@ -204,7 +213,7 @@ export function paintShanXiao() {
   out.push(R1(3, 6, 14, 14, F1));
   out.push(R1(2, 8, 16, 10, F1));
   for (let i = 0; i < 5; i++) out.push(R1(2 + i * 3, 5 + (i % 2), 2, 2, F3)); // 受光毛簇
-  noise(out, 6, 16, 28, 24, [F2, F3, F2], 2, 41);
+  speckle(out, 12, 32, 56, 48, [F2, F3, F2], 8, 41);
   // 长臂（垂地）
   out.push(R1(1, 12, 3, 12, F2), R1(0, 22, 3, 4, M1));           // 左臂+爪
   out.push(R1(16, 12, 3, 12, F2), R1(17, 22, 3, 4, M1));         // 右臂+爪
@@ -230,7 +239,7 @@ export function paintSpider() {
   out.push(R1(7, 3, 10, 10, B1), R1(6, 5, 12, 6, B1));
   out.push(R1(8, 4, 8, 3, B3));                                  // 受光背
   out.push(R1(10, 6, 4, 4, MARK), R1(11, 7, 2, 2, '#e8d86a'));    // 背斑（沙漏纹）
-  noise(out, 14, 8, 20, 16, [B2, B3], 1.4, 53);
+  speckle(out, 26, 16, 40, 32, [B2, B3], 6, 53);
   // 头胸 + 六眼 + 螯
   out.push(R1(9, 1, 6, 4, B2), R1(10, 1, 4, 2, B1));
   out.push(R1(10, 2, 1, 1, '#d84a3a'), R1(12, 2, 1, 1, '#d84a3a'), R1(14, 2, 1, 1, '#d84a3a'));
@@ -366,8 +375,15 @@ export function paintMonkeyKing() {
 // 72×52 横向构图 —— 唐宋风蓝金神龙：大龙首（金角金瞳獠牙白须）+ 长蛇身（靛青鳞甲/金腹甲/金背鳍）
 // + 四肢鹰爪 + 金尾鳍 + 祥云托底。栅格化画法（圆盘/椭圆/胶囊/多边形/贝塞尔 + 距离场圆管），
 // 出口横条矩形 + addOutline 1px 外轮廓；战斗内单帧 idle，浮动由渲染层 bob 实现。
-export function paintShenLong() {
-  const W = 72, H = 52;
+export function paintShenLong() { return paintShenLongScaled(1); }        // 72×52 基准稿
+export function paintShenLong4x() { return paintShenLongScaled(2); }      // 144×104（v0.33 4× 网格）
+export function paintShenLong8x() { return paintShenLongScaled(4); }      // 288×208（v0.34 8× 网格）
+
+// 按 K 倍栅格重绘神龙（K=1 基准 72×52 / K=2 → 144×104 / K=4 → 288×208）：
+// 图元坐标一律乘 K 后落到 K 倍栅格（真重绘，不是重采样），外轮廓按 K 遍 addOutline 保持墨线分量。
+function paintShenLongScaled(K = 1) {
+  const W0 = 72, H0 = 52;
+  const W = W0 * K, H = H0 * K;
   const OUT = '#0e1a26';
   // 靛青鳞五阶（蓝金神龙主体）
   const B_HI = '#9ed8ea', B_L = '#5ca6c6', B_M = '#3a7ea6', B_D = '#255e82', B_DD = '#163e5c';
@@ -381,24 +397,27 @@ export function paintShenLong() {
   // 祥云（银白）
   const CD_HI = '#f4fbfc', CD_L = '#cfe4ea', CD_M = '#9fc2cf', CD_D = '#6a94a8';
 
-  /* ---------- 栅格与绘制原语 ---------- */
+  /* ---------- 栅格与绘制原语（K 倍网格：*S 版直接画到 K 倍像素，包装版接收基准坐标） ---------- */
   const g = new Array(W * H).fill(null);
-  const put = (x, y, c) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < W && y < H) g[y * W + x] = c; };
-  const disc = (cx, cy, r, c) => {
+  const putS = (x, y, c) => { if (x >= 0 && y >= 0 && x < W && y < H) g[y * W + x] = c; };
+  const put = (x, y, c) => putS(Math.round(x * K), Math.round(y * K), c);
+  const discS = (cx, cy, r, c) => {
     for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++)
       for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) {
         const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
-        if (dx * dx + dy * dy <= r * r) put(x, y, c);
+        if (dx * dx + dy * dy <= r * r) putS(x, y, c);
       }
   };
-  const ell = (cx, cy, rx, ry, c) => {
+  const disc = (cx, cy, r, c) => discS(cx * K, cy * K, r * K, c);
+  const ellS = (cx, cy, rx, ry, c) => {
     for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++)
       for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
         const dx = (x + 0.5 - cx) / rx, dy = (y + 0.5 - cy) / ry;
-        if (dx * dx + dy * dy <= 1) put(x, y, c);
+        if (dx * dx + dy * dy <= 1) putS(x, y, c);
       }
   };
-  const cap = (x0, y0, x1, y1, r0, r1, c) => {
+  const ell = (cx, cy, rx, ry, c) => ellS(cx * K, cy * K, rx * K, ry * K, c);
+  const capS = (x0, y0, x1, y1, r0, r1, c) => {
     const vx = x1 - x0, vy = y1 - y0, L2 = vx * vx + vy * vy || 1, rmax = Math.max(r0, r1);
     for (let y = Math.floor(Math.min(y0, y1) - rmax); y <= Math.ceil(Math.max(y0, y1) + rmax); y++)
       for (let x = Math.floor(Math.min(x0, x1) - rmax); x <= Math.ceil(Math.max(x0, x1) + rmax); x++) {
@@ -406,25 +425,28 @@ export function paintShenLong() {
         const t = Math.max(0, Math.min(1, ((px - x0) * vx + (py - y0) * vy) / L2));
         const r = r0 + (r1 - r0) * t;
         const dx = px - (x0 + vx * t), dy = py - (y0 + vy * t);
-        if (dx * dx + dy * dy <= r * r) put(x, y, c);
+        if (dx * dx + dy * dy <= r * r) putS(x, y, c);
       }
   };
+  const cap = (x0, y0, x1, y1, r0, r1, c) => capS(x0 * K, y0 * K, x1 * K, y1 * K, r0 * K, r1 * K, c);
   const poly = (pts, c) => {
-    const ys = pts.map(p => p[1]);
+    const Q = pts.map(p => [p[0] * K, p[1] * K]);
+    const ys = Q.map(p => p[1]);
     for (let y = Math.floor(Math.min(...ys)); y <= Math.ceil(Math.max(...ys)); y++) {
       const yy = y + 0.5, xs = [];
-      for (let i = 0; i < pts.length; i++) {
-        const a = pts[i], b = pts[(i + 1) % pts.length];
+      for (let i = 0; i < Q.length; i++) {
+        const a = Q[i], b = Q[(i + 1) % Q.length];
         if ((a[1] <= yy && b[1] > yy) || (b[1] <= yy && a[1] > yy)) xs.push(a[0] + (b[0] - a[0]) * (yy - a[1]) / (b[1] - a[1]));
       }
       xs.sort((p, q) => p - q);
       for (let k = 0; k + 1 < xs.length; k += 2)
-        for (let x = Math.ceil(xs[k] - 0.5); x <= Math.floor(xs[k + 1] - 0.5); x++) put(x, y, c);
+        for (let x = Math.ceil(xs[k] - 0.5); x <= Math.floor(xs[k + 1] - 0.5); x++) putS(x, y, c);
     }
   };
   const bez = (p0, p1, p2, c, r0 = 0, r1 = 0) => {   // 二次贝塞尔细笔（须 / 云纹）
-    for (let i = 0; i <= 56; i++) {
-      const t = i / 56, u = 1 - t;
+    const N = 56 * Math.max(1, K);
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, u = 1 - t;
       const x = u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0];
       const y = u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1];
       const r = r0 + (r1 - r0) * t;
@@ -540,7 +562,7 @@ export function paintShenLong() {
   /* ---------- 4. 蛇身（距离场圆管：靛青鳞 + 金腹甲） ---------- */
   const bellyFrom = sMax * 0.22;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const px = x + 0.5, py = y + 0.5;
+    const px = (x + 0.5) / K, py = (y + 0.5) / K;
     let best = Infinity, bi = -1;
     for (let i = 0; i < S.length; i++) {
       const q = S[i], d = Math.hypot(px - q.x, py - q.y) - q.r;
@@ -571,7 +593,7 @@ export function paintShenLong() {
       c = ((q.s % 3.0) < 0.75) ? BELY_D : BELY_L;
       if (u > 0.90) c = BELY_D;
     }
-    put(x, y, c);
+    putS(x, y, c);
   }
 
   /* ---------- 5. 四肢（短壮肢 + 三趾鹰爪，金尖） ---------- */
@@ -679,6 +701,8 @@ export function paintShenLong() {
       x = x2;
     }
   }
-  rects.push(R(10, 50, 52, 2, 'rgba(0,0,0,0.28)'));
-  return addOutline(rects, W, H, OUT);
+  rects.push(R(10 * K, 50 * K, 52 * K, 2 * K, 'rgba(0,0,0,0.28)'));
+  let out = addOutline(rects, W, H, OUT);
+  for (let i = 1; i < K; i++) out = addOutline(out, W, H, OUT);   // K 遍轮廓：K 倍网格下保持墨线分量
+  return out;
 }

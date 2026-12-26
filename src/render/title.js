@@ -194,15 +194,17 @@ export function drawSelect(ctx, heroIdleCv, nameText, sel = { race: 'ren', role:
   ctx.textAlign = 'left';
 
   // 立绘（左区，3.5x 放大）
-  const cx = 128, cy = 236, PS = 1.75;   // 2× 精细网格源（48×104），PS 减半保持立绘显示尺寸不变
+  const cx = 128, cy = 236, PS = 0.4375; // 8× 精细网格源（192×416），PS 再减半保持立绘显示尺寸不变
   ctx.strokeStyle = 'rgba(201,162,39,0.5)';
   ctx.beginPath();
   ctx.ellipse(cx, cy + 12, 48, 9, 0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.fillStyle = 'rgba(201,162,39,0.12)';
   ctx.fill();
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';   // 8× 源 → 0.4375 倍下采样，平滑保留细节
   if (heroIdleCv) ctx.drawImage(heroIdleCv, cx - HERO_W * PS / 2, cy - HERO_H * PS + 12, HERO_W * PS, HERO_H * PS);
+  ctx.imageSmoothingEnabled = false;
 
   // 角色按钮（立绘下方）
   roles.forEach((ro, i) => {

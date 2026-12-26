@@ -23,7 +23,7 @@ import { dayTint } from '../core/daycycle.js';
 import { normalize, makeSprite, makeTileSprite, mirrorSprite } from './sprites.js';
 import { paintHero, HERO_W, HERO_H } from '../core/art_hero.js';
 import { paintPet, PET_W, PET_H } from '../core/art_pet.js';
-import { paintTreant, paintWildDog, paintBandit, paintShanXiao, paintSpider, paintTurtle, paintMonkey, paintStoneMonkey, paintMonkeyKing, paintShenLong } from '../core/art_monster.js';
+import { paintTreant, paintWildDog, paintBandit, paintShanXiao, paintSpider, paintTurtle, paintMonkey, paintStoneMonkey, paintMonkeyKing, paintShenLong8x } from '../core/art_monster.js';
 import { phaseFor, dirOf, mirrored } from '../core/actors.js';
 
 // NPC 换装表（复用剑侠客骨架；role 驱动职业造型：盔甲/官帽/袈裟/发髻披帛/布巾围裙/员外巾/方巾/道冠/斗笠/缠头……）
@@ -214,6 +214,24 @@ export function buildHeroFrames(ov) {
   return hero;
 }
 
+// NPC 换装精灵全局缓存（v0.34）：8× 网格后单张画布面积 ×4，同一套皮肤在所有地图共用一份画布，
+// 不再随每张地图各画一遍（否则 5 张地图各留一份 8× NPC 精灵，显存要翻好几倍）
+const NPC_SPR_CACHE = {};
+function npcSkinSprites(skin, ov) {
+  if (!NPC_SPR_CACHE[skin]) {
+    const set = {};
+    for (const dir of ['down', 'up', 'side']) {
+      for (let ph = 0; ph < 6; ph++) {
+        const cv = makeSprite(normalize(paintHero(dir, ph, ov), HERO_W / 2, HERO_H));
+        set[dir + ph] = cv;
+        if (dir === 'side') set['right' + ph] = mirrorSprite(cv);
+      }
+    }
+    NPC_SPR_CACHE[skin] = set;
+  }
+  return NPC_SPR_CACHE[skin];
+}
+
 // 全量精灵缓存（每个地图构建一次）
 export function buildSprites(world, heroLook = null) {
   const S = { hero: {}, pet: {}, npc: {}, tiles: {}, buildings: {}, decor: {}, monsters: {}, gates: {} };
@@ -226,17 +244,10 @@ export function buildSprites(world, heroLook = null) {
     }
   }
   for (let ph = 0; ph < 6; ph++) S.pet['right' + ph] = mirrorSprite(S.pet['side' + ph]);
-  // NPC 换装
+  // NPC 换装（v0.34：全局共享缓存，同一套皮肤只画一次）
   for (const [skin, ov] of Object.entries(NPC_SKINS)) {
     if (skin === 'hero') continue;
-    S.npc[skin] = {};
-    for (const dir of ['down', 'up', 'side']) {
-      for (let ph = 0; ph < 6; ph++) {
-        const cv = makeSprite(normalize(paintHero(dir, ph, ov), HERO_W / 2, HERO_H));
-        S.npc[skin][dir + ph] = cv;
-        if (dir === 'side') S.npc[skin]['right' + ph] = mirrorSprite(cv);
-      }
-    }
+    S.npc[skin] = npcSkinSprites(skin, ov);
   }
 
   // —— 地砖 ——
@@ -375,8 +386,8 @@ export function buildSprites(world, heroLook = null) {
   S.monsters.monkey = makeSprite(normalize(paintMonkey(), 20, 48));
   S.monsters.stoneMonkey = makeSprite(normalize(paintStoneMonkey(), 22, 96));
   S.monsters.monkeyKing = makeSprite(normalize(paintMonkeyKing(), 26, 72));
-  // 神兽守护（不出现在野外，默认赠予）：神龙（52×80 精细网格，锚点底边中点）
-  S.monsters.jiaolong = makeSprite(normalize(paintShenLong(), 36, 52));   // 横构图：底边中点
+  // 神兽守护（不出现在野外，默认赠予）：神龙（8× 网格 288×208，锚点底边中点）
+  S.monsters.jiaolong = makeSprite(normalize(paintShenLong8x(), 144, 208));   // 横构图：底边中点（8× 网格 288×208）
   return S;
 }
 
@@ -759,7 +770,7 @@ function drawAnchored(ctx, cv, ax, ay, cam) {
   }
 }
 // 场景人物 / 守护：按 CHAR_SCALE 缩小绘制（与屋舍高度保持 ~1:2.6 的比例）
-// 源为 2× 精细网格，非整数缩放开平滑下采样，格子更细且不丢行（人物柔化、场景保持硬边）
+// 源为 8× 超精细网格（v0.34），非整数缩放开平滑下采样，格子更细且不丢行（人物柔化、场景保持硬边）
 function drawActor(ctx, cv, ax, ay, cam) {
   if (!cv) return;
   const dw = actorW(cv), dh = actorH(cv);

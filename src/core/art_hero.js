@@ -1,7 +1,7 @@
-// 剑侠客像素画师 v4 —— 大话西游3 端游第一人气角色（2× 高密度重制版）
-// 48×104（2× 精细网格，约 1:4.5 头身），三阶明暗 + 自动外轮廓（addOutline）+ 发丝/衣褶/佩剑/玉坠；
-// 画笔 P 采用半格坐标：源码坐标不变（0.5 步长 = 精细网格 1px），输出自动翻倍到 48×104 网格，
-// 同样的形状在同等显示尺寸下像素密度翻倍，格子更细、五官与服饰细节更清晰。
+// 剑侠客像素画师 v6 —— 大话西游3 端游第一人气角色（8× 超精细重制版）
+// 192×416（8× 精细网格，约 1:4.5 头身），三阶明暗 + 自动外轮廓（addOutline）+ 发丝/衣褶/佩剑/玉坠；
+// 画笔 P 采用八分之一格坐标：源码坐标不变（0.125 步长 = 8× 网格 1px），输出自动放大到 192×416 网格，
+// 同样的形状在同等显示尺寸下像素密度再翻倍，格子更细、五官与服饰细节更清晰。
 // 通过 ov.role 叠加职业造型（守门兵/官服/僧袍/女装/布衣/掌柜/书生/铁匠/镖师/道士/斗笠/胡商/将军），
 // 换装覆盖色键与旧版兼容：hair/hairHi/hairDark/skin/skinDark/eye/bandRed/bandRedDark/robe/robeDark/robeHi/
 // beltBlue/beltBlueHi/boot/bootHi/hiltGold/sheath/sheathDark/tassel
@@ -10,8 +10,8 @@
 import { R, tintHex, addOutline } from './pixel.js';
 import { PAL } from './constants.js';
 
-export const HERO_W = 48;
-export const HERO_H = 104;
+export const HERO_W = 192;
+export const HERO_H = 416;
 
 const OUT = '#17131c';
 const BROW = '#382a1e';   // 加深眉色，战斗/场景小尺寸下眉眼依然分明
@@ -30,8 +30,8 @@ function carrySword(ov) {
 // 布衣职业：素髻 + 无飘带
 const COMMON_ROLES = new Set(['vendor', 'smith', 'doctor', 'pawnbroker', 'matchmaker', 'dancer', 'shrinekeeper']);
 
-// 半格坐标画笔：坐标/宽高 ×2 输出到精细网格（0.5 步长 = 网格 1px，可画发丝/睫毛级细节）
-const P = (o, x, y, w, h, c) => { const r = R(x * 2, y * 2, w * 2, h * 2, c); if (r) o.push(r); };
+// 八分之一格坐标画笔：坐标/宽高 ×8 输出到 8× 网格（0.125 步长 = 网格 1px，可画睫毛/瞳仁反光级细节）
+const P = (o, x, y, w, h, c) => { const r = R(x * 8, y * 8, w * 8, h * 8, c); if (r) o.push(r); };
 
 // 派生色：只给基色即可得到亮/暗阶（ov 中显式给出的优先）
 function pal(ov) {
@@ -1622,6 +1622,163 @@ function faceGarnish(dir, o, C, ov, lift) {
   }
 }
 
+// ============================== v0.33 四分之一格精修（4× 网格 1px 级） ==============================
+// 半格精修（faceGarnish / garmentGarnish）之上再补一层更细的发丝、瞳孔高光、领缘金线、
+// 衣褶细纹与靴底压线——只在 4× 网格上才画得出来（0.25 单位 = 4× 网格 1px）。
+function fineGarnish(dir, o, C, ov, lift) {
+  const L = lift || 0;
+  if (dir === 'down') {
+    if (!ov.bald) {
+      // 发绺细丝：受光丝与暗缝交错
+      P(o, 9.25, 3.25 + L, 0.25, 3, C.hairHi);
+      P(o, 12.75, 4 + L, 0.25, 2.25, C.hairMid);
+      P(o, 16.25, 4.75 + L, 0.25, 1.5, C.hairHi);
+      P(o, 7.25, 5.25 + L, 0.25, 1.5, C.hairMid);
+      P(o, 10.75, 5.25 + L, 0.25, 1.25, C.hairDark);
+      // 冠饰红宝细高光 + 额带细纹
+      P(o, 11.25, 2.25 + L, 0.25, 0.25, '#fff2c8');
+      P(o, 13.25, 7.25 + L, 3.25, 0.25, C.bandRedHi);
+    }
+    // 瞳内细高光 + 眉梢细收 + 唇峰高光
+    P(o, 10.5, 13.5 + L, 0.25, 0.25, '#b8d0f8');
+    P(o, 14.5, 13.5 + L, 0.25, 0.25, '#b8d0f8');
+    P(o, 8.75, 11.25 + L, 0.25, 0.25, BROW);
+    P(o, 14.75, 11.25 + L, 0.25, 0.25, BROW);
+    P(o, 11, 15.25 + L, 0.75, 0.25, '#c26a5c');
+    // 交领金线内缘（细）+ 腰带金扣白闪
+    P(o, 9.25, 17.25, 5.5, 0.25, C.goldDark);
+    P(o, 11.25, 26.25, 0.25, 0.25, '#fff4c8');
+    // 下摆细褶（原褶线之间再补细纹）
+    P(o, 5.25, 29, 0.25, 8, C.robeDark);
+    P(o, 13.25, 30.5, 0.25, 6, C.robeHi);
+    P(o, 16.75, 30.25, 0.25, 5, C.robeDark);
+  } else if (dir === 'up') {
+    if (!ov.bald) {
+      P(o, 9.25, 3.25 + L, 0.25, 3, C.hairHi);
+      P(o, 13, 4.5 + L, 0.25, 2, C.hairMid);
+      P(o, 7.25, 5.25 + L, 0.25, 1.5, C.hairMid);
+      P(o, 16, 5 + L, 0.25, 1.5, C.hairHi);
+      // 后脑长发细丝 + 发缝暗线
+      P(o, 10.75, 11.5 + L, 0.25, 4, C.hairHi);
+      P(o, 13.25, 11.5 + L, 0.25, 3, C.hairDark);
+      P(o, 7.25, 11.5 + L, 0.25, 2, C.hairMid);
+      // 冠饰红宝细高光 + 额带后缘细纹
+      P(o, 11.25, 2.25 + L, 0.25, 0.25, '#fff2c8');
+      P(o, 12.5, 7.25 + L, 4, 0.25, C.bandRedHi);
+    }
+    // 后领细金线 + 背缝细亮线
+    P(o, 9.25, 17.25, 5.5, 0.25, C.goldDark);
+    P(o, 12.25, 20.5, 0.25, 4, C.robeHi);
+    // 下摆细褶
+    P(o, 5.25, 29, 0.25, 8, C.robeDark);
+    P(o, 15.25, 29.5, 0.25, 6, C.robeHi);
+  } else {
+    if (!ov.bald) {
+      P(o, 8.75, 3.5 + L, 0.25, 2.25, C.hairHi);
+      P(o, 11.25, 4.25 + L, 0.25, 2, C.hairMid);
+      P(o, 13.75, 5.25 + L, 0.25, 1.25, C.hairHi);
+      // 后脑发束细丝
+      P(o, 13.75, 9.75 + L, 0.25, 4, C.hairMid);
+      P(o, 15.25, 11 + L, 0.25, 3.5, C.hairDark);
+      // 冠饰红宝细高光 + 额带细纹
+      P(o, 11.25, 2.25 + L, 0.25, 0.25, '#fff2c8');
+      P(o, 7.25, 7.25 + L, 3.25, 0.25, C.bandRedHi);
+    }
+    // 侧脸：眼睑细线 + 唇缝亮线 + 鼻尖细高光
+    P(o, 6.25, 11.5 + L, 1.5, 0.25, '#141824');
+    P(o, 5.5, 13.75 + L, 1.25, 0.25, '#c26a5c');
+    P(o, 4.25, 12.25 + L, 0.25, 0.25, '#fff2d8');
+    // 衣襟细金线 + 下摆细褶
+    P(o, 9.25, 15.75, 2.5, 0.25, C.goldDark);
+    P(o, 9.75, 30.5, 0.25, 6, C.robeDark);
+    P(o, 7.25, 30.25, 0.25, 6, C.robeHi);
+  }
+}
+
+// ============================== v0.34 八分之一格微雕（8× 网格 1px 级） ==============================
+// 四分之一格精修之上再落一层「单像素」微雕：单根发丝 / 睫毛 / 瞳仁反光 / 唇峰亮线 /
+// 领缘金线针脚 / 衣褶单线 / 下摆缘丝光——0.125 单位 = 8× 网格 1px，只有 8× 网格画得出来。
+function microGarnish(dir, o, C, ov, lift) {
+  const L = lift || 0;
+  if (dir === 'down') {
+    if (!ov.bald) {
+      // 单根发丝（受光丝 / 暗缝 / 鬓角碎发）
+      P(o, 9.125, 3.375 + L, 0.125, 2.875, C.hairHi);
+      P(o, 12.875, 4.125 + L, 0.125, 2.375, C.hairMid);
+      P(o, 15.625, 4.875 + L, 0.125, 1.375, C.hairHi);
+      P(o, 7.375, 5.375 + L, 0.125, 1.375, C.hairDark);
+      P(o, 10.875, 3.125 + L, 0.125, 1.125, C.hairMid);
+      P(o, 5.625, 9.625 + L, 0.125, 1.375, C.hairDark);
+      P(o, 18.375, 10.125 + L, 0.125, 1.25, C.hairDark);
+      // 金冠碾纹亮线 + 冠心红宝针尖闪 + 额带针脚
+      P(o, 9.875, 1.875 + L, 3.875, 0.125, C.goldHi);
+      P(o, 11.375, 2.375 + L, 0.125, 0.125, '#fffbe8');
+      P(o, 7.375, 7.375 + L, 0.125, 0.125, C.bandRedHi);
+      P(o, 15.125, 7.375 + L, 0.125, 0.125, C.bandRedHi);
+    }
+    // 眉尖 / 睫毛 / 瞳仁反光
+    P(o, 8.625, 11.375 + L, 0.125, 0.125, BROW);
+    P(o, 15.125, 11.375 + L, 0.125, 0.125, BROW);
+    P(o, 8.75, 12.625 + L, 0.125, 0.25, '#141824');
+    P(o, 15.125, 12.625 + L, 0.125, 0.25, '#141824');
+    P(o, 10.375, 13.25 + L, 0.125, 0.125, '#e8f4ff');
+    P(o, 14.375, 13.25 + L, 0.125, 0.125, '#e8f4ff');
+    // 唇峰亮线 + 下唇暗线
+    P(o, 11.375, 15.125 + L, 0.375, 0.125, '#d98a7c');
+    P(o, 10.625, 15.75 + L, 2, 0.125, '#7e3a30');
+    // 领缘金线针脚 + 腰带金扣针尖闪
+    P(o, 9.125, 17.375, 0.125, 2, C.goldDark);
+    P(o, 14.75, 17.375, 0.125, 2, C.goldDark);
+    P(o, 11.625, 26.125, 0.125, 0.125, '#ffffff');
+    // 下摆衣褶单线 + 摆缘丝光
+    P(o, 5.375, 29.25, 0.125, 7.75, C.robeDark);
+    P(o, 14.875, 30.125, 0.125, 5.5, C.robeHi);
+    P(o, 17.125, 30.375, 0.125, 4.5, C.robeDark);
+    P(o, 3.5, 38.625, 17.25, 0.125, tintHex(C.robeDeep, 1.35));
+  } else if (dir === 'up') {
+    if (!ov.bald) {
+      P(o, 9.125, 3.375 + L, 0.125, 2.875, C.hairHi);
+      P(o, 13.375, 4.375 + L, 0.125, 2.125, C.hairMid);
+      P(o, 7.375, 5.375 + L, 0.125, 1.375, C.hairMid);
+      P(o, 16.125, 5.125 + L, 0.125, 1.375, C.hairHi);
+      // 后脑长发单丝
+      P(o, 11.125, 11.5 + L, 0.125, 4.25, C.hairHi);
+      P(o, 13.625, 11.75 + L, 0.125, 3.25, C.hairDark);
+      P(o, 8.375, 11.875 + L, 0.125, 2.75, C.hairMid);
+      P(o, 11.375, 2.375 + L, 0.125, 0.125, '#fffbe8');
+    }
+    // 后领金线针脚 + 背缝单线
+    P(o, 9.125, 17.375, 5.75, 0.125, C.goldDark);
+    P(o, 12.375, 20.25, 0.125, 4.5, C.robeHi);
+    P(o, 15.125, 20.75, 0.125, 4, C.robeDark);
+    // 下摆衣褶单线 + 摆缘丝光
+    P(o, 5.375, 29.25, 0.125, 7.75, C.robeDark);
+    P(o, 15.375, 29.75, 0.125, 5.75, C.robeHi);
+    P(o, 9.375, 30.25, 0.125, 6.25, C.robeDark);
+    P(o, 3.5, 38.625, 17.25, 0.125, tintHex(C.robeDeep, 1.35));
+  } else {
+    if (!ov.bald) {
+      P(o, 8.875, 3.625 + L, 0.125, 2.25, C.hairHi);
+      P(o, 11.375, 4.375 + L, 0.125, 1.875, C.hairMid);
+      P(o, 13.875, 5.375 + L, 0.125, 1.125, C.hairHi);
+      // 后脑发束单丝
+      P(o, 13.875, 9.875 + L, 0.125, 3.875, C.hairMid);
+      P(o, 15.375, 11.125 + L, 0.125, 3.375, C.hairDark);
+      P(o, 11.375, 2.375 + L, 0.125, 0.125, '#fffbe8');
+    }
+    // 眼睑单线 / 瞳仁反光 / 唇缝亮线
+    P(o, 7.375, 11.5 + L, 2, 0.125, '#141824');
+    P(o, 7.375, 12.375 + L, 0.125, 0.125, '#bfe0ff');
+    P(o, 5.375, 13.875 + L, 1.375, 0.125, '#d98a7c');
+    // 衣襟金线针脚 + 下摆单褶 + 摆缘丝光
+    P(o, 9.375, 15.875, 2.375, 0.125, C.goldDark);
+    P(o, 9.875, 30.625, 0.125, 5.75, C.robeDark);
+    P(o, 7.375, 30.375, 0.125, 5.75, C.robeHi);
+    P(o, 5.875, 31.25, 0.125, 4.75, C.robeDark);
+    P(o, 4.75, 38.625, 13.25, 0.125, tintHex(C.robeDeep, 1.35));
+  }
+}
+
 // ============================== 组装 ==============================
 function assemble(dir, phase, ov) {
   const C = pal(ov);
@@ -1644,6 +1801,8 @@ function assemble(dir, phase, ov) {
     garmentGarnish(dir, o, C, ov);
     o.push(...head(dir, lift, C, ov));
     faceGarnish(dir, o, C, ov, lift);
+    fineGarnish(dir, o, C, ov, lift);
+    microGarnish(dir, o, C, ov, lift);
     if (ov.role) roleOverlay(dir, o, C, roleArg, sway);
     beastHead(dir, o, ov, lift);
     if (isGen) { helmet(o, 'down', C, { trim: C.gold }); armor(o, 'down', C, { trim: C.gold }); }
@@ -1668,6 +1827,8 @@ function assemble(dir, phase, ov) {
     }
     o.push(...head(dir, lift, C, ov));
     faceGarnish(dir, o, C, ov, lift);
+    fineGarnish(dir, o, C, ov, lift);
+    microGarnish(dir, o, C, ov, lift);
     if (band) {
       P(o, 10, 7, 4, 2, C.bandRed);
       P(o, 10, 7, 2, 1, C.bandRedHi);
@@ -1690,6 +1851,8 @@ function assemble(dir, phase, ov) {
     garmentGarnish(dir, o, C, ov);
     o.push(...head(dir, lift, C, ov));
     faceGarnish(dir, o, C, ov, lift);
+    fineGarnish(dir, o, C, ov, lift);
+    microGarnish(dir, o, C, ov, lift);
     if (band) {
       P(o, 17, 8 + rib, 1, 3, C.bandRed);
       P(o, 18, 10 + rib, 2, 3, C.bandRed);
@@ -1712,7 +1875,10 @@ function assemble(dir, phase, ov) {
  */
 export function paintHero(dir, phase, ov = {}) {
   const body = assemble(dir, phase, ov);
-  return addOutline(body, HERO_W, HERO_H, OUT);
+  // 8× 网格：外轮廓画四遍（4px）—— 折合 1× 网格 1px，墨线分量与 2× / 4× 版一致
+  let out = body;
+  for (let i = 0; i < 4; i++) out = addOutline(out, HERO_W, HERO_H, OUT);
+  return out;
 }
 
 export const HERO_DIRS = ['down', 'up', 'side'];

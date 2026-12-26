@@ -55,7 +55,7 @@ export function unitPos(B, unit) {
 }
 
 // 各单位基准显示高度（逻辑像素）：按原画体型语义定标，再乘纵深比例与队伍密度。
-// v0.29.3：2× 精细网格源后整体上调 25~40%——战斗人物更大更清楚，格子密度优势真正看得见
+// v0.29.3 上调 25~40% 后，v0.34 起 8× 超精细网格源（人物 192×416 / 宠物 192×256）——战斗人物更大更清楚
 const UNIT_H = {
   hero: 84, pet: 54,
   treant: 86, wildDog: 40, bandit: 78, seaWorm: 38, toad: 46,
@@ -706,7 +706,7 @@ function drawSprite(ctx, cv, dx, dy, w, h, mirror, alpha = 1) {
   if (!cv) return;
   ctx.save();
   if (alpha < 1) ctx.globalAlpha = alpha;
-  // 2× 精细网格源：非整数缩放下采样开平滑，避免最近邻丢行/丢细节（柔和细腻的端游质感）
+  // 8× 超精细网格源：非整数缩放下采样开平滑，避免最近邻丢行/丢细节（柔和细腻的端游质感）
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   if (mirror) {

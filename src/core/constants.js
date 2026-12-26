@@ -2,8 +2,8 @@
 
 export const VERSION = '0.10.0';
 // 当前发布版本号与版本名（标题界面展示用；VERSION 为存档兼容版本，改动会使旧存档落回出生点）
-export const RELEASE = '0.32.0';
-export const RELEASE_NAME = '江州烟雨';
+export const RELEASE = '0.34.0';
+export const RELEASE_NAME = '纤毫毕现';
 // 游戏内定时存档间隔（秒；玩法说明引用）
 export const AUTOSAVE_SEC = 8;
 
@@ -19,7 +19,7 @@ export const WORLD_ZOOM = 1.6;
 
 // 人物 / 守护在场景中的显示比例：源精灵为 2× 精细网格（48×104），0.28 缩放 → 29 世界像素；
 // 与屋舍（单层约 90px、两层约 120px）保持 1:3 以上的场景比例，同时比旧版大 12%、格子仍细于旧版
-export const CHAR_SCALE = 0.28;
+export const CHAR_SCALE = 0.07;   // 8× 精细网格源（HERO_H 416）→ 身高 29 世界像素，与 2× / 4× 版显示大小一致
 
 // 长安城格网尺寸（112×88 tiles = 1792×1408 px）
 export const MAP_W = 112;
