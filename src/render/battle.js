@@ -210,6 +210,17 @@ const THEMES = {
     wall: '#2c4a40',
     mote: '255,226,196',
   },
+  // 东海龙宫（v0.38.0）：海底——幽蓝海水 + 斜射天光，远礁起伏，珊瑚海草剪影，青碧沙地
+  longgong: {
+    sky: ['#0b2438', '#164a62', '#2e7a86'],
+    sun: null, cloud: null,
+    ridge: ['#2a6470', '#1f4c5a', '#163a48'],
+    mist: '150,220,220',
+    ground: ['#6f9a8e', '#5f887e', '#4e746c', '#3c5c58'],
+    tuft: ['#5aa88a', '#1e4a44', '#3a7c68'],
+    wall: '#163a48',
+    mote: '190,240,240',
+  },
 };
 function themeFor(zone) { return THEMES[zone] || THEMES.east; }
 
@@ -248,7 +259,7 @@ export function drawBattle(ctx, G) {
 
   // 6) 落尘光点（与飘絮），前景压边草影
   drawMotes(ctx, time, T, zone);
-  drawForeground(ctx, time, T);
+  drawForeground(ctx, time, T, zone);
 
   ctx.restore();
 
@@ -262,6 +273,7 @@ export function drawBattle(ctx, G) {
 /* ===================== 远景 ===================== */
 
 function drawBackdrop(ctx, time, T, zone) {
+  if (zone === 'longgong') { drawBackdropLonggong(ctx, time, T); drawMidTrees(ctx, zone); return; }
   drawSky(ctx, time, T);
   drawRidges(ctx, T);
   drawHorizon(ctx, zone, T);
@@ -269,13 +281,63 @@ function drawBackdrop(ctx, time, T, zone) {
   drawMidTrees(ctx, zone);
 }
 
+// 东海龙宫：海底战场——没有天日月星，只有幽蓝海水与斜射天光；远礁沿用山脊画法，地平线前是珊瑚海草剪影
+function drawBackdropLonggong(ctx, time, T) {
+  const g = ctx.createLinearGradient(0, 0, 0, HZ + 40);
+  g.addColorStop(0, T.sky[0]); g.addColorStop(0.45, T.sky[1]); g.addColorStop(1, T.sky[2]);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, VIEW_W, HZ + 2);
+  // 斜射天光（缓慢漂移的亮带）
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 5; i++) {
+    const x = ((i * 111 + time * 4) % (VIEW_W + 200)) - 100;
+    const a = 0.05 + 0.04 * (0.5 + 0.5 * Math.sin(time * 0.6 + i * 1.7));
+    const lg = ctx.createLinearGradient(x, 0, x + 120, HZ);
+    lg.addColorStop(0, `rgba(190,240,240,${a.toFixed(3)})`);
+    lg.addColorStop(1, 'rgba(190,240,240,0)');
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.moveTo(x - 20, 0); ctx.lineTo(x + 26, 0); ctx.lineTo(x + 150, HZ); ctx.lineTo(x + 84, HZ);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+  drawRidges(ctx, T);
+  // 海草剪影：随水摆动
+  ctx.strokeStyle = '#163c44';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 34; i++) {
+    const x = 6 + i * 15 + (i % 4) * 2, h = 9 + ((i * 7) % 11), sway = Math.sin(time * 0.9 + i) * 2;
+    ctx.beginPath();
+    ctx.moveTo(x, HZ + 1); ctx.quadraticCurveTo(x + sway, HZ - h * 0.55, x + sway * 2 + (i % 2 ? 2 : -2), HZ - h);
+    ctx.stroke();
+  }
+  // 珊瑚丛剪影
+  ctx.fillStyle = 'rgba(150,80,110,0.8)';
+  for (const [cx, h] of [[38, 14], [92, 10], [176, 16], [250, 9], [338, 15], [402, 11], [470, 14], [500, 9]]) {
+    ctx.fillRect(cx - 1, HZ - h, 2, h); ctx.fillRect(cx - 5, HZ - h + 3, 2, h - 3); ctx.fillRect(cx + 4, HZ - h + 2, 2, h - 2);
+    ctx.fillRect(cx - 6, HZ - h + 2, 3, 2); ctx.fillRect(cx + 3, HZ - h + 1, 3, 2); ctx.fillRect(cx - 2, HZ - h - 1, 4, 2);
+  }
+  // 上升的气泡
+  const rnd = seeded(777);
+  for (let i = 0; i < 22; i++) {
+    const bx = rnd() * VIEW_W, sp = 8 + rnd() * 10, ph = rnd() * TAU, base = rnd() * HZ, r = rnd() > 0.7 ? 2 : 1;
+    const y = HZ - ((base + time * sp) % (HZ + 10));
+    const x = bx + Math.sin(time * 1.3 + ph) * 4;
+    ctx.fillStyle = 'rgba(220,246,250,0.55)';
+    ctx.fillRect(Math.round(x), Math.round(y), r, r);
+    if (r === 2) { ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect(Math.round(x), Math.round(y), 1, 1); }
+  }
+  drawGround(ctx, time, T, 'longgong');
+}
+
 // 中景小树（地平线前的过渡层，给斜俯视地面补纵深）
 function drawMidTrees(ctx, zone) {
   const list = [[44, 176, 1.0], [124, 164, 0.8], [204, 159, 0.62], [332, 162, 0.78], [406, 169, 0.9], [464, 180, 1.05]];
   for (const [x, y, s] of list) {
     const trunk = 'rgba(58,42,26,0.92)';
-    const dark = zone === 'aolai' ? '#3e6a48' : zone === 'huaguo' ? '#2c563c' : '#31553a';
-    const lite = zone === 'aolai' ? '#5a9060' : zone === 'huaguo' ? '#447a54' : '#4a7448';
+    const dark = zone === 'aolai' ? '#3e6a48' : zone === 'huaguo' ? '#2c563c' : zone === 'longgong' ? '#1e4a48' : '#31553a';
+    const lite = zone === 'aolai' ? '#5a9060' : zone === 'huaguo' ? '#447a54' : zone === 'longgong' ? '#2e6a62' : '#4a7448';
     const r = 7 * s + 3;
     // 树影
     ctx.fillStyle = 'rgba(8,10,6,0.26)';
@@ -624,17 +686,19 @@ function drawGround(ctx, time, T, zone) {
     const s = Math.max(1, Math.round(1 + t * 3));
     drawTuft(ctx, x, y, s, T.tuft[0], T.tuft[1], T.tuft[2]);
     if (rnd() < 0.14) {
-      ctx.fillStyle = zone === 'huaguo' ? 'rgba(244,196,204,0.9)' : 'rgba(250,228,150,0.85)';
+      ctx.fillStyle = zone === 'huaguo' ? 'rgba(244,196,204,0.9)' : zone === 'longgong' ? 'rgba(226,240,236,0.85)' : 'rgba(250,228,150,0.85)';
       ctx.fillRect(x + 2, y - s * 2, 1, 1);
     }
   }
 }
 
-function drawForeground(ctx, time, T) {
+function drawForeground(ctx, time, T, zone = 'east') {
+  // 海底：压边的是墨青海草，压暗色也带蓝
+  const sea = zone === 'longgong';
   // 底部压暗（贴近镜头的草地阴影）
   const g = ctx.createLinearGradient(0, VIEW_H - 54, 0, VIEW_H);
   g.addColorStop(0, 'rgba(10,14,8,0)');
-  g.addColorStop(1, 'rgba(8,12,6,0.55)');
+  g.addColorStop(1, sea ? 'rgba(6,14,18,0.55)' : 'rgba(8,12,6,0.55)');
   ctx.fillStyle = g;
   ctx.fillRect(0, VIEW_H - 54, VIEW_W, 54);
   // 两侧高草剪影（贴边，不遮单位；被底部菜单压住大半，只露穗尖）
@@ -643,7 +707,7 @@ function drawForeground(ctx, time, T) {
       const bx = x0 + dir * i * 5;
       const h = 34 + ((i * 13) % 44);
       const sway = Math.sin(time * 1.1 + i * 1.3) * 2.5 * (h / 60);
-      ctx.strokeStyle = i % 2 ? '#1e3624' : '#162a1c';
+      ctx.strokeStyle = sea ? (i % 2 ? '#1c4450' : '#143038') : (i % 2 ? '#1e3624' : '#162a1c');
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(bx, VIEW_H);

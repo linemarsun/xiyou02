@@ -1,107 +1,449 @@
-// 怪物像素画师 —— 东郊野外遭遇战用（8× 超精细重制版）
-// 树妖（208×288 自绘）、野狗（224×144 自绘）、山贼（复用剑侠客 8× 写实骨架换装）。
-// 画笔 R1 采用八分之一格坐标（源码坐标不变，输出自动放大到 8× 网格），
+// 怪物像素画师 —— 东郊野外遭遇战用（v0.37.0 八分之一格精修版）
+// 画法分两步：先按「部件」定底形（椭圆 / 胶囊拼出有机轮廓）并用 R1 色块铺明暗（1 单位 = 8 网格像素），
+// 再由精修工具箱在 8× 网格上逐部件圆角 → 外扩描边 → 落色，叠色阶过渡与毛发 / 皮肤 / 甲壳纹理，
+// 最后手工落 1px 微雕（瞳孔反光、獠牙、爪缝……），精细度对齐人物 8× 的 fineGarnish / microGarnish；
+// 精灵画布尺寸与锚点不变。山贼 / 石猴兵复用剑侠客 8× 骨架换装，神龙已是真重绘，都不在本次精修之列。
 // 战斗内只用单帧 idle，上下浮动由渲染层 bob 实现。
 
-import { R, merge, seeded, addOutline } from './pixel.js';
-
-// 八分之一格坐标画笔：坐标/宽高 ×8 输出到 8× 网格（0.125 步长 = 网格 1px）
-const R1 = (x, y, w, h, c) => R(x * 8, y * 8, Math.round(w * 8), Math.round(h * 8), c);
-
-// 8× 网格噪点：4× 版的 2×2 块 → 8× 的 4×4 块，范围 ×2、点数 ×4 保持疏密
-const speckle = (out, x, y, w, h, colors, n, seed) => {
-  const rnd = seeded(seed);
-  for (let i = 0; i < n * 4; i++) {
-    const px = (x + Math.floor(rnd() * w)) * 2, py = (y + Math.floor(rnd() * h)) * 2;
-    out.push(R(px, py, 4, 4, colors[Math.floor(rnd() * colors.length)]));
-  }
-};
-import { PAL } from './constants.js';
+import { R, seeded, addOutline } from './pixel.js';
 import { paintHero } from './art_hero.js';
+
+const U = 8;   // 1 单位 = 8 网格像素（0.125 单位 = 网格 1px）
+// 八分之一格坐标画笔：坐标/宽高 ×8 输出到 8× 网格
+const R1 = (x, y, w, h, c) => R(x * U, y * U, Math.round(w * U), Math.round(h * U), c);
+
+/* ============================== v0.37.0 精修工具箱 ============================== */
+// 精修在「像素画布」上做：一个部件的色块栅格化成 8× 网格并与底形相交，圆角 → 外扩描边 → 落本色；
+// 全部部件画完后再叠色阶过渡 / 毛发 / 皮肤 / 甲壳纹理与手工微雕，最后按行合并回矩形列表。
+function canvas(W, H) {
+  const w = W * U, h = H * U;
+  return { w, h, px: new Array(w * h).fill(null) };
+}
+const isShadow = r => typeof r.c === 'string' && r.c.startsWith('rgba');
+
+// 一组矩形 → 0/1 掩码（贴地阴影不参与成稿；越出画布的部分裁掉）
+function maskOf(cv, rects) {
+  const m = new Uint8Array(cv.w * cv.h);
+  for (const r of rects) {
+    if (!r || isShadow(r)) continue;
+    const x0 = Math.max(0, r.x), y0 = Math.max(0, r.y), x1 = Math.min(cv.w, r.x + r.w), y1 = Math.min(cv.h, r.y + r.h);
+    for (let y = y0; y < y1; y++) m.fill(1, y * cv.w + x0, y * cv.w + x1);
+  }
+  return m;
+}
+
+// 有机底形：单位坐标下椭圆 ['e', cx, cy, rx, ry] 与胶囊 ['c', x0, y0, x1, y1, r] 的并集 → 0/1 掩码
+function shape(cv, parts) {
+  const m = new Uint8Array(cv.w * cv.h);
+  for (const p of parts) {
+    if (p[0] === 'e') {
+      const cx = p[1] * U, cy = p[2] * U, rx = p[3] * U, ry = p[4] * U;
+      const x0 = Math.max(0, Math.floor(cx - rx)), x1 = Math.min(cv.w - 1, Math.ceil(cx + rx));
+      const y0 = Math.max(0, Math.floor(cy - ry)), y1 = Math.min(cv.h - 1, Math.ceil(cy + ry));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const dx = (x + 0.5 - cx) / rx, dy = (y + 0.5 - cy) / ry;
+        if (dx * dx + dy * dy <= 1) m[y * cv.w + x] = 1;
+      }
+    } else {
+      const [x0, y0, x1, y1, r] = p.slice(1).map(v => v * U);
+      const bx0 = Math.max(0, Math.floor(Math.min(x0, x1) - r)), bx1 = Math.min(cv.w - 1, Math.ceil(Math.max(x0, x1) + r));
+      const by0 = Math.max(0, Math.floor(Math.min(y0, y1) - r)), by1 = Math.min(cv.h - 1, Math.ceil(Math.max(y0, y1) + r));
+      const dx = x1 - x0, dy = y1 - y0, L2 = dx * dx + dy * dy || 1, rr = r * r;
+      for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) {
+        const t = Math.max(0, Math.min(1, ((x + 0.5 - x0) * dx + (y + 0.5 - y0) * dy) / L2));
+        const px = x + 0.5 - (x0 + dx * t), py = y + 0.5 - (y0 + dy * t);
+        if (px * px + py * py <= rr) m[y * cv.w + x] = 1;
+      }
+    }
+  }
+  return m;
+}
+
+// 八邻域外扩 n 步
+function dilate(m, w, h, n) {
+  let cur = m;
+  for (let k = 0; k < n; k++) {
+    const nx = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (cur[i]) { nx[i] = 1; continue; }
+      outer: for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if ((dx || dy) && xx >= 0 && yy >= 0 && xx < w && yy < h && cur[yy * w + xx]) { nx[i] = 1; break outer; }
+      }
+    }
+    cur = nx;
+  }
+  return cur;
+}
+
+function diskOffsets(r) {
+  const o = [];
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (dx * dx + dy * dy <= r * r + 0.01) o.push([dx, dy]);
+  return o;
+}
+// 半径 r（网格像素）圆盘的形态学开运算：圆化凸角；只对矩形拼的硬边底形用
+function roundMask(m, w, h, r) {
+  const off = diskOffsets(Math.ceil(r)), rr = r * r + 0.01;
+  const er = new Uint8Array(w * h), out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (!m[i]) continue;
+    let ok = true;
+    for (const [dx, dy] of off) {
+      if (dx * dx + dy * dy > rr) continue;
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h || !m[yy * w + xx]) { ok = false; break; }
+    }
+    er[i] = ok ? 1 : 0;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (!m[i]) continue;
+    let ok = false;
+    for (const [dx, dy] of off) {
+      if (dx * dx + dy * dy > rr) continue;
+      const xx = x + dx, yy = y + dy;
+      if (xx >= 0 && yy >= 0 && xx < w && yy < h && er[yy * w + xx]) { ok = true; break; }
+    }
+    out[i] = ok ? 1 : 0;
+  }
+  return out;
+}
+
+// 画一个部件：色块 ∩ 底形 →（可选）圆角 → 外扩 line px 描边（压在已画部件之上、本色之下）→ 落本色
+function drawPart(cv, rects, opt = {}) {
+  const { w, h } = cv;
+  let m = maskOf(cv, rects);
+  if (opt.shape) for (let i = 0; i < m.length; i++) if (m[i] && !opt.shape[i]) m[i] = 0;
+  if (opt.round) m = roundMask(m, w, h, opt.round);
+  if (opt.line !== 0) {
+    const ring = dilate(m, w, h, opt.line || 2);
+    const oc = opt.lineColor || opt.OUT;
+    for (let i = 0; i < ring.length; i++) if (ring[i] && !m[i]) cv.px[i] = oc;
+  }
+  for (const r of rects) {
+    if (!r || isShadow(r)) continue;
+    const x0 = Math.max(0, r.x), y0 = Math.max(0, r.y), x1 = Math.min(w, r.x + r.w), y1 = Math.min(h, r.y + r.h);
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = y * w + x; if (m[i]) cv.px[i] = r.c; }
+  }
+}
+
+// 补描边：纹理 / 微雕画笔（blob / linePx / fill）不裁剪，会把贴着轮廓的外扩描边盖掉。收尾时补一道：
+// 贴着透明区、四邻却没有描边色、而内侧厚 ≥ 3px 的边缘像素补成描边色；
+// 1–2px 的细线 / 刚毛 / 触须（左右或上下两侧都透明）不在此列，保留本色
+function sealOutline(cv, OUT) {
+  const { w, h, px } = cv;
+  const st = new Uint8Array(w * h);
+  for (let i = 0; i < st.length; i++) st[i] = px[i] === null ? 0 : px[i] === OUT ? 2 : 1;   // 0 透明 / 1 本色 / 2 描边
+  const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 1 : st[y * w + x]);   // 画布外视作本色（贴边的描边交给 edgeOutline）
+  const hit = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (st[y * w + x] !== 1) continue;
+    const u = at(x, y - 1), d = at(x, y + 1), l = at(x - 1, y), r = at(x + 1, y);
+    if (u === 2 || d === 2 || l === 2 || r === 2) continue;               // 已贴着描边
+    if ((u === 0 && d === 0) || (l === 0 && r === 0)) continue;           // 1px 细线
+    if ((u === 0 && d && at(x, y + 2)) || (d === 0 && u && at(x, y - 2)) ||
+        (l === 0 && r && at(x + 2, y)) || (r === 0 && l && at(x - 2, y))) hit.push(y * w + x);
+  }
+  for (const i of hit) px[i] = OUT;
+}
+
+// 贴着画布边的部分外扩描边会被裁掉：补一圈内侧描边，轮廓不断线
+function edgeOutline(cv, OUT, n = 2) {
+  const { w, h, px } = cv;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!px[y * w + x]) continue;
+    for (let d = 0; d < n; d++) {
+      if (x === d && px[y * w]) px[y * w + d] = OUT;
+      if (x === w - 1 - d && px[y * w + w - 1]) px[y * w + w - 1 - d] = OUT;
+      if (y === d && px[x]) px[d * w + x] = OUT;
+      if (y === h - 1 - d && px[(h - 1) * w + x]) px[(h - 1 - d) * w + x] = OUT;
+    }
+  }
+}
+
+// 收尾：先补描边，再补画布边上的内侧描边
+function finish(cv, OUT) {
+  sealOutline(cv, OUT);
+  edgeOutline(cv, OUT, 2);
+}
+
+// 色阶过渡：ramp 由暗到亮排列；暗侧挨着亮色的像素隔一个补成亮色（1px 棋盘），硬台阶变柔，调色板不膨胀
+function ditherRamp(cv, ramp) {
+  const { w, h, px } = cv, idx = new Map(ramp.map((c, i) => [c, i])), set = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, a = idx.get(px[i]);
+    if (a === undefined || ((x + y) & 1)) continue;
+    let up = -1;
+    if (x > 0) up = Math.max(up, idx.has(px[i - 1]) ? idx.get(px[i - 1]) : -1);
+    if (x < w - 1) up = Math.max(up, idx.has(px[i + 1]) ? idx.get(px[i + 1]) : -1);
+    if (y > 0) up = Math.max(up, idx.has(px[i - w]) ? idx.get(px[i - w]) : -1);
+    if (y < h - 1) up = Math.max(up, idx.has(px[i + w]) ? idx.get(px[i + w]) : -1);
+    if (up > a) set.push([i, ramp[up]]);
+  }
+  for (const [i, c] of set) px[i] = c;
+}
+
+// 毛发 / 纹路：在 base 色族内部沿 dir 落 1px 丝（亮 / 暗交替），碰到别的颜色就停；毛丝之间至少隔 1px
+function fur(cv, spec) {
+  const bases = [].concat(spec.base), lights = [].concat(spec.light), darks = [].concat(spec.dark);
+  const { dir = 'down', density = 0.06, len = [3, 6], seed = 1, bias = 0.6 } = spec;
+  const { w, h, px } = cv, rnd = seeded(seed), used = new Uint8Array(w * h), cands = [];
+  for (let i = 0; i < px.length; i++) if (bases.includes(px[i])) cands.push(i);
+  for (let i = cands.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); const t = cands[i]; cands[i] = cands[j]; cands[j] = t; }
+  const inside = i => {
+    const x = i % w, y = (i - x) / w;
+    if (x < 1 || y < 1 || x > w - 2 || y > h - 2 || used[i]) return false;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const j = i + dy * w + dx;
+      if (!bases.includes(px[j]) || used[j]) return false;
+    }
+    return true;
+  };
+  const [sx, sy] = { down: [0, 1], up: [0, -1], back: [1, 0], front: [-1, 0] }[dir] || [0, 1];
+  for (const i of cands) {
+    if (rnd() > density || !inside(i)) continue;
+    const pool = rnd() < bias ? lights : darks, c = pool[Math.floor(rnd() * pool.length)];
+    const L = len[0] + Math.floor(rnd() * (len[1] - len[0] + 1));
+    let x = i % w, y = (i - x) / w;
+    for (let k = 0; k < L; k++) {
+      const j = y * w + x;
+      if (!bases.includes(px[j])) break;
+      px[j] = c; used[j] = 1;
+      const sway = rnd() < 0.25 ? (rnd() < 0.5 ? -1 : 1) : 0;
+      if (dir === 'down' || dir === 'up') x += sway; else y += sway;
+      x += sx; y += sy;
+    }
+  }
+}
+
+// 皮肤 / 甲壳细点：在 base 色族内部撒 1px（偶有竖向成对）亮点与暗点
+function specks(cv, spec) {
+  const bases = [].concat(spec.base), dots = [].concat(spec.dots);
+  const { density = 0.03, seed = 1, pair = false } = spec;
+  const { w, h, px } = cv, rnd = seeded(seed);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x;
+    if (!bases.includes(px[i]) || rnd() > density) continue;
+    let open = true;
+    for (let dy = -1; dy <= 1 && open; dy++) for (let dx = -1; dx <= 1; dx++) if (!bases.includes(px[i + dy * w + dx])) { open = false; break; }
+    if (!open) continue;
+    const c = dots[Math.floor(rnd() * dots.length)];
+    px[i] = c;
+    if (pair && rnd() < 0.3 && bases.includes(px[i + w])) px[i + w] = c;
+  }
+}
+
+// —— 基础画笔（网格像素坐标）——
+function putPx(cv, x, y, c) { if (x >= 0 && y >= 0 && x < cv.w && y < cv.h) cv.px[y * cv.w + x] = c; }
+function linePx(cv, x0, y0, x1, y1, c) {
+  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx + dy;
+  for (;;) {
+    putPx(cv, x0, y0, c);
+    if (x0 === x1 && y0 === y1) break;
+    const e2 = 2 * err;
+    if (e2 >= dy) { err += dy; x0 += sx; }
+    if (e2 <= dx) { err += dx; y0 += sy; }
+  }
+}
+function blob(cv, cx, cy, rx, ry, c) {
+  for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
+    const dx = (x + 0.5 - cx) / rx, dy = (y + 0.5 - cy) / ry;
+    if (dx * dx + dy * dy <= 1) putPx(cv, x, y, c);
+  }
+}
+const disc = (cv, cx, cy, r, c) => blob(cv, cx, cy, r, r, c);
+// 椭圆环：落在 (rx − t, ry − t) 之外的边缘带
+function ringPx(cv, cx, cy, rx, ry, t, c) {
+  for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
+    const dx = (x + 0.5 - cx), dy = (y + 0.5 - cy);
+    const o = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry), n = (dx * dx) / ((rx - t) * (rx - t)) + (dy * dy) / ((ry - t) * (ry - t));
+    if (o <= 1 && n > 1) putPx(cv, x, y, c);
+  }
+}
+// 多边形填充（网格像素坐标，扫描线奇偶规则）
+function polyFill(cv, pts, c) {
+  const y0 = Math.max(0, Math.floor(Math.min(...pts.map(p => p[1])))), y1 = Math.min(cv.h - 1, Math.ceil(Math.max(...pts.map(p => p[1]))));
+  for (let y = y0; y <= y1; y++) {
+    const yc = y + 0.5, xs = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      if ((a[1] <= yc && b[1] > yc) || (b[1] <= yc && a[1] > yc)) xs.push(a[0] + (yc - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+    }
+    xs.sort((p, q) => p - q);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      if (xs[k] < 0) xs[k] = 0;
+      if (xs[k + 1] > cv.w) xs[k + 1] = cv.w;
+      for (let x = Math.ceil(xs[k] - 0.5); x <= Math.ceil(xs[k + 1] - 0.5) - 1; x++) putPx(cv, x, y, c);
+    }
+  }
+}
+
+// 单位坐标画笔：seg 画 1px 线，put 落 1px 点，fill 填多边形，blob / ring 画椭圆（rx / ry / t 为网格像素）
+function pens(cv) {
+  const g = v => Math.round(v * U), G = v => v * U;
+  return {
+    seg: (x0, y0, x1, y1, c) => linePx(cv, g(x0), g(y0), g(x1), g(y1), c),
+    poly: (pts, c) => { for (let i = 1; i < pts.length; i++) linePx(cv, g(pts[i - 1][0]), g(pts[i - 1][1]), g(pts[i][0]), g(pts[i][1]), c); },
+    fill: (pts, c) => polyFill(cv, pts.map(p => [G(p[0]), G(p[1])]), c),
+    put: (x, y, c) => putPx(cv, g(x), g(y), c),
+    blob: (x, y, rx, ry, c) => blob(cv, G(x), G(y), rx, ry, c),
+    ring: (x, y, rx, ry, t, c) => ringPx(cv, G(x), G(y), rx, ry, t, c),
+  };
+}
+
+// 点睛：眼眶 → 虹膜（下缘压暗）→ 瞳孔（竖缝 / 横缝 / 圆）→ 反光（坐标为网格像素）
+function eye(cv, cx, cy, r, o) {
+  disc(cv, cx, cy, r, o.socket || '#1a1410');
+  disc(cv, cx, cy, r - 1, o.iris);
+  if (o.shade) {
+    const ri = (r - 1) * (r - 1) + 0.5;
+    for (let y = cy + 1; y <= cy + r - 1; y++) for (let x = cx - r + 1; x < cx + r; x++) {
+      if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= ri) putPx(cv, x, y, o.shade);
+    }
+  }
+  if (o.pupil) {
+    if (o.slit === 'v') { const hh = Math.max(2, r - 3); for (let y = cy - hh; y <= cy + hh; y++) { putPx(cv, cx, y, o.pupil); putPx(cv, cx - 1, y, o.pupil); } }
+    else if (o.slit === 'h') { const hw = Math.max(3, r - 1); for (let x = cx - hw; x <= cx + hw; x++) { putPx(cv, x, cy, o.pupil); putPx(cv, x, cy + 1, o.pupil); } }
+    else disc(cv, cx, cy + 1, Math.max(1, r - 3), o.pupil);
+  }
+  if (o.glint !== null) { putPx(cv, cx - 1, cy - 1, o.glint || '#ffffff'); putPx(cv, cx - 2, cy, o.glint || '#ffffff'); }
+  if (o.glint2) putPx(cv, cx + 2, cy + 2, o.glint2);
+}
+
+// 像素缓冲 → 矩形列表：同一行同色合并成条，再与上一行相同的条纵向合并
+function toRects(cv) {
+  const { w, h, px } = cv, out = [];
+  let prev = new Map();
+  for (let y = 0; y < h; y++) {
+    const cur = new Map();
+    for (let x = 0; x < w;) {
+      const c = px[y * w + x];
+      if (!c) { x++; continue; }
+      let x1 = x + 1;
+      while (x1 < w && px[y * w + x1] === c) x1++;
+      const key = x + ',' + x1 + ',' + c, pi = prev.get(key);
+      if (pi !== undefined) { out[pi].h++; cur.set(key, pi); }
+      else { cur.set(key, out.length); out.push({ x, y, w: x1 - x, h: 1, c }); }
+      x = x1;
+    }
+    prev = cur;
+  }
+  return out;
+}
+
+/* ============================== 怪物画师 ============================== */
 
 // 树妖：成精的老树，阴森绿冠 + 皲裂树干 + 黄色凶眼
 export function paintTreant() {
-  const W = 26, H = 36;
-  const out = [];
+  const W = 26, H = 36, cv = canvas(W, H), P = pens(cv), rnd = seeded(5);
   const OUT = '#141a10';
-  const C1 = '#3a5a2a', C2 = '#2a4422', C3 = '#4a6e34', C4 = '#5a7e3e';
-  // 树冠（三层团 + 锯齿缘 + 受光团）
-  out.push(R1(4, 0, 18, 3, C2), R1(2, 3, 22, 6, C1), R1(1, 9, 24, 5, C1), R1(3, 14, 20, 3, C2));
-  out.push(R1(6, 0, 5, 1, C2), R1(14, 0, 6, 1, C2), R1(1, 6, 2, 2, C2), R1(23, 5, 2, 3, C2), R1(0, 11, 2, 3, C1), R1(24, 10, 2, 3, C1));
-  out.push(R1(7, 1, 6, 3, C3), R1(4, 5, 8, 3, C4), R1(14, 4, 7, 4, C3), R1(10, 9, 6, 3, C4), R1(3, 10, 5, 2, C3), R1(19, 11, 5, 2, C3));
-  out.push(R1(5, 13, 4, 2, C2), R1(17, 14, 5, 2, C2));
-  speckle(out, 8, 4, 88, 60, [C2, C4, C3], 8, 17);
-  // 树干（三阶 + outline + 皲裂）
-  out.push(R1(8, 17, 10, 14, '#6a5640'));
-  out.push(R1(8, 17, 1, 14, OUT), R1(17, 17, 1, 14, OUT), R1(9, 17, 1, 14, '#54422e'), R1(16, 17, 1, 14, '#7e6a50'));
-  out.push(R1(8, 17, 10, 1, OUT));
-  out.push(R1(12, 19, 1, 4, '#3e3020'), R1(14, 25, 1, 3, '#3e3020'), R1(10, 27, 1, 3, '#3e3020'));
-  // 凶眼（黑眶 + 黄眼 + 黑瞳 + 白高光）
-  out.push(R1(8, 19, 5, 4, '#241c10'), R1(13, 19, 5, 4, '#241c10'));
-  out.push(R1(9, 20, 3, 3, '#e8c33a'), R1(14, 20, 3, 3, '#e8c33a'));
-  out.push(R1(10, 21, 1, 2, '#141210'), R1(15, 21, 1, 2, '#141210'));
-  out.push(R1(9, 20, 1, 1, '#fff2c0'), R1(14, 20, 1, 1, '#fff2c0'));
-  out.push(R1(8, 18, 5, 1, '#3e3020'), R1(13, 18, 5, 1, '#3e3020')); // 眉弓
+  const C1 = '#3a5a2a', C2 = '#2a4422', C3 = '#4a6e34', C4 = '#5a7e3e', C5 = '#80b856';   // 树冠五阶
+  const K1 = '#6a5640', K2 = '#54422e', K3 = '#7e6a50', K4 = '#3e3020';                    // 树皮四阶
+  const BR = '#4a3a28', BRl = '#6e5a42', BRd = '#3e3020';                                    // 枝臂 / 根脚
+  // 树冠：八团椭圆叠出冠幅（左右两团贴边），左上受光、右下背光
+  const CLUMPS = [[10, 5.2, 8, 5.4], [17.5, 5.6, 7.2, 5.2], [13, 9.6, 11.6, 6.6], [6, 12.4, 4.6, 4.2],
+    [20.5, 12.4, 4.6, 4.2], [13, 14.2, 9, 3.2], [2.2, 11.4, 2.8, 2.8], [23.8, 11, 2.8, 2.8]];
+  drawPart(cv, [
+    R1(0, 0, W, 18, C1), R1(0, 0, W, 4.6, C3), R1(0, 4.6, 10, 8.4, C3), R1(0, 14, W, 4, C2), R1(17, 11.6, 9, 6.4, C2),
+  ], { shape: shape(cv, CLUMPS.map(c => ['e', ...c])), line: 2, lineColor: OUT });
+  ditherRamp(cv, [C2, C1, C3, C4]);
+  // 叶簇：各阶里撒碎叶（亮叶尖 / 暗叶缝）
+  fur(cv, { base: C1, light: [C3, C4], dark: [C2], dir: 'down', density: 0.1, len: [1, 3], seed: 17 });
+  fur(cv, { base: C3, light: [C4, C5], dark: [C1], dir: 'down', density: 0.1, len: [1, 2], seed: 23 });
+  // 每团：左上一弯受光亮叶 + 叶尖反光，右下一道暗缝（团与团之间才分得出前后）
+  for (const [cx, cy, rx, ry] of CLUMPS.slice(0, 5)) {
+    for (let a = 3.3; a <= 4.7; a += 0.08) P.put(cx + Math.cos(a) * rx * 0.74, cy + Math.sin(a) * ry * 0.74, C4);
+    for (let a = 0.1; a <= 1.5; a += 0.08) P.put(cx + Math.cos(a) * rx * 0.8, cy + Math.sin(a) * ry * 0.8, C2);
+    P.put(cx - rx * 0.5, cy - ry * 0.62, C5); P.put(cx - rx * 0.2, cy - ry * 0.78, C5);
+  }
+  // 树干（胶囊 + 基部外扩）与皲裂纵纹
+  drawPart(cv, [R1(0, 12, W, 24, K1), R1(8, 12, 1.7, 24, K2), R1(16.3, 12, 1.7, 24, K3), R1(10, 12, 2.2, 24, K3)],
+    { shape: shape(cv, [['c', 13, 17, 13, 29.5, 5], ['e', 13, 30, 6, 3.4]]), line: 2, lineColor: OUT });
+  ditherRamp(cv, [K4, K2, K1, K3]);
+  for (const [sx, sy, len] of [[9.4, 17.5, 5], [12.1, 17.4, 1.6], [15.3, 17.5, 4.5], [11.2, 23.5, 2.2], [14.6, 30, 0.8], [9.6, 28.6, 3.6]]) {
+    let x = sx * U, y = Math.round(sy * U);
+    for (let k = 0, n = Math.round(len * U); k < n; k++, y++) {
+      if (rnd() < 0.3) x += rnd() < 0.5 ? -1 : 1;
+      const i = y * cv.w + Math.round(x);
+      if (![K1, K2, K3].includes(cv.px[i])) break;
+      cv.px[i] = K4;
+    }
+  }
+  // 枝臂（从树干上部斜生出去，肘部上折，末端三指爪）
+  drawPart(cv, [R1(0, 7, W, 14, BR), R1(0, 7, W, 6.4, BRl)], {
+    shape: shape(cv, [
+      ['c', 9.6, 18.6, 5.4, 14.6, 1.5], ['c', 5.4, 14.6, 2.6, 10.2, 1.3],
+      ['c', 16.4, 18.6, 20.6, 14.6, 1.5], ['c', 20.6, 14.6, 23.4, 10.2, 1.3],
+      ['c', 2.6, 10.2, 1.0, 8.2, 0.45], ['c', 2.6, 10.2, 0.9, 10.0, 0.45], ['c', 2.6, 10.2, 2.2, 7.8, 0.45],
+      ['c', 23.4, 10.2, 25.0, 8.4, 0.45], ['c', 23.4, 10.2, 25.1, 10.2, 0.45], ['c', 23.4, 10.2, 24.4, 7.9, 0.45],
+    ]), line: 2, lineColor: OUT,
+  });
+  P.seg(8.6, 18.4, 5.8, 15.4, BRd); P.seg(17.4, 18.4, 20.2, 15.4, BRd);
+  P.seg(5.0, 13.8, 3.4, 11.2, BRd); P.seg(21.0, 13.8, 22.6, 11.2, BRd);
+  // 根脚（三条爪状根铺地）
+  drawPart(cv, [R1(0, 28, W, 8, BR), R1(0, 33, W, 3.2, BRd)], {
+    shape: shape(cv, [['c', 13, 30.5, 4, 35, 2.2], ['c', 13, 30.5, 22.5, 35, 2.4], ['c', 13, 30.5, 13, 36.6, 2.4], ['e', 13, 30.5, 5.4, 2.6]]),
+    line: 2, lineColor: OUT,
+  });
+  P.seg(6, 31.6, 3.4, 34.6, BRl); P.seg(20, 31.6, 23, 34.6, BRl); P.seg(12, 32.4, 12, 35.4, BRl);
+  // 凶眼（黑眶 + 黄眼 + 竖瞳 + 双反光）+ 眉弓
+  for (const ex of [84, 124]) eye(cv, ex, 168, 15, { socket: '#241c10', iris: '#e8c33a', shade: '#c8901e', pupil: '#141210', slit: 'v', glint: '#fff8d8', glint2: '#fff2c0' });
+  P.poly([[8.6, 18.9], [10.4, 18.4], [12.4, 18.9]], K4); P.poly([[13.6, 18.9], [15.6, 18.4], [17.4, 18.9]], K4);
+  P.poly([[8.8, 18.4], [10.4, 18.0], [12.2, 18.4]], K3); P.poly([[13.8, 18.4], [15.6, 18.0], [17.2, 18.4]], K3);
   // 嘴（獠牙裂缝）
-  out.push(R1(10, 26, 6, 1, '#241c12'));
-  out.push(R1(10, 27, 1, 2, '#241c12'), R1(13, 27, 1, 3, '#241c12'), R1(15, 27, 1, 2, '#241c12'));
-  out.push(R1(11, 28, 1, 1, '#e8c33a'), R1(14, 28, 1, 1, '#e8c33a'));
-  // 枝臂（带爪指）
-  out.push(R1(4, 12, 5, 2, '#4a3a28'), R1(17, 13, 6, 2, '#4a3a28'));
-  out.push(R1(3, 10, 2, 4, '#4a3a28'), R1(21, 11, 2, 4, '#4a3a28'));
-  out.push(R1(2, 8, 1, 3, '#3e3020'), R1(23, 9, 1, 3, '#3e3020'));
-  out.push(R1(1, 7, 1, 2, '#3e3020'), R1(24, 8, 1, 2, '#3e3020'));   // 爪指
-  out.push(R1(4, 12, 3, 1, '#6e5a42'), R1(17, 13, 3, 1, '#6e5a42'));
-  // 根脚（爪状展开）
-  out.push(R1(5, 31, 4, 4, '#4a3a28'), R1(16, 31, 5, 4, '#4a3a28'), R1(10, 32, 6, 3, '#4a3a28'));
-  out.push(R1(3, 33, 5, 2, '#3e3020'), R1(17, 33, 6, 2, '#3e3020'));
-  out.push(R1(1, 34, 3, 1, '#3e3020'), R1(23, 34, 3, 1, '#3e3020'), R1(9, 35, 8, 1, '#3e3020'));
-  out.push(R1(5, 31, 2, 2, '#6e5a42'), R1(16, 31, 2, 2, '#6e5a42'));
-  out.push(R1(-2, H - 1, W + 4, 2, 'rgba(0,0,0,0.3)'));
-  return out;
+  P.poly([[9.6, 26.3], [11.2, 26.6], [12.6, 26.2], [14.4, 26.7], [16.4, 26.3]], '#241c12');
+  for (const fx of [11.1, 14.6]) {                                       // 獠牙（象牙白 + 根部淡黄 + 针尖反光）
+    for (let j = 0; j < 9; j++) { const half = Math.max(0, 3 - (j >> 1)); for (let dx = -half; dx <= half; dx++) P.put(fx + dx / U, 26.8 + j / U, j < 3 ? '#e8c86a' : '#f4ecd8'); }
+    P.put(fx - 2 / U, 27.2, '#ffffff');
+  }
+  finish(cv, OUT);
+  return [...toRects(cv), R1(-2, H - 1, W + 4, 2, 'rgba(0,0,0,0.3)')];
 }
 
 // 野狗：瘦长的灰黄野狗（侧身，头朝左）
 export function paintWildDog() {
-  const W = 28, H = 18;
-  const out = [];
+  const W = 28, H = 18, cv = canvas(W, H), P = pens(cv);
   const OUT = '#1c1610';
-  const F = '#8a7a58', Fd = '#6a5c40', Fh = '#a89874', F2 = '#9a8a64';
-  // 身体（三阶 + 背部鬃毛锯齿 + outline）
-  out.push(R1(6, 5, 18, 7, F));
-  out.push(R1(6, 5, 18, 2, Fh));
-  out.push(R1(6, 11, 18, 1, Fd));
-  out.push(R1(5, 5, 1, 7, OUT), R1(24, 5, 1, 7, OUT), R1(6, 12, 18, 1, OUT));
-  for (let i = 0; i < 7; i++) {           // 鬃毛锯齿
-    const bx = 7 + i * 2 + (i % 2);
-    out.push(R1(bx, 3 + (i % 2), 2, 2, i % 2 ? F2 : Fd));
-  }
-  out.push(R1(7, 6, 14, 1, F2));           // 背部受光
-  // 尾（蓬松上翘三段）
-  out.push(R1(23, 4, 2, 4, Fd), R1(24, 2, 2, 4, F), R1(25, 1, 2, 3, F2));
-  out.push(R1(25, 1, 1, 2, OUT));
-  // 头（左，立体吻部 + 獠牙）
-  out.push(R1(1, 3, 7, 6, F));
-  out.push(R1(1, 3, 7, 2, Fh));
-  out.push(R1(1, 3, 1, 6, OUT), R1(8, 3, 1, 6, OUT), R1(1, 3, 7, 1, OUT));
-  out.push(R1(0, 6, 2, 3, Fd), R1(0, 6, 1, 3, OUT));
-  out.push(R1(0, 7, 1, 1, '#141210'));
-  out.push(R1(1, 8, 1, 1, '#e8e0d0'), R1(3, 8, 1, 1, '#e8e0d0')); // 獠牙
-  // 耳（内耳色）
-  out.push(R1(2, 1, 2, 3, Fd), R1(5, 1, 2, 3, Fd));
-  out.push(R1(2, 1, 1, 2, OUT), R1(5, 1, 1, 2, OUT));
-  out.push(R1(3, 2, 1, 1, '#5a4838'), R1(6, 2, 1, 1, '#5a4838'));
-  // 红眼（黑眶）
-  out.push(R1(3, 5, 3, 2, '#241c10'));
-  out.push(R1(3, 5, 2, 1, '#c23a2a'), R1(3, 5, 1, 1, '#ff8a6a'));
-  // 腿（关节两段 + 爪）
-  out.push(R1(7, 12, 2, 3, Fd), R1(7, 15, 2, 3, Fd), R1(7, 17, 2, 1, OUT));
-  out.push(R1(10, 12, 2, 3, F), R1(10, 15, 2, 3, F), R1(10, 17, 2, 1, OUT));
-  out.push(R1(18, 12, 2, 3, F), R1(18, 15, 2, 3, F), R1(18, 17, 2, 1, OUT));
-  out.push(R1(21, 12, 2, 3, Fd), R1(21, 15, 2, 3, Fd), R1(21, 17, 2, 1, OUT));
-  out.push(R1(8, 11, 14, 1, Fd));          // 腹影
-  out.push(R1(2, H - 1, W - 2, 1, 'rgba(0,0,0,0.3)'));
-  return out;
+  const F = '#8a7a58', Fd = '#6a5c40', Fdd = '#564a34', Fh = '#a89874', F2 = '#9a8a64', Fx = '#c4b48c';
+  const IV = '#f4f0e0';
+  // 腿：胶囊 + 椭圆脚掌（c 主色，c2 腿内侧暗一档）
+  const leg = (x, c, c2) => drawPart(cv, [R1(x - 1.4, 10, 2.8, 8.4, c), R1(x + 0.25, 10, 1.4, 8.4, c2)],
+    { shape: shape(cv, [['c', x, 11, x, 16.4, 1.05], ['e', x, 16.9, 1.5, 0.8]]), line: 2, lineColor: OUT });
+  // 尾（蓬松上翘）
+  drawPart(cv, [R1(0, 0, W, H, F), R1(0, 0, W, 2.6, F2), R1(24.6, 2.6, 3.4, 1.4, F2)],
+    { shape: shape(cv, [['c', 23.6, 6.2, 25.6, 2.2, 1.5], ['e', 26, 1.9, 1.6, 1.7]]), line: 2, lineColor: OUT });
+  leg(8, Fd, Fdd); leg(22, Fd, Fdd);                                      // 远侧腿
+  // 身体（椭圆 + 背脊鬃毛五簇）
+  const MANE = [[9, 5.3, 1.6, 1.1], [12.2, 5.0, 1.6, 1.1], [15.4, 4.8, 1.6, 1.1], [18.6, 4.7, 1.6, 1.1], [21.6, 4.9, 1.6, 1.1]];
+  drawPart(cv, [R1(0, 0, W, H, F), R1(0, 0, W, 7.1, Fh), R1(7, 6.3, 14, 1.1, F2), R1(0, 10.9, W, H, Fd)],
+    { shape: shape(cv, [['e', 15, 8.6, 9.6, 3.9], ...MANE.map(m => ['e', ...m])]), line: 2, lineColor: OUT });
+  leg(11, F, Fd); leg(19, F, Fd);                                         // 近侧腿
+  // 头（椭圆 + 吻部 + 双耳）
+  drawPart(cv, [R1(0, 0, W, H, F), R1(0, 0, W, 5, Fh), R1(0, 6.2, 2.6, H, Fd), R1(2, 0.4, 1.6, 2.6, Fd), R1(5.2, 0.4, 1.6, 2.6, Fd)],
+    { shape: shape(cv, [['e', 4.6, 6, 3.7, 3.3], ['e', 1.5, 7.6, 1.7, 1.4], ['e', 3, 2.2, 1.1, 1.6], ['e', 6, 2.2, 1.1, 1.6]]), line: 2, lineColor: OUT });
+  P.put(3, 2.6, '#5a4838'); P.put(3.4, 2.3, '#5a4838'); P.put(6, 2.6, '#5a4838'); P.put(6.4, 2.3, '#5a4838');   // 内耳
+  ditherRamp(cv, [Fdd, Fd, F, F2, Fh]);
+  // 毛流朝后（尾侧）
+  fur(cv, { base: [F, F2], light: [Fh, Fx], dark: [Fd], dir: 'back', density: 0.07, len: [3, 6], seed: 71 });
+  fur(cv, { base: Fh, light: [Fx], dark: [F2], dir: 'back', density: 0.06, len: [2, 4], seed: 72 });
+  fur(cv, { base: Fd, light: [F], dark: [Fdd], dir: 'back', density: 0.05, len: [2, 4], seed: 73 });
+  // 红眼（黑眶 + 暗红下缘 + 竖瞳 + 反光）+ 眼睑
+  eye(cv, 36, 49, 8, { socket: '#241c10', iris: '#c23a2a', shade: '#8a2418', pupil: '#141210', slit: 'v', glint: '#ffb098' });
+  P.seg(3.2, 4.7, 5.8, 4.6, OUT);
+  // 鼻头 + 鼻梁高光 + 獠牙
+  P.blob(0.7, 7.4, 4, 3, '#141210'); P.put(0.5, 6.9, '#6a6460');
+  P.seg(1.5, 6.4, 3.4, 6.2, Fx);
+  for (const fx of [1.1, 3.1]) for (let j = 0; j < 5; j++) { const half = Math.max(0, 2 - (j >> 1)); for (let dx = -half; dx <= half; dx++) P.put(fx + dx / U, 8.2 + j / U, IV); }
+  // 爪缝 + 关节暗线
+  for (const lx of [7.7, 8.4, 10.7, 11.4, 18.7, 19.4, 21.7, 22.4]) P.seg(lx, 16.9, lx, 17.5, OUT);
+  for (const lx of [8, 11, 19, 22]) P.seg(lx - 0.8, 15.2, lx + 0.8, 15.2, OUT);
+  // 鬃毛受光毛尖
+  for (const [mx, my] of MANE) { P.put(mx - 0.4, my - 0.9, Fx); P.put(mx + 0.1, my - 1.0, Fx); }
+  finish(cv, OUT);
+  return [...toRects(cv), R1(2, H - 1, W - 2, 1, 'rgba(0,0,0,0.3)')];
 }
 
 // 山贼：复用剑侠客骨架换装（棕褐短打、黑巾束发、背插鬼头刀）
@@ -120,194 +462,251 @@ export const MONSTER_ART = { treant: paintTreant, wildDog: paintWildDog, bandit:
 
 // 海毛虫：傲来海滨守护，青紫三节虫身 + 毛刺 + 触角大眼（24×16）
 export function paintSeaWorm() {
-  const W = 24, H = 16;
-  const out = [];
+  const W = 24, H = 16, cv = canvas(W, H), P = pens(cv);
   const OUT = '#1a1424';
-  const B1 = '#7a6ab0', B2 = '#64589c', B3 = '#8e7ec2', B4 = '#a492d4';
-  // 尾节 → 中节 → 头节（三节，逐节抬高）
-  out.push(R1(2, 11, 6, 4, B2));            // 尾节
-  out.push(R1(2, 11, 6, 1, B1));
-  out.push(R1(7, 8, 7, 6, B2));             // 中节（略高）
-  out.push(R1(7, 8, 7, 1, B1));
-  out.push(R1(13, 5, 9, 8, B2));            // 头节
-  out.push(R1(13, 5, 9, 1, B1));
-  out.push(R1(14, 6, 5, 2, B3));            // 头顶受光
-  // 节间分节线
-  out.push(R1(7, 9, 1, 4, OUT.slice(0, 7) + ''), R1(13, 6, 1, 6, '#2c2440'));
-  // 毛刺（每节上缘 + 侧缘）
-  for (const [sx, sy, sw, sh] of [[3, 9, 1, 2], [5, 9, 1, 2], [8, 6, 1, 2], [10, 6, 1, 2], [12, 6, 1, 2], [15, 3, 1, 2], [17, 3, 1, 2], [19, 3, 1, 2]]) {
-    out.push(R1(sx, sy, sw, sh, B4));
+  const B1 = '#7a6ab0', B2 = '#64589c', B3 = '#8e7ec2', B4 = '#a492d4', B5 = '#d0c2f0';
+  // 尾节 → 中节 → 头节（三节椭圆，逐节抬高；后画的节压住前一节，接缝自带一道描边）
+  const SEG = [[5, 13.2, 3.4, 2.4], [10.6, 11, 4, 3.4], [17.6, 9, 4.8, 4.3]];
+  SEG.forEach(([cx, cy, rx, ry]) => {
+    drawPart(cv, [R1(0, 0, W, H, B2), R1(0, 0, W, cy - ry * 0.2, B1), R1(cx - rx, cy - ry, rx * 1.1, ry * 0.8, B3)],
+      { shape: shape(cv, [['e', cx, cy, rx, ry]]), line: 2, lineColor: OUT });
+  });
+  ditherRamp(cv, [B2, B1, B3, B4]);
+  specks(cv, { base: [B2, B1], dots: [B3, '#584c8c'], density: 0.035, seed: 81 });
+  // 节间亮折缝（描边内侧一道受光）+ 体节横纹 + 背部高光
+  P.poly([[8.5, 9.0], [8.2, 11.2], [8.8, 13.6]], B3); P.poly([[14.4, 6.4], [14.1, 9.2], [14.7, 12.4]], B3);
+  for (const [sx, y0, y1] of [[4.4, 12, 14.4], [5.8, 12, 14.2], [9.6, 9, 13.4], [11.0, 9, 13.4], [16.4, 6.6, 12.4], [17.8, 6.6, 12.4], [19.2, 6.8, 12.0]]) P.seg(sx, y0, sx, y1, '#584c8c');
+  P.poly([[14.8, 6.6], [16.6, 6.2], [18.8, 6.4]], B5);
+  // 毛刺：每根 2px 粗、向上收成 1px 尖，左右微斜
+  [[3.6, 11.1], [5.4, 10.9], [8.8, 8.1], [10.6, 7.7], [12.4, 7.8], [15.6, 5.3], [17.4, 4.8], [19.4, 4.9]].forEach(([bx, by], i) => {
+    const lean = (i % 2 ? 1 : -1) * 1.2, x0 = bx * U, yb = by * U + 2, yt = by * U - 14;
+    for (let y = yt; y <= yb; y++) {
+      const t = (y - yt) / (yb - yt), x = Math.round(x0 + lean * (1 - t));
+      putPx(cv, x, y, B4);
+      if (t > 0.4) putPx(cv, x + 1, y, B1);
+    }
+    putPx(cv, Math.round(x0 + lean), yt - 1, B5);
+  });
+  // 触角两根（1px 丝 + 球状梢）
+  P.seg(17, 5.0, 16.4, 1.0, B1); P.seg(19.2, 5.0, 19.8, 1.0, B1);
+  P.blob(16.4, 0.9, 2, 2, B3); P.blob(19.8, 0.9, 2, 2, B3); P.put(16.2, 0.6, B5); P.put(19.6, 0.6, B5);
+  // 大眼（眼眶 → 眼白 → 虹膜环 → 瞳孔 → 双反光）
+  disc(cv, 149, 69, 13, '#2c2440'); disc(cv, 149, 69, 12, '#f2f0ea');
+  disc(cv, 149, 69, 8, '#3a2c60'); disc(cv, 149, 71, 6, '#181428');
+  putPx(cv, 147, 66, '#ffffff'); putPx(cv, 146, 67, '#ffffff'); putPx(cv, 152, 74, '#9a90c0');
+  // 嘴（小弧线）+ 口内暗影
+  P.poly([[15.2, 11.3], [16.8, 11.8], [18.8, 11.4]], '#3a3050'); P.put(17, 11.5, '#241c3a');
+  // 腹足（各节下缘小突起，带趾节）
+  for (const [fx, fy] of [[3.8, 15.0], [5.8, 15.2], [9.6, 14.4], [11.6, 14.4], [16.2, 13.4], [18.6, 13.2]]) {
+    P.blob(fx, fy + 0.4, 4, 4, '#4a4068'); P.put(fx - 0.3, fy + 0.7, OUT); P.put(fx + 0.3, fy + 0.7, OUT);
   }
-  // 触角两根（顶部分叉）
-  out.push(R1(16, 1, 1, 4, B1), R1(19, 1, 1, 4, B1));
-  out.push(R1(15, 0, 2, 1, B3), R1(18, 0, 2, 1, B3));
-  // 大眼（白底黑瞳高光）
-  out.push(R1(16, 7, 4, 3, '#f2f0ea'));
-  out.push(R1(18, 8, 2, 2, '#181428'));
-  out.push(R1(18, 8, 1, 1, '#ffffff'));
-  // 嘴（小弧线）
-  out.push(R1(15, 11, 4, 1, '#3a3050'));
-  // 腹足（下缘小突起）
-  for (const fx of [3, 5, 9, 11, 15, 19]) out.push(R1(fx, H - 1, 2, 1, '#4a4068'));
-  return out;
+  finish(cv, OUT);
+  return toRects(cv);
 }
 
 // 蛤蟆精：傲来花果山脚守护，绿褐大蛙 + 鼓眼獠牙 + 背部疣粒（26×20）
 export function paintToad() {
-  const W = 26, H = 20;
-  const out = [];
+  const W = 26, H = 20, cv = canvas(W, H), P = pens(cv);
   const OUT = '#101a10';
-  const G1 = '#5a7a3c', G2 = '#46622e', G3 = '#6e8e4a', G4 = '#82a258';
-  const BELLY = '#c8bc8e';
-  // 身体（宽椭圆两层）
-  out.push(R1(3, 6, 20, 11, G2));
-  out.push(R1(4, 6, 18, 3, G1));
-  out.push(R1(5, 7, 14, 2, G3));            // 背部受光
-  // 头部（前部隆起）
-  out.push(R1(6, 3, 14, 6, G1));
-  out.push(R1(7, 3, 10, 2, G3));
-  // 鼓眼（两个凸起眼泡 + 黑眶黄瞳）
-  out.push(R1(6, 1, 5, 4, G2), R1(15, 1, 5, 4, G2));
-  out.push(R1(7, 2, 3, 2, '#e8c33a'), R1(16, 2, 3, 2, '#e8c33a'));
-  out.push(R1(8, 2, 1, 2, '#141210'), R1(17, 2, 1, 2, '#141210'));
-  out.push(R1(8, 2, 1, 1, '#ffffff'), R1(17, 2, 1, 1, '#ffffff'));
-  // 宽嘴（横贯裂缝 + 两颗獠牙）
-  out.push(R1(6, 10, 14, 1, OUT));
-  out.push(R1(7, 11, 1, 2, '#e8e4d0'), R1(18, 11, 1, 2, '#e8e4d0'));
-  // 鼻孔
-  out.push(R1(11, 6, 1, 1, OUT), R1(14, 6, 1, 1, OUT));
-  // 背部疣粒（毒腺）
-  for (const [wx, wy] of [[8, 8], [12, 7], [16, 8], [10, 9], [14, 9]]) {
-    out.push(R1(wx, wy, 2, 2, G4));
-    out.push(R1(wx, wy + 1, 2, 1, G2));
+  const G1 = '#5a7a3c', G2 = '#46622e', G3 = '#6e8e4a', G4 = '#82a258', G5 = '#b4d888';
+  const BELLY = '#c8bc8e', BELd = '#a89c72', BELl = '#e8debc';
+  const IV = '#f4f0dc';
+  // 后腿（折叠大腿）+ 蹼足（压在身体后面）
+  drawPart(cv, [R1(0, 0, W, H, G2), R1(0, 7.5, W, 1.4, G3), R1(0, 14.6, W, H, G1)],
+    { shape: shape(cv, [['e', 3.6, 11, 2.6, 3.8], ['e', 22.4, 11, 2.6, 3.8], ['e', 2, 16, 2.2, 1.3], ['e', 24, 16, 2.2, 1.3]]), line: 2, lineColor: OUT });
+  for (const fx of [1.0, 2.3, 22.9, 24.2]) P.seg(fx, 16.3, fx, 16.9, OUT);       // 蹼足趾缝
+  // 身体 + 头部（两枚椭圆叠成，头前部隆起）
+  drawPart(cv, [R1(0, 0, W, H, G2), R1(0, 5.5, W, 4, G1), R1(0, 2.6, W, 3.4, G1), R1(0, 2.6, W, 2.2, G3), R1(6, 5.8, 14, 2, G3)],
+    { shape: shape(cv, [['e', 13, 11.2, 10.2, 5.8], ['e', 13, 6.4, 7.2, 3.9]]), line: 2, lineColor: OUT });
+  ditherRamp(cv, [G2, G1, G3, G4]);
+  specks(cv, { base: [G1, G2, G3], dots: [G4, G2, '#3a5226'], density: 0.045, seed: 91, pair: true });
+  // 腹部（浅色 + 横向腹纹）
+  drawPart(cv, [R1(0, 11, W, 7, BELLY), R1(0, 11, W, 1.3, BELd)],
+    { shape: shape(cv, [['e', 13, 14.2, 7, 2.9]]), line: 1, lineColor: '#6a7a4a' });
+  for (const fy of [13.6, 15.0, 16.3]) P.seg(6.8, fy, 19.2, fy + 0.1, BELd);
+  P.seg(7.2, 12.9, 18.8, 12.9, BELl);
+  // 前肢（撑地）+ 脚掌
+  drawPart(cv, [R1(0, 11, W, H, G2), R1(0, 15.6, W, H, G1)],
+    { shape: shape(cv, [['c', 5.5, 12.5, 5, 16.8, 1.25], ['c', 20.5, 12.5, 21, 16.8, 1.25], ['e', 5, 17.3, 2.6, 1.1], ['e', 21, 17.3, 2.6, 1.1]]), line: 2, lineColor: OUT });
+  for (const fx of [3.9, 5.0, 6.1, 19.9, 21.0, 22.1]) P.seg(fx, 17.3, fx, 17.9, OUT);
+  // 鼓眼（凸起眼泡 + 黄瞳竖缝 + 双反光）
+  for (const ex of [68, 140]) {
+    disc(cv, ex, 24, 19, OUT); disc(cv, ex, 24, 17, G2); disc(cv, ex - 2, 20, 9, G3);
+    eye(cv, ex, 25, 12, { socket: '#2a3a1c', iris: '#e8c33a', shade: '#c8901e', pupil: '#141210', slit: 'v', glint: '#ffffff', glint2: '#fff4c0' });
+    // 眼泡顶受光弧：沿眼泡曲率走（半径 14，在半径 17 的描边之内），两端不探出轮廓
+    const arc = [];
+    for (let a = -140; a <= -40; a += 10) arc.push([(ex + 14 * Math.cos(a * Math.PI / 180)) / U, (24 + 14 * Math.sin(a * Math.PI / 180)) / U]);
+    P.poly(arc, G4);
   }
-  // 腹部（浅色）
-  out.push(R1(6, 12, 14, 4, BELLY));
-  out.push(R1(6, 12, 14, 1, '#a89c72'));
-  // 前肢（撑地）
-  out.push(R1(4, 13, 4, 4, G2), R1(18, 13, 4, 4, G2));
-  out.push(R1(3, 16, 5, 2, G1), R1(18, 16, 5, 2, G1)); // 脚掌
-  // 后腿（折叠大腿块）
-  out.push(R1(1, 8, 4, 6, G2), R1(21, 8, 4, 6, G2));
-  out.push(R1(1, 8, 4, 1, G3), R1(21, 8, 4, 1, G3));
-  // 蹼足
-  out.push(R1(0, 15, 4, 2, G1), R1(22, 15, 4, 2, G1));
-  return out;
+  // 宽嘴（横贯裂缝，两端上翘）+ 两颗獠牙
+  P.poly([[6.2, 9.7], [7.6, 10.3], [18.4, 10.3], [19.8, 9.7]], OUT);
+  P.seg(7.8, 10.6, 18.2, 10.6, '#2a3a1c');
+  for (const fx of [7.5, 18.5]) {
+    for (let j = 0; j < 12; j++) { const half = Math.max(0, 3 - (j >> 1)); for (let dx = -half; dx <= half; dx++) P.put(fx + dx / U, 10.4 + j / U, IV); }
+    P.put(fx - 2 / U, 10.9, '#ffffff');
+  }
+  // 鼻孔
+  P.blob(11.5, 6.3, 2, 2, OUT); P.blob(14.5, 6.3, 2, 2, OUT); P.put(11.4, 5.9, G5); P.put(14.4, 5.9, G5);
+  // 背部疣粒（毒腺：暗缘 + 受光顶 + 一点反光）
+  for (const [wx, wy] of [[8, 8], [12, 7], [16, 8], [10, 9], [14, 9]]) {
+    const cx = (wx + 1) * U, cy = (wy + 1) * U;
+    disc(cv, cx, cy + 1, 8, G2); disc(cv, cx, cy, 7, G4); disc(cv, cx - 2, cy - 2, 3, G5); putPx(cv, cx - 3, cy - 4, '#d8ecb0');
+  }
+  finish(cv, OUT);
+  return toRects(cv);
 }
 
 // 山魈：东郊新怪，蓝面红毛猿形鬼怪（20×30）——高大驼背、白眉獠牙
 export function paintShanXiao() {
-  const W = 20, H = 30;
-  const out = [];
+  const W = 20, H = 30, cv = canvas(W, H), P = pens(cv);
   const OUT = '#16100c';
-  const F1 = '#a8442c', F2 = '#7e3020', F3 = '#c45a3a';       // 红毛三阶
-  const M1 = '#3e6a8e', M2 = '#2c4e6c';                        // 蓝面
-  // 头（驼背前倾）+ 红毛轮廓锯齿
-  out.push(R1(5, 0, 10, 4, F2), R1(4, 3, 12, 3, F1));
-  out.push(R1(6, 1, 8, 3, M2), R1(7, 2, 6, 3, M1));              // 蓝脸
-  out.push(R1(7, 3, 2, 1, '#e8e4d8'), R1(11, 3, 2, 1, '#e8e4d8')); // 白眉
-  out.push(R1(8, 4, 1, 1, OUT), R1(11, 4, 1, 1, OUT));           // 眼
-  out.push(R1(8, 5, 4, 1, '#d8cfc0'));                          // 鼻梁
-  out.push(R1(7, 6, 6, 1, OUT), R1(8, 7, 1, 2, '#e8e4d8'), R1(11, 7, 1, 2, '#e8e4d8')); // 嘴+獠牙
-  // 长毛披身（躯干，锯齿缘）
-  out.push(R1(3, 6, 14, 14, F1));
-  out.push(R1(2, 8, 16, 10, F1));
-  for (let i = 0; i < 5; i++) out.push(R1(2 + i * 3, 5 + (i % 2), 2, 2, F3)); // 受光毛簇
-  speckle(out, 12, 32, 56, 48, [F2, F3, F2], 8, 41);
-  // 长臂（垂地）
-  out.push(R1(1, 12, 3, 12, F2), R1(0, 22, 3, 4, M1));           // 左臂+爪
-  out.push(R1(16, 12, 3, 12, F2), R1(17, 22, 3, 4, M1));         // 右臂+爪
-  // 短腿
-  out.push(R1(6, 20, 3, 8, F2), R1(11, 20, 3, 8, F2));
-  out.push(R1(5, 28, 4, 2, M2), R1(11, 28, 4, 2, M2));           // 脚
-  return out;
+  const F1 = '#a8442c', F2 = '#7e3020', F0 = '#5e2216', F3 = '#c45a3a', F4 = '#e8845c';   // 红毛五阶
+  const M1 = '#3e6a8e', M2 = '#2c4e6c', M3 = '#7aa4c4';                                    // 蓝面三阶
+  const IV = '#f0ece0';
+  // 短腿 + 脚（压在躯干后面）
+  drawPart(cv, [R1(0, 15, W, 12, F2)], { shape: shape(cv, [['c', 7.6, 17, 7.6, 27.6, 1.5], ['c', 12.4, 17, 12.4, 27.6, 1.5]]), line: 2, lineColor: OUT });
+  drawPart(cv, [R1(0, 26, W, 4, M2), R1(0, 26, W, 1.4, M1)], { shape: shape(cv, [['e', 7.3, 28.5, 2.3, 1.3], ['e', 12.7, 28.5, 2.3, 1.3]]), line: 2, lineColor: OUT });
+  for (const fx of [6.5, 7.5, 11.9, 12.9]) P.seg(fx, 29.0, fx, 29.6, OUT);
+  // 长毛披身（躯干：大椭圆 + 肩部，左上受光、下腹背光、胸口浅毛）
+  drawPart(cv, [R1(0, 5, W, 16, F1), R1(0, 5, W, 8.8, F3), R1(0, 16.6, W, 4.4, F2), R1(7, 9.6, 6, 7, F3), R1(1, 9.6, 4.5, 7, F2)],
+    { shape: shape(cv, [['e', 10, 13.4, 7.6, 6.9], ['e', 10, 8.6, 8.2, 2.8]]), line: 2, lineColor: OUT });
+  ditherRamp(cv, [F0, F2, F1, F3, F4]);
+  fur(cv, { base: [F1, F3], light: [F3, F4], dark: [F2], dir: 'down', density: 0.07, len: [4, 9], seed: 41 });
+  fur(cv, { base: F2, light: [F1], dark: [F0], dir: 'down', density: 0.05, len: [3, 6], seed: 42 });
+  // 长臂（垂地）+ 蓝爪（指缝 + 指节受光）
+  drawPart(cv, [R1(0, 7, W, 18, F2), R1(0, 7, W, 10.6, F1)],
+    { shape: shape(cv, [['c', 3.4, 9, 2.6, 22.5, 1.7], ['c', 16.6, 9, 17.4, 22.5, 1.7]]), line: 2, lineColor: OUT });
+  fur(cv, { base: F2, light: [F1], dark: [F0], dir: 'down', density: 0.05, len: [3, 6], seed: 44 });
+  drawPart(cv, [R1(0, 21, W, 6, M1), R1(0, 21, W, 1.2, M3)],
+    { shape: shape(cv, [['e', 2.5, 23.8, 1.9, 2.1], ['e', 17.5, 23.8, 1.9, 2.1]]), line: 2, lineColor: OUT });
+  for (const hx of [2.5, 17.5]) for (const fx of [-0.7, 0, 0.7]) P.seg(hx + fx, 23.8, hx + fx * 1.3, 25.6, OUT);
+  // 头（驼背前倾）：红毛 + 两侧毛簇 → 蓝脸（外圈深、内圈亮）+ 隆起的口鼻
+  drawPart(cv, [R1(0, 0, W, 8, F1), R1(0, 0, W, 1.6, F2)],
+    { shape: shape(cv, [['e', 10, 3.6, 5.7, 4.0], ['e', 4.4, 4.6, 1.0, 1.6], ['e', 15.6, 4.6, 1.0, 1.6]]), line: 2, lineColor: OUT });
+  fur(cv, { base: [F1, F2], light: [F3], dark: [F0], dir: 'down', density: 0.09, len: [2, 4], seed: 45 });
+  drawPart(cv, [R1(0, 1, W, 6.8, M2)], { shape: shape(cv, [['e', 10, 4.4, 4.0, 2.9]]), line: 1, lineColor: '#16283a' });
+  drawPart(cv, [R1(0, 1, W, 6.8, M1), R1(0, 5.1, W, 1.6, M3)], { shape: shape(cv, [['e', 10, 4.5, 3.3, 2.4]]), line: 0 });
+  // 白眉（每边四根）+ 凤眼（琥珀虹膜 + 圆瞳 + 反光）+ 鼻梁 + 獠牙
+  for (const [bx, d] of [[8.9, -1], [11.1, 1]]) for (let k = 0; k < 4; k++) P.seg(bx + d * k * 0.3, 3.3 - k * 0.05, bx + d * (k * 0.3 + 0.3), 2.9 - k * 0.06, '#e8e4d8');
+  eye(cv, 66, 34, 6, { socket: '#0e0a08', iris: '#e8a028', shade: '#b86a12', pupil: '#141210', glint: '#fff4d0' });
+  eye(cv, 94, 34, 6, { socket: '#0e0a08', iris: '#e8a028', shade: '#b86a12', pupil: '#141210', glint: '#fff4d0' });
+  P.seg(7.6, 3.9, 9.0, 3.7, '#0e0a08'); P.seg(11.0, 3.7, 12.4, 3.9, '#0e0a08');     // 眼睑
+  P.put(10, 4.3, M3); P.put(9.7, 4.9, OUT); P.put(10.3, 4.9, OUT);
+  P.poly([[8.4, 5.6], [9.4, 5.9], [10, 5.8], [10.6, 5.9], [11.6, 5.6]], OUT);
+  for (const fx of [8.9, 11.1]) { for (let j = 0; j < 8; j++) { const half = Math.max(0, 2 - (j >> 1)); for (let dx = -half; dx <= half; dx++) P.put(fx + dx / U, 5.9 + j / U, IV); } P.put(fx - 1 / U, 6.2, '#ffffff'); }
+  finish(cv, OUT);
+  return toRects(cv);
 }
 
 // 蜘蛛精：东郊新怪，圆腹八足毒蛛（24×18）
 export function paintSpider() {
-  const W = 24, H = 18;
-  const out = [];
+  const W = 24, H = 18, cv = canvas(W, H), P = pens(cv), rnd = seeded(53);
   const OUT = '#101418';
-  const B1 = '#3a2e52', B2 = '#2a2240', B3 = '#4e3e6e';        // 紫黑三阶
-  const MARK = '#c4b04a';                                       // 背斑
-  // 八足（左右各四，关节两段）
+  const B1 = '#3a2e52', B2 = '#2a2240', B3 = '#4e3e6e', B4 = '#7a68a0', B0 = '#1c162e';   // 紫黑五阶
+  const MARK = '#c4b04a', MARKl = '#f0e07a';
+  // 八足（左右各四）：每条腿「基节 → 膝 → 足尖」两段胶囊合成一体，膝关节一道暗线，上缘受光、下缘绒毛
   for (const [bx, k] of [[2, 0], [4, 1], [6, 2], [8, 3]]) {
-    out.push(R1(bx, 8 + k, 3, 2, B1), R1(bx - 1, 11 + k, 2, 3, B2));
-    out.push(R1(W - bx - 3, 8 + k, 3, 2, B1), R1(W - bx - 1, 11 + k, 2, 3, B2));
+    for (const side of [1, -1]) {
+      const X = x => side > 0 ? x : W - x;
+      const hip = [9.2, 4.4 + k * 1.1], knee = [bx + 1.6, 9.6 + k], foot = [bx + 0.2, 13.4 + k * 0.9];
+      drawPart(cv, [R1(0, 0, W, H, B1), R1(0, 0, W, 9.2 + k, B3), R1(0, 11.2 + k, W, H, B2)],
+        { shape: shape(cv, [['c', X(hip[0]), hip[1], X(knee[0]), knee[1], 0.95], ['c', X(knee[0]), knee[1], X(foot[0]), foot[1], 0.75]]), line: 2, lineColor: OUT });
+      P.seg(X(knee[0]) - 0.6, knee[1] - 0.9, X(knee[0]) + 0.6, knee[1] + 0.9, B0);      // 膝关节
+      for (let j = 0; j < 3; j++) { const t = 0.3 + j * 0.25, x = knee[0] + (foot[0] - knee[0]) * t, y = knee[1] + (foot[1] - knee[1]) * t + 0.7; P.seg(X(x), y, X(x) - side * 0.5, y + 0.7, B3); }
+    }
   }
-  // 圆腹（大）
-  out.push(R1(7, 3, 10, 10, B1), R1(6, 5, 12, 6, B1));
-  out.push(R1(8, 4, 8, 3, B3));                                  // 受光背
-  out.push(R1(10, 6, 4, 4, MARK), R1(11, 7, 2, 2, '#e8d86a'));    // 背斑（沙漏纹）
-  speckle(out, 26, 16, 40, 32, [B2, B3], 6, 53);
-  // 头胸 + 六眼 + 螯
-  out.push(R1(9, 1, 6, 4, B2), R1(10, 1, 4, 2, B1));
-  out.push(R1(10, 2, 1, 1, '#d84a3a'), R1(12, 2, 1, 1, '#d84a3a'), R1(14, 2, 1, 1, '#d84a3a'));
-  out.push(R1(8, 5, 2, 2, B1), R1(14, 5, 2, 2, B1));              // 螯肢
-  // 纺器
-  out.push(R1(11, 13, 2, 2, B2));
-  return out;
+  // 圆腹（大椭圆）+ 纺器
+  drawPart(cv, [R1(0, 0, W, H, B1), R1(0, 0, W, 8.4, B3), R1(0, 9.4, W, H, B2)],
+    { shape: shape(cv, [['e', 12, 8, 6.4, 5.6], ['e', 12, 13.2, 1.2, 0.9]]), line: 2, lineColor: OUT });
+  ditherRamp(cv, [B0, B2, B1, B3, B4]);
+  specks(cv, { base: [B1, B3], dots: [B3, B2, B4], density: 0.05, seed: 54 });
+  P.poly([[7.6, 5.4], [9.4, 3.6], [12.4, 3.0]], B4);                            // 腹部受光弧
+  // 沙漏背斑：暗缘 → 上下两个三角对顶 → 中心亮斑 + 针尖反光
+  P.fill([[9.3, 5.1], [14.7, 5.1], [12, 8.5]], OUT); P.fill([[12, 8.5], [9.6, 11.7], [14.4, 11.7]], OUT);
+  P.fill([[9.6, 5.4], [14.4, 5.4], [12, 8.3]], MARK); P.fill([[12, 8.3], [9.9, 11.4], [14.1, 11.4]], MARK);
+  P.fill([[10.4, 5.8], [12.2, 5.8], [12, 7.4]], MARKl); P.put(11, 6.1, '#fff8c8');
+  // 头胸（椭圆）+ 六眼（前四后二）+ 螯肢
+  drawPart(cv, [R1(0, 0, W, H, B2), R1(0, 0, W, 2.8, B1)], { shape: shape(cv, [['e', 12, 3.2, 3.2, 2.3]]), line: 2, lineColor: OUT });
+  for (const ex of [84, 96, 108]) { disc(cv, ex, 20, 3, '#8a2420'); disc(cv, ex, 20, 2, '#e0503c'); putPx(cv, ex - 1, 19, '#ffd8c8'); }
+  for (const ex of [90, 102]) { disc(cv, ex, 13, 2, '#e0503c'); putPx(cv, ex - 1, 12, '#ffd8c8'); }
+  drawPart(cv, [R1(0, 4, W, 4, B1)], { shape: shape(cv, [['c', 10.2, 5.0, 10.0, 6.6, 0.55], ['c', 13.8, 5.0, 14.0, 6.6, 0.55]]), line: 2, lineColor: OUT });
+  P.put(10.0, 6.3, B4); P.put(14.0, 6.3, B4);
+  finish(cv, OUT);
+  return toRects(cv);
 }
 
 // 海龟：傲来新怪，玄武雏种，高防壳甲（26×18）
 export function paintTurtle() {
-  const W = 26, H = 18;
-  const out = [];
+  const W = 26, H = 18, cv = canvas(W, H), P = pens(cv);
   const OUT = '#0e1a16';
-  const S1 = '#3e7e5a', S2 = '#2c5e42', S3 = '#569e70';        // 壳三阶
-  const S4 = '#6e8a58';                                         // 壳缘
-  const SK1 = '#7ea888', SK2 = '#5e8868';                       // 皮肤
-  // 壳（大椭圆 + 六角纹）
-  out.push(R1(5, 2, 16, 10, S1), R1(4, 4, 18, 6, S1));
-  out.push(R1(6, 2, 14, 2, S3), R1(7, 8, 12, 2, S2));
-  for (const [hx, hy] of [[8, 4], [13, 4], [18, 4], [10, 7], [15, 7]]) {
-    out.push(R1(hx, hy, 3, 2, S2), R1(hx, hy, 3, 1, S3));
+  const S1 = '#3e7e5a', S2 = '#2c5e42', S3 = '#569e70', S4 = '#6e8a58', S5 = '#8ed09a', S6 = '#1e3e30';   // 壳六阶
+  const SK1 = '#7ea888', SK2 = '#5e8868', SK3 = '#b0d8b8';
+  // 头颈 + 四鳍 + 尾（都从壳缘底下探出，先画，再让壳压住根部）
+  drawPart(cv, [R1(0, 0, W, H, SK1), R1(0, 9, W, H, SK2)],
+    { shape: shape(cv, [['c', 21, 7.5, 23.2, 7.6, 1.5], ['e', 23.4, 7.4, 2.2, 2.1]]), line: 2, lineColor: OUT });
+  drawPart(cv, [R1(0, 0, W, H, SK1), R1(0, 0, 10, H, SK2), R1(0, 12.6, W, H, SK2)],
+    { shape: shape(cv, [['c', 7, 6.5, 2.2, 7.8, 1.5], ['c', 8, 11.5, 6.2, 15.6, 1.4], ['c', 20, 11.5, 23, 14.4, 1.4], ['c', 15.5, 12, 16.8, 13.6, 0.9], ['c', 5, 10.5, 2.6, 11.4, 0.8]]),
+      line: 2, lineColor: OUT });
+  for (const [x0, y0, x1, y1] of [[3.0, 6.2, 2.4, 8.0], [22.0, 12.2, 23.2, 13.6], [6.4, 13.0, 6.8, 15.2], [8.0, 12.6, 8.6, 14.8], [16.0, 12.2, 16.8, 13.4]]) P.seg(x0, y0, x1, y1, SK2);
+  specks(cv, { base: [SK1, SK2], dots: [SK2, SK3], density: 0.06, seed: 61 });
+  // 壳（大椭圆穹顶）：上缘受光、下缘背光、底部壳缘
+  drawPart(cv, [R1(0, 0, W, H, S1), R1(0, 0, W, 5.2, S3), R1(0, 8.2, W, 2, S2), R1(0, 9.9, W, H, S4)],
+    { shape: shape(cv, [['e', 13, 7, 9.6, 5.6]]), line: 2, lineColor: OUT });
+  ditherRamp(cv, [S6, S2, S1, S3]);
+  // 盾片：五块椭圆板，各带暗缝、生长环与受光顶线
+  for (const [hx, hy] of [[9, 5.2], [13, 4.6], [17, 5.2], [11, 8], [15, 8]]) {
+    P.blob(hx, hy, 18, 13, S6); P.blob(hx, hy, 16, 11, S1);
+    P.ring(hx, hy, 11, 7, 1, S2); P.ring(hx, hy, 11, 7, 0.5, S2); P.put(hx, hy, S2);
+    P.seg(hx - 1.4, hy - 0.9, hx + 1.4, hy - 1.0, S3);
   }
-  out.push(R1(4, 10, 18, 2, S4));                                // 壳缘
-  // 头（右向）
-  out.push(R1(20, 5, 5, 5, SK1), R1(22, 6, 3, 3, SK1));
-  out.push(R1(23, 6, 1, 1, OUT));                                // 眼
-  out.push(R1(24, 8, 2, 1, SK2));                                // 嘴
-  // 四鳍
-  out.push(R1(3, 5, 3, 3, SK1), R1(1, 6, 2, 2, SK2));             // 前左
-  out.push(R1(20, 12, 4, 3, SK1));                               // 后右
-  out.push(R1(6, 12, 4, 3, SK1), R1(7, 15, 3, 2, SK2));           // 后左
-  out.push(R1(14, 12, 3, 2, SK2));                               // 前右小
-  // 尾
-  out.push(R1(2, 10, 3, 2, SK2));
-  return out;
+  P.poly([[5.6, 3.8], [8.4, 2.4], [12.4, 2.0]], S5);                            // 壳顶高光
+  for (let x = 5.0; x < 22; x += 1.7) P.seg(x, 10.3, x, 11.8, S6);              // 壳缘盾缝
+  P.seg(4.8, 10.1, 21.4, 10.1, '#9ab874');
+  // 眼 + 嘴 + 颈褶
+  eye(cv, 189, 52, 4, { socket: OUT, iris: '#c8a040', pupil: '#141210', glint: '#ffffff' });
+  P.poly([[24.4, 8.4], [25.5, 8.6], [25.8, 8.2]], OUT);
+  P.seg(20.9, 6.0, 21.6, 8.6, SK2); P.seg(21.8, 5.8, 22.4, 8.2, SK2);
+  finish(cv, OUT);
+  return toRects(cv);
 }
 
 // 猕猴：花果山野猴，灰棕毛 + 红臀（20×24）——猴精的野性近亲，可捕捉
 export function paintMonkey() {
-  const W = 20, H = 24;
-  const out = [];
+  const W = 20, H = 24, cv = canvas(W, H), P = pens(cv);
   const OUT = '#1c140c';
-  const M1 = '#8e7a5e', M2 = '#6e5c44', M3 = '#a89070';   // 灰棕毛三阶
-  const F1 = '#d8b088', F2 = '#b89068';                    // 浅脸
-  const RC = '#c46a58';                                    // 红臀
-  // 头（前倾）+ 毛边锯齿
-  out.push(R1(6, 0, 8, 3, M2), R1(5, 2, 10, 4, M1));
-  out.push(R1(4, 1, 1, 2, M2), R1(15, 1, 1, 2, M2));         // 双耳
-  out.push(R1(7, 3, 6, 4, F1), R1(7, 3, 6, 1, F2));          // 浅脸
-  // 眼（琥珀色凶光）+ 鼻嘴
-  out.push(R1(7, 4, 2, 2, '#e8a028'), R1(11, 4, 2, 2, '#e8a028'));
-  out.push(R1(8, 5, 1, 1, '#141210'), R1(12, 5, 1, 1, '#141210'));
-  out.push(R1(9, 6, 2, 1, F2), R1(8, 7, 4, 1, OUT));
-  // 弓身躯干 + 背毛
-  out.push(R1(3, 7, 14, 10, M1));
-  out.push(R1(3, 7, 14, 2, M3), R1(3, 15, 14, 2, M2));
-  out.push(R1(2, 9, 1, 5, M2), R1(17, 9, 1, 5, M2));
-  // 前肢撑地 + 后肢蹲伏
-  out.push(R1(4, 17, 3, 5, M2), R1(13, 17, 3, 5, M2));
-  out.push(R1(3, 21, 4, 2, M2), R1(12, 21, 4, 2, M2));
-  // 红臀（猴子招牌）
-  out.push(R1(7, 18, 6, 3, RC), R1(8, 19, 4, 1, '#e88a70'));
+  const M1 = '#8e7a5e', M2 = '#6e5c44', M0 = '#56483a', M3 = '#a89070', M4 = '#c8b094';   // 灰棕毛五阶
+  const F1 = '#d8b088', F2 = '#b89068', F3 = '#eccaa6';                                    // 浅脸三阶
+  const RC = '#c46a58', RCl = '#ec9a80', RCd = '#8a4a40';
   // 尾巴上扬
-  out.push(R1(16, 6, 2, 8, M2), R1(17, 4, 2, 4, M1));
-  // 轮廓点
-  out.push(R1(5, 0, 1, 1, OUT), R1(14, 0, 1, 1, OUT), R1(3, 7, 1, 1, OUT), R1(18, 5, 1, 1, OUT));
-  return out;
+  drawPart(cv, [R1(0, 3, W, 13, M2), R1(0, 3, W, 7.6, M1)],
+    { shape: shape(cv, [['c', 17, 12.4, 17.6, 6.5, 1.0], ['c', 17.6, 6.5, 17.2, 4.2, 1.0]]), line: 2, lineColor: OUT });
+  // 后肢蹲伏（压在躯干后面）
+  drawPart(cv, [R1(0, 13, W, 11, M2)], { shape: shape(cv, [['c', 6.2, 15, 4.8, 21.4, 1.5], ['c', 13.8, 15, 15.2, 21.4, 1.5], ['e', 5, 22, 2.2, 1.0], ['e', 15, 22, 2.2, 1.0]]), line: 2, lineColor: OUT });
+  // 弓身躯干（椭圆：背部受光、腹部背光）
+  drawPart(cv, [R1(0, 6, W, 12, M1), R1(0, 6, W, 3.4, M3), R1(0, 14.5, W, 3.4, M2)],
+    { shape: shape(cv, [['e', 10, 12.2, 7.3, 5.4]]), line: 2, lineColor: OUT });
+  ditherRamp(cv, [M0, M2, M1, M3, M4]);
+  fur(cv, { base: [M1, M3], light: [M3, M4], dark: [M2], dir: 'down', density: 0.08, len: [3, 6], seed: 31 });
+  // 红臀（猴子招牌）
+  disc(cv, 80, 155, 12, RCd); disc(cv, 80, 154, 10, RC); disc(cv, 76, 151, 4, RCl); disc(cv, 80, 156, 3, RCd);
+  // 前肢撑地（带趾缝）
+  drawPart(cv, [R1(0, 12, W, 12, M2)], { shape: shape(cv, [['c', 5.6, 13.6, 5, 21.4, 1.4], ['c', 14.4, 13.6, 15, 21.4, 1.4], ['e', 5, 22, 2.2, 1.0], ['e', 15, 22, 2.2, 1.0]]), line: 2, lineColor: OUT });
+  for (const fx of [4.3, 5.7, 14.3, 15.7]) P.seg(fx, 22.1, fx, 22.7, OUT);
+  // 头（前倾）+ 双耳 + 浅脸
+  drawPart(cv, [R1(0, 0, W, 7, M1), R1(0, 0, W, 1.7, M2)],
+    { shape: shape(cv, [['e', 10, 3.1, 5.1, 3.5], ['e', 4.6, 2.3, 1.1, 1.5], ['e', 15.4, 2.3, 1.1, 1.5]]), line: 2, lineColor: OUT });
+  P.blob(4.5, 2.3, 5, 7, F2); P.blob(15.5, 2.3, 5, 7, F2);
+  fur(cv, { base: [M1, M2], light: [M3], dark: [M0], dir: 'down', density: 0.08, len: [2, 4], seed: 32 });
+  drawPart(cv, [R1(0, 1.8, W, 5, F1), R1(0, 1.8, W, 1.2, F2)], { shape: shape(cv, [['e', 10, 4.3, 3.3, 2.3]]), line: 1, lineColor: '#7a5a3a' });
+  ditherRamp(cv, [F2, F1, F3]);
+  // 眼（琥珀色凶光）+ 眉骨 + 鼻嘴
+  eye(cv, 66, 38, 7, { socket: '#3a2818', iris: '#e8a028', shade: '#b86a12', pupil: '#141210', glint: '#fff4d0' });
+  eye(cv, 94, 38, 7, { socket: '#3a2818', iris: '#e8a028', shade: '#b86a12', pupil: '#141210', glint: '#fff4d0' });
+  P.seg(6.9, 3.4, 9.0, 3.3, M2); P.seg(11.0, 3.3, 13.1, 3.4, M2);
+  P.blob(10, 5.6, 3, 2, F2); P.put(9.7, 5.7, OUT); P.put(10.3, 5.7, OUT);
+  P.poly([[8.6, 6.5], [9.4, 6.7], [10.6, 6.7], [11.4, 6.5]], OUT);
+  finish(cv, OUT);
+  return toRects(cv);
 }
 
 // 石猴兵：美猴王麾下猴卫，灰石甲胄持石矛（复用剑侠客写实骨架换装）
@@ -326,50 +725,71 @@ export function paintStoneMonkey() {
 
 // 美猴王：花果山 BOSS，金冠金甲擎棍（26×36）
 export function paintMonkeyKing() {
-  const W = 26, H = 36;
-  const out = [];
+  const W = 26, H = 36, cv = canvas(W, H), P = pens(cv);
   const OUT = '#1a1206';
-  const G1 = '#e8b830', G2 = '#c49220', G3 = '#f4d868';    // 金甲三阶
-  const M1 = '#a87848', M2 = '#8a5e34';                    // 毛色
-  const F1 = '#e0b080';                                    // 脸
-  const S1 = '#8e6a3e', S2 = '#6e5028';                    // 金箍棍木身
-  // 翎子金冠（双翎）
-  out.push(R1(8, 0, 10, 2, G2), R1(9, 1, 8, 2, G1), R1(11, 2, 4, 1, G3));
-  out.push(R1(3, 0, 2, 8, '#3a8ea0'), R1(4, 0, 1, 6, '#5cb0c0'));   // 左翎
-  out.push(R1(21, 0, 2, 8, '#3a8ea0'), R1(21, 0, 1, 6, '#5cb0c0')); // 右翎
-  // 脸（威严猴王相）+ 金箍
-  out.push(R1(7, 3, 12, 8, M1), R1(8, 5, 10, 6, F1));
-  out.push(R1(7, 3, 12, 1, G1), R1(7, 4, 12, 1, G2));        // 金箍
-  // 凤眼（金瞳）+ 剑眉
-  out.push(R1(8, 6, 1, 2, '#30201a'), R1(10, 6, 1, 1, '#30201a'), R1(9, 5, 2, 1, M2));
-  out.push(R1(15, 6, 1, 2, '#30201a'), R1(13, 6, 1, 1, '#30201a'), R1(14, 5, 2, 1, M2));
-  out.push(R1(8.25, 6.75, 0.5, 0.5, '#e8c33a'), R1(15.25, 6.75, 0.5, 0.5, '#e8c33a')); // 金瞳反光
-  out.push(R1(7.5, 5.5, 0.5, 0.5, '#30201a'), R1(16, 5.5, 0.5, 0.5, '#30201a'));       // 眼尾上挑
-  out.push(R1(10, 9, 6, 1, M2), R1(11, 10, 4, 1, OUT));      // 吻嘴
-  out.push(R1(12.5, 18.25, 0.5, 0.5, G3));                    // 兽面吞口金鼻
-  // 披肩金甲 + 胸甲兽面
-  out.push(R1(4, 11, 18, 4, G2), R1(4, 11, 18, 1, G3));
-  out.push(R1(6, 15, 14, 10, G1), R1(6, 15, 14, 2, G3), R1(6, 23, 14, 2, G2));
-  out.push(R1(11, 17, 4, 4, G2), R1(12, 18, 2, 2, OUT));     // 兽面吞口
+  const G1 = '#e8b830', G2 = '#c49220', G3 = '#f4d868', G4 = '#fff0a0';    // 金甲四阶
+  const M1 = '#a87848', M2 = '#8a5e34', M0 = '#6a4424', M3 = '#c49464';    // 毛色四阶
+  const F1 = '#e0b080', F2 = '#c89060', F3 = '#f4d0a8';                    // 脸三阶
+  const S1 = '#8e6a3e', S2 = '#6e5028', S3 = '#c09a62';                    // 金箍棍木身
+  const PL = '#3a8ea0', PLl = '#5cb0c0', PLll = '#a8e4ec';                 // 翎子
+  const hard = { round: 1, line: 2, lineColor: OUT };
+  // 金箍棍（右手擎天，最底层）+ 棍身高光
+  drawPart(cv, [R1(23, 2, 3, 32, S1), R1(23, 4, 1, 28, S2), R1(23, 2, 3, 2, G1), R1(23, 32, 3, 2, G1)], { round: 0.8, line: 2, lineColor: OUT });
+  P.seg(25.6, 4.5, 25.6, 31.5, S3); P.seg(24.6, 3.0, 24.6, 3.0, G3); P.put(24.6, 33.0, G3);
+  // 翎子金冠（双翎：胶囊 + 羽枝）
+  for (const px0 of [4, 22]) {
+    drawPart(cv, [R1(0, 0, W, 8, PL), R1(px0 > 10 ? 21 : 4, 0, 1, 6, PLl)], { shape: shape(cv, [['c', px0, 6.6, px0, 0.9, 1.0]]), line: 2, lineColor: OUT });
+    for (let y = 1.2; y < 6.4; y += 0.7) P.seg(px0 - 0.8, y, px0 + 0.8, y - 0.25, PLll);
+  }
+  // 脸（椭圆：颊毛 + 浅脸）→ 金箍 + 冠
+  drawPart(cv, [R1(0, 2, W, 10, M1), R1(0, 8, W, 4, M2)], { shape: shape(cv, [['e', 13, 7, 5.6, 4.2]]), line: 2, lineColor: OUT });
+  fur(cv, { base: [M1, M2], light: [M3], dark: [M0], dir: 'down', density: 0.08, len: [2, 4], seed: 36 });
+  drawPart(cv, [R1(0, 3.4, W, 7.6, F1), R1(0, 3.4, W, 1.2, F2)], { shape: shape(cv, [['e', 13, 7.3, 4.4, 3.3]]), line: 1, lineColor: '#8a5a30' });
+  ditherRamp(cv, [F2, F1, F3]);
+  drawPart(cv, [R1(8, 0, 10, 2, G2), R1(9, 1, 8, 2, G1), R1(11, 2, 4, 1, G3)], hard);
+  drawPart(cv, [R1(7, 3, 12, 1, G1), R1(7, 4, 12, 1, G2)], { round: 0, line: 1, lineColor: OUT });
+  P.seg(7.4, 3.5, 18.6, 3.5, G3); P.seg(8.6, 1.6, 17.4, 1.6, G3);
+  P.blob(13, 1.3, 5, 4, '#8a1a14'); P.blob(13, 1.3, 4, 3, '#d84a34'); P.put(12.5, 0.9, '#ffa890'); P.put(13.6, 1.6, '#8a1a14');
+  // 凤眼（金瞳 + 上挑眼尾）+ 剑眉 + 鼻 + 抿嘴
+  eye(cv, 68, 55, 5, { socket: '#30201a', iris: '#e8c33a', shade: '#b8801a', pupil: '#30201a', glint: '#fff8d8' });
+  eye(cv, 124, 55, 5, { socket: '#30201a', iris: '#e8c33a', shade: '#b8801a', pupil: '#30201a', glint: '#fff8d8' });
+  P.seg(62 / U, 53 / U, 64 / U, 51 / U, '#30201a'); P.seg(130 / U, 51 / U, 132 / U, 53 / U, '#30201a');
+  for (const dy of [0, 0.25]) { P.seg(8.0, 5.4 + dy, 9.6, 5.0 + dy, M2); P.seg(14.4, 5.0 + dy, 16.0, 5.4 + dy, M2); }
+  P.put(13, 8.6, F2); P.put(12.7, 8.9, F2); P.put(13.3, 8.9, F2);
+  P.seg(10.6, 9.7, 15.4, 9.7, '#7a4a28'); P.seg(11.2, 10.3, 14.8, 10.3, F2);
+  // 披肩金甲 + 胸甲
+  drawPart(cv, [R1(4, 11, 18, 4, G2), R1(4, 11, 18, 1, G3), R1(6, 15, 14, 10, G1), R1(6, 15, 14, 2, G3), R1(6, 23, 14, 2, G2)], hard);
+  ditherRamp(cv, [G2, G1, G3]);
+  // 甲片錾刻：胸甲横列钉 / 云纹细线 / 裙缘亮线
+  for (let x = 7; x <= 19; x += 2) P.put(x, 16.5, G4);
+  P.poly([[6.8, 22.2], [9, 21.4], [12, 22.2], [15, 21.4], [19.2, 22.2]], G4);
+  P.seg(7.4, 18.4, 9.4, 18.4, G2); P.seg(16.6, 18.4, 18.6, 18.4, G2);
+  // 兽面吞口（圆脸 + 双目 + 剑眉 + 獠牙 + 鼻梁）
+  disc(cv, 104, 152, 17, OUT); disc(cv, 104, 152, 15, G2); disc(cv, 104, 150, 11, G1);
+  for (const ex of [97, 111]) { disc(cv, ex, 149, 4, OUT); disc(cv, ex, 149, 2, G4); P.seg(ex / U - 1.0, 145 / U, ex / U + 1.0, 144 / U, OUT); }
+  P.fill([[12.4, 19.2], [13.6, 19.2], [13, 20.0]], OUT);
+  for (const fx of [11.9, 14.1]) for (let j = 0; j < 5; j++) P.put(fx, 19.6 + j / U, j < 4 ? G4 : OUT);
   // 肩吞
-  out.push(R1(3, 12, 4, 5, G2), R1(19, 12, 4, 5, G2), R1(3, 12, 2, 2, G3), R1(21, 12, 2, 2, G3));
-  // 臂 + 手
-  out.push(R1(2, 17, 4, 8, M1), R1(20, 17, 4, 8, M1));
-  out.push(R1(2, 24, 4, 3, F1), R1(20, 24, 4, 3, F1));
-  // 金箍棍（右手擎天）
-  out.push(R1(23, 2, 3, 32, S1));
-  out.push(R1(23, 2, 3, 2, G1), R1(23, 32, 3, 2, G1));
-  out.push(R1(23, 4, 1, 28, S2), R1(24, 6, 1, 24, G2));
-  // 战裙 + 腿
-  out.push(R1(6, 25, 14, 5, G2), R1(7, 26, 3, 4, G1), R1(11, 26, 4, 3, G3), R1(16, 26, 3, 4, G1));
-  out.push(R1(7, 30, 4, 5, M2), R1(15, 30, 4, 5, M2));
-  out.push(R1(6, 34, 5, 2, OUT), R1(15, 34, 5, 2, OUT));     // 步云靴
-  // 轮廓
-  out.push(R1(8, 0, 1, 1, OUT), R1(17, 0, 1, 1, OUT), R1(4, 11, 1, 1, OUT), R1(6, 15, 1, 1, OUT), R1(23, 0, 1, 1, OUT), R1(25, 34, 1, 2, OUT));
-  return out;
+  drawPart(cv, [R1(3, 12, 4, 5, G2), R1(19, 12, 4, 5, G2), R1(3, 12, 2, 2, G3), R1(21, 12, 2, 2, G3)], hard);
+  for (const sx of [3.6, 5.4, 19.6, 21.4]) P.put(sx, 14.8, G1);
+  // 臂（胶囊，带毛丝）+ 手（椭圆，带指缝）
+  drawPart(cv, [R1(0, 16, W, 10, M1), R1(0, 16, W, 3.2, M3)], { shape: shape(cv, [['c', 4, 17.6, 4, 24.6, 2.0], ['c', 22, 17.6, 23, 24.6, 2.0]]), line: 2, lineColor: OUT });
+  fur(cv, { base: [M1, M3], light: [M3], dark: [M2], dir: 'down', density: 0.08, len: [3, 5], seed: 37 });
+  // 右手握住金箍棍（手心压在棍身上，指缝横向扣棍）
+  drawPart(cv, [R1(0, 23, W, 5, F1)], { shape: shape(cv, [['e', 4, 25.6, 2.2, 1.6], ['e', 23.4, 25.6, 2.4, 1.8]]), line: 2, lineColor: OUT });
+  for (const fx of [-0.9, -0.1, 0.7]) P.seg(4 + fx, 25.2, 4 + fx, 26.6, F2);
+  for (const fy of [24.9, 25.6, 26.3]) P.seg(21.6, fy, 25.2, fy, F2);
+  // 战裙 + 腿 + 步云靴
+  drawPart(cv, [R1(6, 25, 14, 5, G2), R1(7, 26, 3, 4, G1), R1(11, 26, 4, 3, G3), R1(16, 26, 3, 4, G1)], { round: 0.8, line: 2, lineColor: OUT });
+  for (const x of [10.2, 15.4]) P.seg(x, 25.6, x, 29.6, G2);
+  P.seg(6.6, 25.6, 19.4, 25.6, G4);
+  drawPart(cv, [R1(0, 29, W, 7, M2)], { shape: shape(cv, [['c', 9, 30, 9, 34.6, 2.0], ['c', 17, 30, 17, 34.6, 2.0]]), line: 2, lineColor: OUT });
+  fur(cv, { base: M2, light: [M1], dark: [M0], dir: 'down', density: 0.08, len: [2, 4], seed: 38 });
+  drawPart(cv, [R1(0, 33, W, 3, OUT)], { shape: shape(cv, [['e', 8.6, 35, 2.8, 1.2], ['e', 17.4, 35, 2.8, 1.2]]), line: 2, lineColor: OUT });
+  P.seg(6.6, 34.4, 10.6, 34.4, G1); P.seg(15.4, 34.4, 19.4, 34.4, G1);
+  finish(cv, OUT);
+  return toRects(cv);
 }
-
-
 
 // 神龙（存档 id 沿用 jiaolong，兼容旧档）：神兽守护（不出现在野外，特殊赠送）
 // 72×52 横向构图 —— 唐宋风蓝金神龙：大龙首（金角金瞳獠牙白须）+ 长蛇身（靛青鳞甲/金腹甲/金背鳍）

@@ -3,20 +3,24 @@
 import { VIEW_W, VIEW_H } from './constants.js';
 
 // 全局地图面板（模态浮层，画在 HUD 之上）
-export const WORLD_MAP_BOX = { x: 26, y: 12, w: 460, h: 352 };
+export const WORLD_MAP_BOX = { x: 26, y: 12, w: 460, h: 366 };
 
-// 天下节点：四张地图的缩略图卡片（位置 / 尺寸与地图宽高比一致）
+// 天下节点：六张地图的缩略图卡片（位置 / 尺寸与地图宽高比一致）
+// v0.38.0 重排：长安居左，其余五张排成 2×3（上排 东郊 / 江州 / 花果山，下排 傲来 / 龙宫 / 空位留给后续地图）
+// sub 是缩略图下的小字：56 宽的卡片内宽只有 62px（8px 字约 4 个汉字 + 一个「 · 」），写长了会压到两侧连线与邻卡
 export const ATLAS_NODES = [
   { id: 'changan',   name: '长安城',   sub: '皇城 · 东西市 · 慈恩寺',
-    tx: 40,  ty: 100, tw: 101, th: 79,  mapW: 112, mapH: 88 },
-  { id: 'east',      name: '长安东郊', sub: '野外 · 练级猎场',
-    tx: 190, ty: 76,  tw: 58,  th: 47,  mapW: 64,  mapH: 52 },
-  { id: 'jiangzhou', name: '江州城',   sub: '水城 · 苇荡 · 金山寺',
-    tx: 300, ty: 76,  tw: 58,  th: 42,  mapW: 72,  mapH: 52 },
-  { id: 'aolai',     name: '傲来国',   sub: '渔村 · 渡口 · 栈桥',
-    tx: 190, ty: 176, tw: 58,  th: 47,  mapW: 64,  mapH: 52 },
-  { id: 'huaguo',    name: '花果山',   sub: '水帘洞 · 美猴王',
-    tx: 300, ty: 176, tw: 58,  th: 50,  mapW: 64,  mapH: 56 },
+    tx: 34,  ty: 104, tw: 84, th: 66,  mapW: 112, mapH: 88 },
+  { id: 'east',      name: '长安东郊', sub: '猎场 · 海眼',
+    tx: 155, ty: 76,  tw: 56, th: 46,  mapW: 64,  mapH: 52 },
+  { id: 'jiangzhou', name: '江州城',   sub: '水城 · 金山寺',
+    tx: 228, ty: 76,  tw: 56, th: 40,  mapW: 72,  mapH: 52 },
+  { id: 'huaguo',    name: '花果山',   sub: '水帘洞 · 猴王',
+    tx: 301, ty: 76,  tw: 56, th: 49,  mapW: 64,  mapH: 56 },
+  { id: 'aolai',     name: '傲来国',   sub: '渔村 · 栈桥',
+    tx: 155, ty: 176, tw: 56, th: 46,  mapW: 64,  mapH: 52 },
+  { id: 'longgong',  name: '东海龙宫', sub: '水晶宫 · 猎场',
+    tx: 228, ty: 176, tw: 56, th: 40,  mapW: 72,  mapH: 52 },
 ];
 
 // 节点卡片外框：缩略图外扩 5px，上方留标题、下方留副标题
@@ -24,15 +28,31 @@ export function atlasCard(n) {
   return { x: n.tx - 5, y: n.ty - 17, w: n.tw + 10, h: n.th + 32 };
 }
 
+// 副标题字号：按 8px 估宽（汉字 / 「·」8px，空格 4px，西文 4.5px），超出卡片内宽（两侧各留 2px）就每次收 0.5px，最小 6px
+export function atlasSubFont(sub, cardW) {
+  let w = 0;
+  for (const ch of String(sub || '')) w += ch === ' ' ? 4 : ch === '·' || ch.charCodeAt(0) > 0x2e7f ? 8 : 4.5;
+  let fs = 8;
+  while (fs > 6 && w * fs / 8 > cardW - 4) fs -= 0.5;
+  return fs;
+}
+
 // 节点间连线（from/to 必须存在于 ATLAS_NODES；label 画在连线中点附近）
+// 默认连两张卡片的侧边中点；给了 path 就按折线走（绝对坐标，用来绕开中间的卡片）
 export const ATLAS_LINKS = [
-  { from: 'changan', to: 'east',      label: '出城门',   lx: 165, ly: 112, dashed: false },
-  { from: 'changan', to: 'aolai',     label: '金光门',   lx: 165, ly: 170, dashed: true },
-  { from: 'aolai',   to: 'huaguo',    label: '东岙栈桥', lx: 274, ly: 199, dashed: false },
-  { from: 'east',    to: 'jiangzhou', label: '东郊东口', lx: 274, ly: 97,  dashed: false },
+  { from: 'changan', to: 'east',      label: '出城门',   lx: 137, ly: 148, dashed: false },
+  { from: 'changan', to: 'aolai',     label: '金光门',   lx: 137, ly: 170, dashed: true },
+  { from: 'east',    to: 'jiangzhou', label: '东郊东口', lx: 219, ly: 51,  dashed: false },
+  // 东郊 → 龙宫：两卡斜对角（东郊在左上、龙宫在中下），走 L 形虚线——东郊卡右下沿落入两排之间的空带，
+  // 向右走到龙宫卡正上方再落下；标签压在横段上（线从标签两侧各露出约 10px）
+  { from: 'east',    to: 'longgong',  label: '海眼',     lx: 233, ly: 148, dashed: true,
+    path: [[211, 137], [211, 148], [256, 148], [256, 159]] },
+  // 傲来 → 花果山：从两排卡片下方的空带绕到花果山脚下（中间隔着龙宫卡片，直线会被压住）
+  { from: 'aolai',   to: 'huaguo',    label: '东岙栈桥', lx: 256, ly: 248, dashed: false,
+    path: [[183, 237], [183, 248], [329, 248], [329, 140]] },
 ];
 
-// 城门 / 渡口指引（与 world.js 的 GATES / exits 对应；全局地图底部速查表用）
+// 城门 / 渡口指引（与 world.js 的 GATES / exits 对应；全局地图底部速查表用；dir 与 gate 连读成「方位 + 出口名」）
 export const GATE_GUIDE = [
   { map: 'changan', dir: '东门', gate: '春明门', to: 'east',   dest: '长安东郊' },
   { map: 'changan', dir: '南门', gate: '明德门', to: 'east',   dest: '长安东郊（南口）' },
@@ -42,6 +62,8 @@ export const GATE_GUIDE = [
   { map: 'huaguo',  dir: '西口', gate: '栈桥',   to: 'aolai',  dest: '傲来国' },
   { map: 'east',    dir: '东口', gate: '石径',   to: 'jiangzhou', dest: '江州城' },
   { map: 'jiangzhou', dir: '西门', gate: '石桥', to: 'east',   dest: '长安东郊' },
+  { map: 'east',    dir: '东南', gate: '海眼',   to: 'longgong', dest: '东海龙宫' },
+  { map: 'longgong', dir: '西', gate: '海眼',    to: 'east',   dest: '长安东郊' },
 ];
 
 /* ================= v0.35.0 舆图要人标注 ================= */

@@ -42,7 +42,7 @@ import { drawTitle, drawSelect, paintTitleBackdrop, TITLE_BUTTONS, TITLE_BUTTONS
 import { makeSprite, normalize } from './render/sprites.js';
 import { buildHeroFrames } from './render/game.js';
 import {
-  RACE_ORDER, ROLES, rolesFor, sectsFor, SECTS, raceOf, roleOf, sectOf, spellDef, spellsFor, heroLook, migrateHero, joinSect, allocAttr, JOIN_LV, ATTR_ORDER,
+  RACE_ORDER, ROLES, rolesFor, sectsFor, SECTS, raceOf, roleOf, sectOf, spellDef, spellsFor, heroLook, migrateHero, joinSect, canJoin, allocAttr, JOIN_LV, ATTR_ORDER,
 } from './core/sect.js';
 
 const SAVE_KEY = 'dahua3pixel_save_v2';
@@ -199,7 +199,7 @@ const G = {
   fade: 0,              // 转场黑幕 alpha
 };
 G.npcMark = loadOpts().npcMark !== false;
-const MAP_NAMES = { changan: '长安城', east: '长安东郊', aolai: '傲来国', huaguo: '花果山', jiangzhou: '江州城' };
+const MAP_NAMES = { changan: '长安城', east: '长安东郊', aolai: '傲来国', huaguo: '花果山', jiangzhou: '江州城', longgong: '东海龙宫' };
 
 // 精灵引用后置（构建地图时填充）
 Object.defineProperty(G, 'sprites', { get() { return sprites; } });
@@ -759,18 +759,25 @@ function advanceDialog() {
       pushMsg('【挑战】' + npc.name + ' 睁开了双眼——大战一触即发！', '#ff9a5a');
       enterBattle([{ id: npc.boss, lv: 3, boss: true }]);
     } else if (npc.sectGate) { if (sectOf(hero)) openSectTasks(); else openSectPick(); } // 师门传送仙 → 未拜师开拜师面板（v0.26.0），已拜师开师门差事（v0.28.0）
+    else if (npc.sectMaster) {
+      // 门派掌门（v0.38.0 东海龙王）：未拜师 → 只列本门的拜师面板；本门弟子 → 领师门差事；别门弟子 → 点到为止
+      const sj = sectOf(hero);
+      if (sj && sj.id === npc.sectMaster) openSectTasks();
+      else if (sj) pushMsg('【拜师】你已是' + sj.name + '弟子，一日为师终身为父。', '#9a8a60');
+      else openSectPick(npc.sectMaster);
+    }
     else if (npc.bank) { G.panel = 'bank'; pushMsg('【钱庄】孟长安：存银取银，童叟无欺。', '#d8ccb0'); }        // v0.27.0 长安西市三件套
     else if (npc.pawn) { G.panel = 'pawn'; G.pawnTab = 'sell'; G.pawnPageBag = 0; G.pawnPageStore = 0; pushMsg('【当铺】九算子：卖出六成价，寄存不收保管费。', '#d8ccb0'); }
-    else if (npc.inn) openInn();
+    else if (npc.inn) openInn(npc);
     else if (npc.towerGate) openTower(); // 慈恩寺方丈 → 大雁塔七层镇妖（v0.31.0）
   }
 }
 
-// 拜师面板（师门传送仙）
-function openSectPick() {
+// 拜师面板（师门传送仙）；only（v0.38.0）：门派掌门处只列本门，且够格就预选
+function openSectPick(only = null) {
   const sj = sectOf(hero);
   if (sj) { pushMsg('【拜师】你已是' + sj.name + '弟子，师承' + sj.master + '。', '#d8ccb0'); return; }
-  G.sectPick = { sel: null };
+  G.sectPick = { sel: only && canJoin(hero, only).ok ? only : null, only };
   if (hero.lv < JOIN_LV) pushMsg('【拜师】修到 ' + JOIN_LV + ' 级方可拜师（当前 Lv.' + hero.lv + '）。', '#9a8a60');
 }
 
@@ -780,7 +787,8 @@ function openTravelConfirm(npc) {
   const route = routeForNpc(npc.name);
   if (!route) return;
   const dest = (MAPS[route.to] && MAPS[route.to].name) || route.to;
-  G.travelConfirm = { npc, route, title: `前往${dest}`, intro: route.intro, cost: route.cost, gold: hero.gold };
+  G.travelConfirm = { npc, route, title: `前往${dest}`, intro: route.intro, cost: route.cost, gold: hero.gold,
+    confirmLabel: route.confirmLabel, freeText: route.freeText };
   G.dialog = null;
 }
 
@@ -815,10 +823,11 @@ function openShop(npc) {
 }
 
 // 客栈住店确认（v0.27.0）：房钱随等级上涨；住一晚气血法力全回满，并睡到卯时
-function openInn() {
+// v0.38.0：标题跟随掌柜所属客栈（长安客栈 / 江州客栈 / 安海居），不再写死长安
+function openInn(npc = null) {
   const cost = innCost(hero);
   G.innConfirm = {
-    title: '长安客栈 · 住店',
+    title: `${(npc && npc.name.split('·')[0]) || '长安客栈'} · 住店`,
     intro: `上房一间 ${cost} 文。热水净面、一觉到卯时，气血法力回满（含守护）。`,
     cost, gold: hero.gold, costLabel: '房钱', confirmLabel: '住 店', cancelLabel: '不住',
   };
@@ -1089,7 +1098,7 @@ canvas.addEventListener('mousedown', e => {
       }
       return;
     }
-    const sects = sectsFor(raceOf(hero).id);
+    const sects = G.sectPick.only ? [SECTS[G.sectPick.only]] : sectsFor(raceOf(hero).id);
     for (let i = 0; i < sects.length; i++) {
       if (inR(sectCardRect(i))) {
         const st = sectCardState(hero, sects[i]);
@@ -1716,7 +1725,7 @@ if (qs.get('debug') === '1') {
       if (qs.get('attr')) for (const k of (qs.get('attr') || '').split(',')) { if (ATTR_ORDER.includes(k)) allocAttr(hero, k); }
       rebuildHeroSprites();
     }
-    if (['east', 'aolai', 'huaguo', 'jiangzhou'].includes(qs.get('map'))) switchMap(qs.get('map'));
+    if (['east', 'aolai', 'huaguo', 'jiangzhou', 'longgong'].includes(qs.get('map'))) switchMap(qs.get('map'));
     hero.x = parseFloat(qs.get('x') || String(hero.x));
     hero.y = parseFloat(qs.get('y') || String(hero.y));
     hero.dir = qs.get('dir') || hero.dir;
@@ -1764,7 +1773,7 @@ if (qs.get('debug') === '1') {
     }
     if (qs.get('panel') === 'bank') G.panel = 'bank';
     if (qs.get('panel') === 'pawn') G.panel = 'pawn';
-    if (qs.get('inn') === '1') openInn();
+    if (qs.get('inn') === '1') openInn(npcs.find(n => n.inn) || null); // 按当前地图的客栈掌柜开（长安客栈 / 江州客栈 / 安海居）
     // v0.29.0 调试注入：panel=help 打开玩法说明；helptab=start|equip|battle|guard|grow|daily 与 helppage=N 指定页签与页
     if (qs.get('panel') === 'help') {
       openHelp(GUIDE_TABS.some(t => t.id === qs.get('helptab')) ? qs.get('helptab') : undefined);

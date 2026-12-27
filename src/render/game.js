@@ -3,7 +3,7 @@
 import { VIEW_W, VIEW_H, TILE, PAL, WORLD_ZOOM, CHAR_SCALE } from '../core/constants.js';
 import {
   T_GRASS, T_STONE, T_WALL, T_CROWN, T_BASE, T_GATE, T_PLAZA, T_SAND, T_SANDROAD,
-  T_BRIDGE, T_WATER, T_IMPERIAL, T_REDWALL, T_MARKET, T_ROCK, T_TRAIL,
+  T_BRIDGE, T_WATER, T_IMPERIAL, T_REDWALL, T_MARKET, T_ROCK, T_TRAIL, T_SEABED, T_PEARL, T_CORAL,
 } from '../core/world.js';
 import {
   paintGrassTile, paintStoneTile, paintPlazaTile, paintWallTile, paintBuilding, buildingSignRect,
@@ -19,6 +19,10 @@ import {
   paintLion, paintCenser, paintStoneLamp, paintPeonyBed, paintRockery, paintBamboo,
   paintNotice, paintCart, paintLotus, paintReed, paintBoat, paintPeachTree, paintPineTree,
 } from '../core/art_changan.js';
+import {
+  SEA_CORAL_KINDS, SEA_FRAMES, paintSeabedTile, paintPearlTile, paintCoralTile,
+  paintCoral, paintSeaweed, paintClam, paintStarfish, paintUrchin, paintPearlLamp, paintWhirlpool, seaRecolor,
+} from '../core/art_sea.js';
 import { dayTint } from '../core/daycycle.js';
 import { normalize, makeSprite, makeTileSprite, mirrorSprite } from './sprites.js';
 import { paintHero, HERO_W, HERO_H } from '../core/art_hero.js';
@@ -153,6 +157,39 @@ export const NPC_SKINS = {
     hair: '#221c18', skin: '#d8ac84', skinHi: '#eec4a0', skinDark: '#b88a64',
     sheath: '#4a2a1a', sheathDark: '#2e1a10',
   },
+  // —— v0.38.0 东海龙宫：虾兵 / 蟹将（甲士换色）、东海龙王 / 龟丞相（官服换色）、巡海夜叉（青面）、鲛人（碧绡） ——
+  shrimp: {
+    role: 'guard', robeHi: '#f0a07c', robe: '#d8683e', robeDark: '#b04c28', robeDeep: '#7c3218',
+    beltBlue: '#3a5a8a', beltBlueHi: '#5a7ab0', beltBlueDark: '#243a60',
+    bandRed: '#e07850', bandRedHi: '#f8a080', bandRedDark: '#a04c2c', tassel: '#e07850',
+  },
+  crab: {
+    role: 'guard', robeHi: '#c86a5a', robe: '#a03e32', robeDark: '#7c2a22', robeDeep: '#501a14',
+    beltBlue: '#c9a227', beltBlueHi: '#e8c96a', beltBlueDark: '#8a6a1e',
+    bandRed: '#8a2c24', bandRedHi: '#b0443a', bandRedDark: '#5c1a14', tassel: '#c9a227',
+  },
+  dragonking: {
+    role: 'official', robeHi: '#7ad0c8', robe: '#3a9a98', robeDark: '#26706e', robeDeep: '#164a4a',
+    beltBlue: '#c9a227', beltBlueHi: '#e8c96a', beltBlueDark: '#8a6a1e',
+    bandRed: '#2a2a30', bandRedDark: '#1a1a20', hair: '#1a1a20', hairHi: '#34343e', tassel: '#c9a227',
+  },
+  turtlemin: {
+    role: 'official', robeHi: '#8ac8a0', robe: '#4e9a6a', robeDark: '#36724c', robeDeep: '#224c32',
+    beltBlue: '#c9a227', beltBlueHi: '#e8c96a', beltBlueDark: '#8a6a1e',
+    bandRed: '#2a2a30', bandRedDark: '#1a1a20', hair: '#d8dcd8', hairHi: '#f0f4f0', tassel: '#c9a227',
+  },
+  yaksha: {
+    role: 'zhongkui', beard: '#2a4a6a', cap: '#171420', robe: '#2c3450', robeDark: '#1c2238', robeHi: '#46507a',
+    beltBlue: '#8a2a20', beltBlueHi: '#b24434', bandRed: '#1c2238', bandRedDark: '#12101a',
+    skin: '#7ab8a8', skinDark: '#589888', hair: '#0e0c12', hairHi: '#241e2c', boot: '#14121a', bootHi: '#2a2634',
+  },
+  jiaoren: {
+    role: 'lady', shawl: '#d8f4f4', shoe: '#3a7a8a',
+    robeHi: '#a8e4e8', robe: '#6abcc8', robeDark: '#44909e', robeDeep: '#2a6470',
+    beltBlue: '#c9a227', beltBlueHi: '#e8c96a', beltBlueDark: '#8a6a1e',
+    bandRed: '#7ad0d8', bandRedHi: '#b0f0f4', bandRedDark: '#4a90a0', tassel: '#e8c96a',
+    hair: '#1e3a4a', hairHi: '#3a6278', skin: '#f6e4d8',
+  },
 };
 
 // 匾额文字叠加：文字不直接画进 1× 像素精灵（9px 字在精灵里先糊成灰块，再被 1.5×/高分屏放大成马赛克），
@@ -232,6 +269,27 @@ function npcSkinSprites(skin, ov) {
   return NPC_SPR_CACHE[skin];
 }
 
+// 怪物精灵全局共享缓存（v0.37.0）：精修后每只怪物上千块矩形，而怪物画师与地图无关——
+// 只画一次，不再随每张地图各画一遍（否则切一张图就把 10 只怪物重描一遍）
+let MONSTER_SPR = null;
+function monsterSprites() {
+  if (MONSTER_SPR) return MONSTER_SPR;
+  const M = {};
+  M.treant = makeSprite(normalize(paintTreant(), 26, 72));
+  M.wildDog = makeSprite(normalize(paintWildDog(), 28, 36));
+  M.bandit = makeSprite(normalize(paintBandit(), 22, 96));
+  M.shanxiao = makeSprite(normalize(paintShanXiao(), 20, 60));
+  M.spider = makeSprite(normalize(paintSpider(), 24, 36));
+  M.turtle = makeSprite(normalize(paintTurtle(), 26, 36));
+  M.monkey = makeSprite(normalize(paintMonkey(), 20, 48));
+  M.stoneMonkey = makeSprite(normalize(paintStoneMonkey(), 22, 96));
+  M.monkeyKing = makeSprite(normalize(paintMonkeyKing(), 26, 72));
+  // 神兽守护（不出现在野外，默认赠予）：神龙（8× 网格 288×208，锚点底边中点）
+  M.jiaolong = makeSprite(normalize(paintShenLong8x(), 144, 208));   // 横构图：底边中点（8× 网格 288×208）
+  MONSTER_SPR = M;
+  return M;
+}
+
 // 全量精灵缓存（每个地图构建一次）
 export function buildSprites(world, heroLook = null) {
   const S = { hero: {}, pet: {}, npc: {}, tiles: {}, buildings: {}, decor: {}, monsters: {}, gates: {} };
@@ -263,6 +321,10 @@ export function buildSprites(world, heroLook = null) {
   S.tiles.sandRoad = [0, 1].map(i => makeTileSprite(paintSandRoadTile(91 + i * 7)));
   S.tiles.rock = [0, 1, 2, 3].map(i => makeTileSprite(paintRockTile(71 + i * 37)));
   S.tiles.trail = [0, 1].map(i => makeTileSprite(paintTrailTile(91 + i * 61)));
+  // v0.38.0 东海龙宫：海床 / 珠玉地 / 珊瑚礁壁
+  S.tiles.seabed = [0, 1, 2, 3].map(i => makeTileSprite(paintSeabedTile(17 + i * 43)));
+  S.tiles.pearl = [0, 1].map(i => makeTileSprite(paintPearlTile(3 + i * 31)));
+  S.tiles.coral = [0, 1, 2, 3].map(i => makeTileSprite(paintCoralTile(23 + i * 37)));
   S.tiles.imperial = [0, 1].map(i => makeTileSprite(paintImperialTile(7 + i * 31)));
   S.tiles.redwallA = makeTileSprite(paintRedWallTile(3, 'a'));
   S.tiles.redwallB = makeTileSprite(paintRedWallTile(9, 'b'));
@@ -275,6 +337,8 @@ export function buildSprites(world, heroLook = null) {
   S.tiles.bridgeE = {};
   S.tiles.rockE = {};
   S.tiles.trailE = {};
+  S.tiles.pearlE = {};
+  S.tiles.coralE = {};
 
   // —— 建筑 ——
   const ART = {
@@ -291,7 +355,7 @@ export function buildSprites(world, heroLook = null) {
     if (b.art && ART[b.art]) {
       const A = ART[b.art];
       const ax0 = A.ax != null ? A.ax : A.W / 2;      // 正面中线（斜俯视建筑正面略偏左）
-      const norm = normalize(A.paint(), ax0, A.H);
+      const norm = normalize(b.tint === 'sea' ? seaRecolor(A.paint()) : A.paint(), ax0, A.H);
       const cv = makeSprite(norm);
       const plq = A.plaque ? { ...A.plaque, text: b.sign || A.plaque.text } : null;
       addPlaque(cv, norm, ax0 * 2, A.H - (A.padY || 0), plq, A.color || '#3a2c12');
@@ -300,7 +364,7 @@ export function buildSprites(world, heroLook = null) {
     }
     const wallH = b.bh * TILE - 20;
     const cfg = { w: b.bw * TILE, h: wallH, roofH: b.roofH, sign: b.sign, id: b.id, tiers: b.tiers, seed: b.bx * 31 + b.by * 17 };
-    const rs = paintBuilding(cfg);
+    const rs = b.tint === 'sea' ? seaRecolor(paintBuilding(cfg)) : paintBuilding(cfg);
     // 建筑底边（含贴地阴影）对齐地块底边：以画师实际最低点作为锚点 y
     let maxY = 0;
     for (const r of rs) maxY = Math.max(maxY, r.y + r.h);
@@ -375,19 +439,17 @@ export function buildSprites(world, heroLook = null) {
   S.decor.boat = makeSprite(normalize(paintBoat(), 28, 28));
   S.decor.cave = makeSprite(normalize(paintCaveHole(), 8, 11));
   S.decor.boulder = [0, 1, 2].map(i => makeSprite(normalize(paintBoulder(23 + i * 29), 7, 10)));
+  // —— 东海龙宫（v0.38.0）：珊瑚 6 种 / 海草 4 帧摆动 / 珠贝 / 海星 / 海胆 / 夜明珠柱 / 海眼旋涡 4 帧 ——
+  S.decor.coral = Array.from({ length: SEA_CORAL_KINDS }, (_, i) => makeSprite(normalize(paintCoral(i), 9, 23)));
+  S.decor.seaweed = Array.from({ length: SEA_FRAMES }, (_, f) => makeSprite(normalize(paintSeaweed(1, f), 8, 30)));
+  S.decor.clam = makeSprite(normalize(paintClam(), 7, 10));
+  S.decor.starfish = [0, 1].map(i => makeSprite(normalize(paintStarfish(i), 4, 9)));
+  S.decor.urchin = makeSprite(normalize(paintUrchin(), 4, 8));
+  S.decor.pearllamp = makeSprite(normalize(paintPearlLamp(), 6, 40));
+  S.decor.whirlpool = Array.from({ length: SEA_FRAMES }, (_, f) => makeTileSprite(paintWhirlpool(f)));
   S.ground = { compass: makeSprite(normalize(paintCompass(), 24, 24)) };
-  // 战斗怪物精灵
-  S.monsters.treant = makeSprite(normalize(paintTreant(), 26, 72));
-  S.monsters.wildDog = makeSprite(normalize(paintWildDog(), 28, 36));
-  S.monsters.bandit = makeSprite(normalize(paintBandit(), 22, 96));
-  S.monsters.shanxiao = makeSprite(normalize(paintShanXiao(), 20, 60));
-  S.monsters.spider = makeSprite(normalize(paintSpider(), 24, 36));
-  S.monsters.turtle = makeSprite(normalize(paintTurtle(), 26, 36));
-  S.monsters.monkey = makeSprite(normalize(paintMonkey(), 20, 48));
-  S.monsters.stoneMonkey = makeSprite(normalize(paintStoneMonkey(), 22, 96));
-  S.monsters.monkeyKing = makeSprite(normalize(paintMonkeyKing(), 26, 72));
-  // 神兽守护（不出现在野外，默认赠予）：神龙（8× 网格 288×208，锚点底边中点）
-  S.monsters.jiaolong = makeSprite(normalize(paintShenLong8x(), 144, 208));   // 横构图：底边中点（8× 网格 288×208）
+  // 战斗怪物精灵（v0.37.0：全局共享缓存，见 monsterSprites）
+  S.monsters = monsterSprites();
   return S;
 }
 
@@ -405,6 +467,11 @@ function grassMask(world, tx, ty) {
 }
 function edgesFromMask(m) {
   return { n: !!(m & 1), e: !!(m & 2), s: !!(m & 4), w: !!(m & 8) };
+}
+// 邻接「非珠玉地」的方向掩码（水晶宫珠玉地到海床 / 大道的过渡边；画布外不算）
+function seabedMask(world, tx, ty) {
+  const other = (x, y) => { const n = neighborTile(world, x, y); return n !== T_PEARL && n !== -1; };
+  return (other(tx, ty - 1) ? 1 : 0) | (other(tx + 1, ty) ? 2 : 0) | (other(tx, ty + 1) ? 4 : 0) | (other(tx - 1, ty) ? 8 : 0);
 }
 function pickTile(S, world, tx, ty, time = 0) {
   const t = world.tiles[ty * world.w + tx];
@@ -468,6 +535,25 @@ function pickTile(S, world, tx, ty, time = 0) {
       if (!S.tiles.bridgeE[key]) S.tiles.bridgeE[key] = makeTileSprite(paintBridgeTile(77, { railN, railS }));
       return S.tiles.bridgeE[key];
     }
+    case T_SEABED: return S.tiles.seabed[(tx * 7 + ty * 13) & 3];
+    case T_PEARL: {
+      const vi = (tx + ty) & 1;
+      const m = seabedMask(world, tx, ty);
+      if (!m) return S.tiles.pearl[vi];
+      const key = m + '_' + vi;
+      if (!S.tiles.pearlE[key]) S.tiles.pearlE[key] = makeTileSprite(paintPearlTile(3 + vi * 31, edgesFromMask(m)));
+      return S.tiles.pearlE[key];
+    }
+    case T_CORAL: {
+      // 礁壁靠海床的一侧描出受光 / 背光边
+      const vi = (tx * 5 + ty * 11) % 4;
+      const other = (x, y) => { const n = neighborTile(world, x, y); return n !== T_CORAL && n !== -1; };
+      const m = (other(tx, ty - 1) ? 1 : 0) | (other(tx + 1, ty) ? 2 : 0) | (other(tx, ty + 1) ? 4 : 0) | (other(tx - 1, ty) ? 8 : 0);
+      if (!m) return S.tiles.coral[vi];
+      const key = m + '_' + vi;
+      if (!S.tiles.coralE[key]) S.tiles.coralE[key] = makeTileSprite(paintCoralTile(23 + vi * 37, edgesFromMask(m)));
+      return S.tiles.coralE[key];
+    }
     case T_CROWN: return ((tx + ty) & 1) === 0 ? S.tiles.crownA : S.tiles.crownB;
     case T_BASE: return S.tiles.base;
     case T_GATE: return S.tiles.gate;
@@ -507,6 +593,14 @@ export function drawWorld(ctx, G) {
   for (const gd of world.groundDecors || []) {
     const cv = S.ground && S.ground[gd.kind];
     if (cv) ctx.drawImage(cv, wx(gd.x - cv.width / 2), wy(gd.y - cv.height / 2));
+  }
+  // 1.55) 海眼旋涡（铺在水面上的动画地饰；东海龙宫 / 长安东郊）
+  if (S.decor.whirlpool) {
+    for (const d of world.decors) {
+      if (d.kind !== 'whirlpool') continue;
+      const fr = Math.floor((G.time || 0) * 5 + d.x * 0.7 + d.y * 1.3) % S.decor.whirlpool.length;
+      ctx.drawImage(S.decor.whirlpool[fr], q(d.x * TILE) - cam.x, q(d.y * TILE) - cam.y);
+    }
   }
 
   // 1.8) 前置建筑层：城门楼 / 朱雀门 / 朱雀牌坊（角色始终绘制其上，可从门洞牌坊下穿行）
@@ -623,6 +717,27 @@ export function drawWorld(ctx, G) {
       case 'reed':
         ents.push({ y: py, draw: () => drawAnchored(ctx, S.decor.reed, px, py, cam) });
         break;
+      // —— 东海龙宫（v0.38.0）——
+      case 'coral':
+        ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 7, 0.24); drawAnchored(ctx, S.decor.coral[(d.seed || 0) % S.decor.coral.length], px, py, cam); } });
+        break;
+      case 'seaweed': {
+        const fr = Math.floor((G.time || 0) * 2.2 + (d.seed || 0) * 0.37) % S.decor.seaweed.length;
+        ents.push({ y: py, draw: () => drawAnchored(ctx, S.decor.seaweed[fr], px, py, cam) });
+        break;
+      }
+      case 'clam':
+        ents.push({ y: py - 3, draw: () => ctx.drawImage(S.decor.clam, wx(d.x * TILE + 1), wy(d.y * TILE + 6)) });
+        break;
+      case 'starfish':
+        ents.push({ y: py - 4, draw: () => ctx.drawImage(S.decor.starfish[(d.seed || 0) % 2], wx(d.x * TILE + 4), wy(d.y * TILE + 7)) });
+        break;
+      case 'urchin':
+        ents.push({ y: py - 3, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 4, 0.26); ctx.drawImage(S.decor.urchin, wx(d.x * TILE + 4), wy(d.y * TILE + 8)); } });
+        break;
+      case 'pearllamp':
+        ents.push({ y: py, draw: () => { drawShadow(ctx, px - cam.x, py - cam.y, 6, 0.28); drawAnchored(ctx, S.decor.pearllamp, px, py, cam); } });
+        break;
       case 'flower':
         ents.push({ y: py - 4, draw: () => {
           const seed = d.seed != null ? d.seed : (d.x * 57 + d.y * 131);
@@ -687,15 +802,15 @@ export function drawWorld(ctx, G) {
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (const d of world.decors) {
-    if (d.kind !== 'lantern' && d.kind !== 'stonelamp') continue;
-    const isLamp = d.kind === 'lantern';
-    const lx = d.x * TILE + 8 - cam.x, ly = (d.y + 1) * TILE - (isLamp ? 40 : 24) - cam.y;
+    if (d.kind !== 'lantern' && d.kind !== 'stonelamp' && d.kind !== 'pearllamp') continue;
+    const isLamp = d.kind === 'lantern', isPearl = d.kind === 'pearllamp';
+    const lx = d.x * TILE + 8 - cam.x, ly = (d.y + 1) * TILE - (isLamp ? 40 : isPearl ? 29 : 24) - cam.y;
     if (lx < -36 || lx > viewW + 36 || ly < -36 || ly > viewH + 36) continue;
     const pulse = (0.72 + 0.28 * Math.sin((G.time || 0) * 2.6 + d.x * 1.7)) * (G.dayGlow || 1);
-    const rad = isLamp ? 26 : 18;
+    const rad = isLamp ? 26 : isPearl ? 20 : 18;
     const g = ctx.createRadialGradient(lx, ly, 2, lx, ly, rad);
-    g.addColorStop(0, 'rgba(255,190,90,' + ((isLamp ? 0.32 : 0.24) * pulse).toFixed(3) + ')');
-    g.addColorStop(1, 'rgba(255,170,60,0)');
+    g.addColorStop(0, isPearl ? 'rgba(170,240,235,' + (0.30 * pulse).toFixed(3) + ')' : 'rgba(255,190,90,' + ((isLamp ? 0.32 : 0.24) * pulse).toFixed(3) + ')');
+    g.addColorStop(1, isPearl ? 'rgba(120,220,215,0)' : 'rgba(255,170,60,0)');
     ctx.fillStyle = g;
     ctx.fillRect(lx - rad, ly - rad, rad * 2, rad * 2);
   }
@@ -741,7 +856,8 @@ export function drawWorld(ctx, G) {
 
   // 2.5) 昼夜色调层（restore 后为全屏逻辑空间；世界之上、HUD 之下）
   {
-    const tint = dayTint(G.time || 0);
+    // 东海龙宫在海底：不看时辰，恒为一层幽蓝（夜明珠常亮）
+    const tint = G.world.id === 'longgong' ? { a: 0.17, rgb: [16, 60, 100], glow: 0.75 } : dayTint(G.time || 0);
     G.dayGlow = tint.glow;
     if (tint.a > 0 && tint.rgb) {
       ctx.fillStyle = `rgba(${tint.rgb.join(',')},${tint.a.toFixed(3)})`;
@@ -830,6 +946,30 @@ function drawAmbient(ctx, G, vw, vh) {
         ctx.fillStyle = `rgba(214,244,255,${(0.5 * tw).toFixed(2)})`;
         ctx.fillRect(Math.round(px), Math.round(py), 2, 1);
       }
+    }
+  } else if (G.world.id === 'longgong') {
+    // 东海龙宫：斜射的天光光柱（缓慢漂移明暗）+ 一串串上升的气泡（左右摇摆）
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 4; i++) {
+      const x = ((i * 137 + t * 3) % (vw + 160)) - 80;
+      const a = 0.05 + 0.035 * (0.5 + 0.5 * Math.sin(t * 0.5 + i * 1.9));
+      const g = ctx.createLinearGradient(x, 0, x + 90, vh);
+      g.addColorStop(0, `rgba(170,235,235,${a.toFixed(3)})`);
+      g.addColorStop(1, 'rgba(170,235,235,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(x - 14, 0); ctx.lineTo(x + 18, 0); ctx.lineTo(x + 108, vh); ctx.lineTo(x + 58, vh);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    for (let i = 0; i < 20; i++) {
+      const bx = (i * 97 + (i % 3) * 31) % vw, sp = 9 + (i % 4) * 4, ph = i * 1.7;
+      const y = vh - ((i * 53 + t * sp) % (vh + 20));
+      const x = bx + Math.sin(t * 1.6 + ph) * 4;
+      const r = i % 3 === 0 ? 2 : 1;
+      ctx.fillStyle = 'rgba(214,244,250,0.5)';
+      ctx.fillRect(Math.round(x), Math.round(y), r, r);
+      if (r === 2) { ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillRect(Math.round(x), Math.round(y), 1, 1); }
     }
   } else if (G.world.id === 'huaguo') {
     // 落叶 + 桃花瓣：9 枚，缓落 + 摆动 + 翻面

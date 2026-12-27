@@ -51,8 +51,17 @@ export const SHOPS = {
       { kind: 'item', id: '蟠桃', price: 280 },
     ],
   },
+  // v0.38.0 东海龙宫：鲛人开的丹坊，药用海底寒珠养着，比江州再便宜一档（店名要在商店面板标题的 136px 里放下）
+  longgong: {
+    name: '龙宫 · 鲛绡坊绡娘',
+    goods: [
+      { kind: 'item', id: '金创药', price: 12 },
+      { kind: 'item', id: '回魔丹', price: 9 },
+      { kind: 'item', id: '蟠桃', price: 250 },
+    ],
+  },
   mountain: {
-    name: '花果山 · 老猴贩猢狲伯',
+    name: '花果山 · 老猴贩',
     goods: [
       { kind: 'weapon', id: '寒铁重剑', price: 1200 },
       { kind: 'helmet', id: '紫金冠', price: 900 },

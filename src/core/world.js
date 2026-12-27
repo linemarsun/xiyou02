@@ -184,6 +184,13 @@ export const EAST_POOL = [
   { id: 'shanxiao', w: 2, lv: 3 },
 ];
 
+// v0.38.0 东郊唯一的要人：守着东南海眼的虾兵（大话官网交通表：长安城东「虾兵」→ 龙宫）
+export const EAST_NPCS = [
+  { name: '虾兵', tag: '龙宫', skin: 'shrimp', x: 50.5, y: 32.5, dir: 'left', travel: true,
+    dialog: ['嘿！俺是东海龙宫的虾兵，奉命看守这处海眼——潭底漩涡直下三百丈，便是水晶宫门前。',
+             '踏进潭心便算入海；怕水性不济？俺吹声海螺引你去，分文不取。'] },
+];
+
 // 地图注册表
 export const MAPS = {
   changan: { id: 'changan', name: '长安城', w: MAP_W, h: MAP_H },
@@ -544,6 +551,20 @@ function buildEastSuburb() {
     placed++;
   }
 
+  // 6) v0.38.0 海眼（通东海龙宫）：东南洼地一泓深潭，潭心漩涡直下海底，踏入即入海；虾兵在潭东守着
+  for (let y = 28; y <= 35; y++) for (let x = 42; x <= 50; x++) setTile(x, y, T_GRASS);
+  for (let i = decors.length - 1; i >= 0; i--) {
+    const d = decors[i];
+    if (d.x >= 42 && d.x <= 50 && d.y >= 28 && d.y <= 35) decors.splice(i, 1);
+  }
+  for (let y = 30; y <= 34; y++) for (let x = 43; x <= 49; x++) {
+    if (((x - 46) / 3.5) ** 2 + ((y - 32) / 2.5) ** 2 <= 1) setTile(x, y, T_WATER, true);
+  }
+  for (const [x, y] of [[45, 31], [46, 31], [45, 32], [46, 32]]) setTile(x, y, T_WATER);   // 潭心海眼：可踏入
+  for (const [x, y] of [[45, 30], [46, 30]]) setTile(x, y, T_WATER);                        // 北岸留两格宽的入水口，人才走得进海眼
+  decors.push({ kind: 'whirlpool', x: 45, y: 31 }, { kind: 'whirlpool', x: 46, y: 31 },
+              { kind: 'whirlpool', x: 45, y: 32 }, { kind: 'whirlpool', x: 46, y: 32 });
+
   return {
     id: 'east', name: '长安东郊',
     w: W, h: H, tiles, blocked,
@@ -551,7 +572,7 @@ function buildEastSuburb() {
     gates: [], palaceGate: null, archways: [],
     spawn: { x: 3.5 * TILE, y: 26.5 * TILE, dir: 'right' },
     petSpawn: { x: 5 * TILE, y: 27.5 * TILE },
-    npcs: [],
+    npcs: EAST_NPCS.map(n => ({ ...n, x: n.x * TILE, y: n.y * TILE })),
     exits: [
       // 西侧入口 → 回长安（春明门内）
       { x0: 0, y0: 24, x1: 1, y1: 28, to: 'changan', sx: 106.5 * TILE, sy: 45.5 * TILE, sdir: 'left' },
@@ -559,6 +580,8 @@ function buildEastSuburb() {
       { x0: 30, y0: 49, x1: 31, y1: 51, to: 'changan', sx: 56.5 * TILE, sy: 84.5 * TILE, sdir: 'up' },
       // 东口石径 → 江州城（石桥入城）
       { x0: 62, y0: 18, x1: 63, y1: 21, to: 'jiangzhou', sx: 6.5 * TILE, sy: 26.5 * TILE, sdir: 'right' },
+      // 东南海眼（潭心 2×2）→ 东海龙宫（蟹将身旁的海眼）
+      { x0: 45, y0: 31, x1: 46, y1: 32, to: 'longgong', sx: 7.5 * TILE, sy: 26.5 * TILE, sdir: 'right' },
     ],
     // 遇敌区（整片野外）与怪物池
     battleZones: [{ x0: 8, y0: 4, x1: W - 9, y1: H - 6 }],
@@ -663,6 +686,7 @@ export function buildWorld(mapId = 'changan') {
   if (mapId === 'aolai') return buildAolai();
   if (mapId === 'huaguo') return buildHuaguo();
   if (mapId === 'jiangzhou') return buildJiangzhou();
+  if (mapId === 'longgong') return buildLonggong();
   return buildChangAn();
 }
 
@@ -726,6 +750,9 @@ export function worldMinimapColors(world) {
         case T_SANDROAD: c = PAL.mapRoad; break;
         case T_ROCK: c = '#6e6252'; break;
         case T_TRAIL: c = '#a08a62'; break;
+        case T_SEABED: c = '#3f6f72'; break;
+        case T_PEARL: c = '#9cc4c0'; break;
+        case T_CORAL: c = '#7c3a4c'; break;
         case T_WALL: case T_CROWN: case T_BASE: c = PAL.mapWall; break;
         case T_GRASS: default: c = PAL.mapBg;
       }
@@ -735,6 +762,8 @@ export function worldMinimapColors(world) {
   for (const d of world.decors) {
     if (d.kind === 'tree') out[d.y * world.w + d.x] = '#3a5a28';
     else if (d.kind === 'rock') out[d.y * world.w + d.x] = '#7a7a72';
+    else if (d.kind === 'coral') out[d.y * world.w + d.x] = '#c8606c';
+    else if (d.kind === 'seaweed') out[d.y * world.w + d.x] = '#2e7a5c';
   }
   return out;
 }
@@ -745,6 +774,8 @@ export const AOLAI_W = 64, AOLAI_H = 52;
 export const T_SAND = 12, T_SANDROAD = 13;
 export const HUAGUO_W = 64, HUAGUO_H = 56;
 export const T_ROCK = 14, T_TRAIL = 15;
+// v0.38.0 东海龙宫：海床沙地（可行走）/ 水晶宫珠玉地 / 珊瑚礁壁（阻挡）
+export const T_SEABED = 16, T_PEARL = 17, T_CORAL = 18;
 MAPS.aolai  = { id: 'aolai',  name: '傲来国', w: AOLAI_W,  h: AOLAI_H  };
 MAPS.huaguo = { id: 'huaguo', name: '花果山', w: HUAGUO_W, h: HUAGUO_H };
 
@@ -792,6 +823,15 @@ export const TRAVEL_ROUTES = [
     where: '西门', mode: '车', arrive: '长安城东市', short: '江州驿',
     intro: '快马加鞭北上，半日便回长安东市车马行。',
     spawn: { x: 101.5 * TILE, y: 37.5 * TILE, dir: 'down' } },
+  // v0.38.0 海眼传送（虾兵 / 蟹将引路，分文不取；海眼本身也可直接踏入）
+  { id: 'toLonggong', from: 'east', npc: '虾兵', to: 'longgong', cost: 0,
+    where: '东南海眼', mode: '传送', arrive: '东海龙宫·海眼', short: '虾兵', confirmLabel: '入 海', freeText: '虾兵吹螺引路，分文不取',
+    intro: '虾兵吹响海螺，一道水光把你裹住——脚下一沉，已立在水晶宫门前的海床上。',
+    spawn: { x: 7.5 * TILE, y: 26.5 * TILE, dir: 'right' } },
+  { id: 'toEastFromLonggong', from: 'longgong', npc: '蟹将', to: 'east', cost: 0,
+    where: '海眼', mode: '传送', arrive: '长安东郊·东南海眼', short: '蟹将', freeText: '蟹将引路，分文不取',
+    intro: '蟹将双钳一合，水光冲天——眨眼间你已站在长安城东那泓深潭的北岸。',
+    spawn: { x: 46.5 * TILE, y: 28.5 * TILE, dir: 'down' } },
 ];
 
 export function routeForNpc(name) {
@@ -802,8 +842,11 @@ export function routeForNpc(name) {
 export function resolveTravel(hero, route) {
   if (!route) return { ok: false, msg: '没有这条航线。' };
   if (hero.gold < route.cost) return { ok: false, msg: `盘缠不够，坐${route.mode || '车'}去${(MAPS[route.to] && MAPS[route.to].name) || route.to}要 ${route.cost} 文。` };
-  hero.gold -= route.cost;
-  return { ok: true, msg: `付了 ${route.cost} 文船资。` };
+  if (route.cost > 0) {
+    hero.gold -= route.cost;
+    return { ok: true, msg: `付了 ${route.cost} 文船资。` };
+  }
+  return { ok: true, msg: route.freeMsg || `${route.npc}引路，分文不取。` };   // 海眼传送：不收钱
 }
 
 const AO_LAI_NPCS = [
@@ -990,12 +1033,14 @@ export const JIANGZHOU_NPCS = [
              '芦苇里蛤蟆精多得是，走夜路可得留神脚下。'] },
 ];
 
-// 各地 NPC 数据表（tile 坐标；舆图要人标注按地图取表，东郊野外无 NPC）
+// 各地 NPC 数据表（tile 坐标；舆图要人标注按地图取表，东郊野外只有守海眼的虾兵）
 export function npcsOfMap(mapId) {
   if (mapId === 'changan') return CHANGAN_NPCS;
+  if (mapId === 'east') return EAST_NPCS;
   if (mapId === 'aolai') return AO_LAI_NPCS;
   if (mapId === 'huaguo') return HUAGUO_NPCS;
   if (mapId === 'jiangzhou') return JIANGZHOU_NPCS;
+  if (mapId === 'longgong') return LONGGONG_NPCS;
   return [];
 }
 
@@ -1139,5 +1184,179 @@ function buildJiangzhou() {
     petSpawn: { x: 7.5 * TILE, y: 27.5 * TILE },
     battleZones: [{ x0: 43, y0: 3, x1: 68, y1: 48 }],
     monsterPool: JIANGZHOU_POOL,
+  };
+}
+
+/* ================= v0.38.0 东海龙宫（海底 · 水晶宫） ================= */
+// 入口按大话官网交通表：长安城东「虾兵」→ 龙宫；龙宫「蟹将」→ 长安城东。龙宫掌门东海龙王（仙族·水系）在此收徒
+
+export const LONGGONG_W = 72, LONGGONG_H = 52;
+MAPS.longgong = { id: 'longgong', name: '东海龙宫', w: LONGGONG_W, h: LONGGONG_H };
+
+// 龙宫外海床的怪物池（比江州苇荡再高一档：八九级海物）
+export const LONGGONG_POOL = [
+  { id: 'seaWorm', w: 5, lv: 8 },
+  { id: 'toad',    w: 4, lv: 9 },
+  { id: 'turtle',  w: 4, lv: 10 },
+];
+
+// 龙宫 NPC：蟹将（回长安东郊）/ 东海龙王（掌门，可拜师）/ 龟丞相 / 巡海夜叉 / 鲛人 / 客栈
+export const LONGGONG_NPCS = [
+  { name: '蟹将', tag: '长安东郊', skin: 'crab', x: 7.5, y: 24.5, dir: 'down', travel: true,
+    dialog: ['蟹将是也！这处海眼往上是长安城东南的深潭，一步便到。',
+             '要回去？俺送你——不收钱，龙宫的规矩。'] },
+  { name: '东海龙王', tag: '龙宫掌门', skin: 'dragonking', x: 36.5, y: 21.5, dir: 'down', sectMaster: 'longgong',
+    dialog: ['朕乃东海龙王，执掌四海潮汐。水晶宫珠光千里，尔有胆识，才走得进来。',
+             '仙族弟子若愿修习本门「水系」法术，朕亲传之；已是本门弟子，差事也在这里领。'] },
+  { name: '龟丞相', tag: '丞相', skin: 'turtlemin', x: 30.5, y: 21.5, dir: 'down', quest: 'lgWorm',
+    dialog: ['老臣执掌龙宫文书，兼看海藻田。近来海毛虫成群啃藻，藻田眼见要荒，大王日日催问。',
+             '少侠替老臣清掉三条海毛虫，龙宫自有谢仪。'] },
+  { name: '巡海夜叉', tag: '夜叉', skin: 'yaksha', x: 36.5, y: 30.5, dir: 'up', quest: 'lgTurtle',
+    dialog: ['夜叉巡海，潮口却叫几只成精的老鼋堵了，潮汐不通，整座龙宫都憋闷！',
+             '少侠替我收拾三只老鼋，夜叉记你一功！'] },
+  { name: '鲛人·绡娘', tag: '鲛绡坊', skin: 'jiaoren', x: 42.5, y: 26.5, dir: 'down', shop: 'longgong',
+    dialog: ['鲛绡坊的丹药都用海底寒珠养着，回魔丹比岸上便宜，蟠桃也是龙园里摘的。',
+             '出门在外多备几瓶——海床上的海物比岸上的凶得多。'] },
+  { name: '安海居·鲍掌柜', tag: '客栈', skin: 'merchant', x: 29.5, y: 32.5, dir: 'down', inn: true,
+    dialog: ['安海居临着珊瑚林，夜里有潮声催眠，睡一觉气血法力全回满。',
+             '只是战败的人一律被抬回长安客栈——到时候再找东郊的虾兵吹螺送你回来便是。'] },
+];
+
+function buildLonggong() {
+  const W = LONGGONG_W, H = LONGGONG_H;
+  const { tiles, blocked, setTile, blockAt } = makeGrid(W, H);
+  const decors = [];
+  const fill = (x0, y0, x1, y1, t, solid = false) => {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) setTile(x, y, t, solid);
+  };
+  const blob = (cx, cy, rx, ry, t, solid = true) => {
+    for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
+      if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1) setTile(x, y, t, solid);
+    }
+  };
+
+  // 1) 海床底 → 深海外缘（2 圈，阻挡）
+  tiles.fill(T_SEABED);
+  fill(0, 0, W - 1, 1, T_WATER, true);
+  fill(0, H - 2, W - 1, H - 1, T_WATER, true);
+  fill(0, 1, 1, H - 2, T_WATER, true);
+  fill(W - 2, 1, W - 1, H - 2, T_WATER, true);
+
+  // 2) 西侧海眼（回长安东郊）：3×4 水潭，潭心 2×2 可踏入；入海大道通到水晶宫西门
+  fill(3, 24, 5, 27, T_WATER, true);
+  for (const [x, y] of [[4, 25], [5, 25], [4, 26], [5, 26]]) { setTile(x, y, T_WATER); decors.push({ kind: 'whirlpool', x, y }); }
+  fill(6, 26, 23, 27, T_SANDROAD);
+
+  // 3) 水晶宫：珊瑚礁围墙（x24–48 · y12–36）内铺珠玉地；西 / 南 / 东三座宫门敞开，门外接大道
+  fill(24, 12, 48, 36, T_PEARL);
+  fill(24, 12, 48, 12, T_CORAL, true); fill(24, 36, 48, 36, T_CORAL, true);
+  fill(24, 12, 24, 36, T_CORAL, true); fill(48, 12, 48, 36, T_CORAL, true);
+  fill(24, 26, 24, 27, T_PEARL); fill(35, 36, 37, 36, T_PEARL); fill(48, 26, 48, 27, T_PEARL);
+  fill(35, 37, 37, 41, T_SANDROAD);
+  fill(49, 26, 51, 27, T_SANDROAD);
+
+  // 4) 东侧海沟（深海，阻挡）自北向南蜿蜒一条，两座珠桥横跨
+  for (let y = 12; y < 46; y++) {
+    const cx = 54 + Math.round(Math.sin(y * 0.35) * 1.6);
+    setTile(cx, y, T_WATER, true); setTile(cx + 1, y, T_WATER, true);
+  }
+  fill(51, 26, 58, 27, T_BRIDGE);
+  fill(52, 40, 60, 41, T_BRIDGE);
+
+  // 5) 珊瑚礁群（阻挡）：北岸一长列，西 / 南散礁，海沟以东一大片
+  const REEFS = [
+    [12, 8, 4, 2.2], [24, 8.5, 5, 2], [40, 7, 4, 2.2], [46, 9.5, 3, 1.5], [62, 7, 5, 2.5],
+    [11, 16, 2.5, 3], [17, 33, 3, 2], [12, 41, 4, 2.5], [8, 46, 3, 1.5],
+    [27, 44, 4, 2], [44, 45, 4, 2], [26, 40, 3, 1.6],
+    [58, 16, 3, 2.5], [64, 22, 4, 3], [60, 33, 3, 3], [66, 40, 3, 2.5], [58, 47, 4, 1.6],
+  ];
+  for (const [cx, cy, rx, ry] of REEFS) blob(cx, cy, rx, ry, T_CORAL, true);
+
+  // 6) 宫内建筑（海底配色 tint:'sea'——朱红柱墙转青玉、褐木转深海蓝、米白墙转珍珠白，金饰保留）
+  const BUILDINGS_LG = [
+    { id: 'lg_palace', name: '水晶宫', sign: '水晶宫', bx: 29, by: 13, bw: 14, bh: 6, roofH: 16, art: 'palace', tint: 'sea' },
+    { id: 'lg_coral',  name: '珊瑚殿', sign: '珊瑚殿', bx: 26, by: 22, bw: 8,  bh: 4, roofH: 14, art: 'temple',  tint: 'sea' },
+    { id: 'lg_silk',   name: '鲛绡坊', sign: '鲛绡坊', bx: 40, by: 22, bw: 6,  bh: 4, roofH: 12, tiers: 2,   tint: 'sea' },
+    { id: 'lg_inn',    name: '安海居', sign: '安海居', bx: 26, by: 28, bw: 7,  bh: 4, roofH: 12, art: 'inn',    tint: 'sea' },
+    { id: 'lg_pav_n',  name: '听涛亭', sign: '',         bx: 44, by: 13, bw: 3,  bh: 3, roofH: 10, art: 'pavilion', tint: 'sea' },
+    { id: 'lg_pav_s',  name: '望海亭', sign: '',         bx: 44, by: 33, bw: 3,  bh: 3, roofH: 10, art: 'pavilion', tint: 'sea' },
+  ];
+  for (const b of BUILDINGS_LG) {
+    for (let y = b.by; y < b.by + b.bh; y++) for (let x = b.bx; x < b.bx + b.bw; x++) setTile(x, y, T_PEARL, true);
+  }
+
+  // 7) 装饰：入海大道的夜明珠柱 / 宫中珠贝星鱼与珊瑚 / 海床上的海床花草（礁边珊瑚、海草丛）
+  const D = [
+    ['pearllamp', 10, 25], ['pearllamp', 10, 28], ['pearllamp', 15, 25], ['pearllamp', 15, 28], ['pearllamp', 21, 25], ['pearllamp', 21, 28],
+    ['seaweed', 9, 21, { seed: 3 }], ['seaweed', 19, 21, { seed: 5 }], ['coral', 13, 31], ['clam', 11, 30], ['starfish', 18, 24, { seed: 2 }],
+    // 水晶宫中轴两侧
+    ['pearllamp', 34, 20], ['pearllamp', 39, 20], ['pearllamp', 34, 24], ['pearllamp', 39, 24],
+    ['pearllamp', 34, 28], ['pearllamp', 39, 28], ['pearllamp', 34, 33], ['pearllamp', 39, 33],
+    ['coral', 25, 20, { seed: 11 }], ['coral', 46, 20, { seed: 13 }], ['coral', 25, 34, { seed: 17 }], ['coral', 46, 31, { seed: 19 }],
+    ['clam', 27, 27], ['clam', 44, 27], ['starfish', 32, 20, { seed: 1 }], ['starfish', 40, 30, { seed: 3 }],
+    ['clam', 33, 35], ['clam', 40, 35], ['starfish', 30, 27, { seed: 5 }], ['clam', 43, 21],
+    // 南门外 / 东门外
+    ['pearllamp', 34, 38], ['pearllamp', 38, 38], ['coral', 32, 39, { seed: 23 }], ['coral', 40, 39, { seed: 29 }],
+    ['seaweed', 50, 24, { seed: 7 }], ['seaweed', 50, 29, { seed: 11 }], ['starfish', 50, 30, { seed: 7 }],
+  ];
+  const NON_BLOCKING = new Set(['starfish', 'clam', 'urchin', 'whirlpool']);
+  for (const [kind, x, y, extra] of D) {
+    decors.push({ kind, x, y, ...(extra || {}) });
+    if (!NON_BLOCKING.has(kind)) blockAt(x, y);
+  }
+
+  // 8) 海床散布（确定性）：礁石边上长珊瑚，空旷处丛生海草，零星珠贝 / 海星 / 海胆；避开大道 / 海眼 / 宫城 / 装饰
+  {
+    const rng = seeded(20261227);
+    const taken = new Set(decors.map(d => d.x + ',' + d.y));
+    const onPath = (x, y) => { const t = tiles[y * W + x]; return t === T_SANDROAD || t === T_BRIDGE || t === T_WATER; };
+    const nearReef = (x, y) => {
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx >= 0 && yy >= 0 && xx < W && yy < H && tiles[yy * W + xx] === T_CORAL) return true;
+      }
+      return false;
+    };
+    let corals = 0, weeds = 0, sprinkles = 0, guard = 0;
+    while ((corals < 46 || weeds < 40 || sprinkles < 40) && guard < 6000) {
+      guard++;
+      const x = 2 + Math.floor(rng() * (W - 4)), y = 2 + Math.floor(rng() * (H - 4));
+      if (x >= 23 && x <= 49 && y >= 11 && y <= 37) continue;                   // 宫城及墙外一圈留白
+      if (blocked[y * W + x] || onPath(x, y) || taken.has(x + ',' + y)) continue;
+      if (x >= 2 && x <= 8 && y >= 23 && y <= 29) continue;                     // 海眼与蟹将身旁留空
+      const reef = nearReef(x, y);
+      if (reef && corals < 46) { decors.push({ kind: 'coral', x, y, seed: 100 + corals }); blockAt(x, y); corals++; }
+      else if (!reef && weeds < 40 && rng() < 0.6) { decors.push({ kind: 'seaweed', x, y, seed: 200 + weeds }); blockAt(x, y); weeds++; }
+      else if (sprinkles < 40) {
+        const kind = ['clam', 'starfish', 'urchin'][sprinkles % 3];
+        decors.push({ kind, x, y, seed: 300 + sprinkles });
+        if (kind === 'urchin') blockAt(x, y);
+        sprinkles++;
+      } else continue;
+      taken.add(x + ',' + y);
+    }
+  }
+
+  return {
+    id: 'longgong', name: '东海龙宫',
+    w: W, h: H, tiles, blocked,
+    buildings: BUILDINGS_LG, arena: null, decors,
+    gates: [], palaceGate: null, archways: [],
+    groundDecors: [],
+    exits: [
+      // 西侧海眼（潭心 2×2）→ 长安东郊东南深潭北岸
+      { x0: 4, y0: 25, x1: 5, y1: 26, to: 'east', sx: 46.5 * TILE, sy: 28.5 * TILE, sdir: 'down' },
+    ],
+    npcs: LONGGONG_NPCS.map(n => ({ ...n, x: n.x * TILE, y: n.y * TILE })),
+    spawn: { x: 7.5 * TILE, y: 26.5 * TILE, dir: 'right' },
+    petSpawn: { x: 6.5 * TILE, y: 27.5 * TILE },
+    // 遇敌区：宫墙之外的海床五片（北 / 南两横带，西岸北 / 南两块，东侧一片）；
+    // 海眼登陆处与入海大道（x2–23 · y24–28）不遇敌——三级仙族弟子入海拜师，路上不会撞上八九级海物
+    battleZones: [
+      { x0: 10, y0: 2, x1: 70, y1: 11 }, { x0: 10, y0: 37, x1: 70, y1: 49 },
+      { x0: 2, y0: 12, x1: 23, y1: 23 }, { x0: 2, y0: 29, x1: 23, y1: 36 },
+      { x0: 49, y0: 12, x1: 70, y1: 36 },
+    ],
+    monsterPool: LONGGONG_POOL,
   };
 }

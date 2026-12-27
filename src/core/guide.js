@@ -9,7 +9,7 @@ import { SHOPS } from './shop.js';
 import { GEAR_KINDS, FORGE_CAP, forgeCost, equipLoot, makeGear } from './gear.js';
 import {
   CHANGAN_NPCS, HUAGUO_NPCS, EAST_POOL, AOLAI_POOL, HUAGUO_POOL, MAPS, TRAVEL_ROUTES,
-  JIANGZHOU_POOL, JIANGZHOU_NPCS,
+  JIANGZHOU_POOL, JIANGZHOU_NPCS, LONGGONG_POOL, LONGGONG_NPCS,
 } from './world.js';
 import { PAWN_SELL_RATE, PAWN_SLOTS, DEFEAT_LOSS, innCost } from './economy.js';
 import { JOIN_LV, POINTS_INITIAL, POINTS_PER_LEVEL, SECTS, RACES, RACE_ORDER } from './sect.js';
@@ -98,11 +98,12 @@ const ZONES = [
   { name: '傲来国', pool: AOLAI_POOL, npcs: [] },
   { name: '花果山', pool: HUAGUO_POOL, npcs: HUAGUO_NPCS },
   { name: '江州城', pool: JIANGZHOU_POOL, npcs: JIANGZHOU_NPCS },
+  { name: '东海龙宫', pool: LONGGONG_POOL, npcs: LONGGONG_NPCS },
 ];
 // 山贼钱袋（rollLoot 内写死 15 + floor(rng×20)，回归用 rollLoot 实跑校验）
 export const BANDIT_PURSE = { min: 15, max: 34 };
 
-const shopNpc = id => CHANGAN_NPCS.find(n => n.shop === id) || HUAGUO_NPCS.find(n => n.shop === id) || JIANGZHOU_NPCS.find(n => n.shop === id) || null;
+const shopNpc = id => CHANGAN_NPCS.find(n => n.shop === id) || HUAGUO_NPCS.find(n => n.shop === id) || JIANGZHOU_NPCS.find(n => n.shop === id) || LONGGONG_NPCS.find(n => n.shop === id) || null;
 const gearDropsOf = id => (DROP_TABLE[id] || []).filter(d => d.kind === 'gear');
 const mustItemsOf = id => (DROP_TABLE[id] || []).filter(d => d.kind === 'item' && d.w >= 100).map(d => d.id);
 const priceText = its => its.map(it => `${it.id} ${it.price}`).join(' · ');
@@ -220,8 +221,15 @@ function equipPages() {
           ]),
           ...(z.again.length ? [{ row: [['另有', 'dim'], [`${z.again.map(a => a.name).join('、')}：掉落同${z.again[0].zone}`]], x: DROP_X }] : []),
         ]),
-        // 没有新掉落的猎区（如江州城）并作一行，免得掉落页溢出
-        ...drops.filter(z => !z.fresh.length && z.again.length).map(z => ({ t: `${z.name}：${z.again.map(a => a.name).join('、')} 掉落同${z.again[0].zone}。`, c: 'dim' })),
+        // 没有新掉落的猎区（江州城、东海龙宫这类）并作一行，免得掉落页溢出
+        ...(() => {
+          const zs = drops.filter(z => !z.fresh.length && z.again.length);
+          if (!zs.length) return [];
+          const one = zs.length === 1;
+          return [{ t: one
+            ? `${zs[0].name}：${zs[0].again.map(a => a.name).join('、')} 掉落同${zs[0].again[0].zone}。`
+            : `${zs.map(z => z.name).join('、')}出没的怪物掉落装备同前（见上）。`, c: 'dim' }];
+        })(),
         { t: `${drops.flatMap(z => z.none).join('、')}只掉药品，不掉装备。`, c: 'dim' },
       ],
     },
@@ -347,7 +355,7 @@ function buildPages() {
       { h: '师门差事与任务' },
       { t: `已拜师的弟子在师门传送仙处领差事（${Object.values(SECT_TASK_KIND).map(k => k.name).join(' / ')}），每日 ${SECT_DAILY_LIMIT} 件，连续完成每 ${SECT_BONUS_EVERY} 件另有嘉奖。` },
       { t: `任务找 NPC 交谈接取（如${QUESTS[0].giver}）；点任务追踪栏自动寻路指引。` },
-      { t: '车船与江州城、大雁塔，见后两页。', c: 'dim' },
+      { t: '车船与江州城、东海龙宫、大雁塔，见后三页。', c: 'dim' },
     ],
   });
 
@@ -357,7 +365,7 @@ function buildPages() {
     tab: 'daily', title: '江州城 · 烟雨江南',
     blocks: [
       { h: '出远门（车船）' },
-      ...TRAVEL_ROUTES.map(r => {
+      ...TRAVEL_ROUTES.filter(r => r.cost > 0).map(r => {
         const seg = r.npc.includes('·') ? r.npc.split('·') : [r.npc, ''];
         const label = seg[1] ? `${seg[1]}（${r.where}）` : `${seg[0]}（${r.where}）`;
         return { row: [[r.short || seg[0]], [`${label}：${r.cost} 文坐${r.mode}去${MAPS[r.to].name}`]], x: CMD_X };
@@ -370,6 +378,24 @@ function buildPages() {
       { h: '苇荡猎场（城东石桥外）' },
       { t: `苇荡出没：${JIANGZHOU_POOL.map(m => `${MONSTERS[m.id].name} Lv.${m.lv}`).join(' · ')}，等级高于花果山。` },
       { t: '江州府衙与渔婆各有一件差事，接取指引与长安一般便利。', c: 'dim' },
+    ],
+  });
+
+  // —— 日常 · 东海龙宫（v0.38.0）：入海方式 / 水晶宫去处 / 海床猎场（同源取自 TRAVEL_ROUTES / SHOPS / LONGGONG_POOL / SECTS） ——
+  const lgShop = SHOPS.longgong.goods.filter(g => g.kind === 'item');
+  const lgIn = TRAVEL_ROUTES.find(r => r.to === 'longgong'), lgOut = TRAVEL_ROUTES.find(r => r.from === 'longgong');
+  pages.push({
+    tab: 'daily', title: '东海龙宫 · 水晶宫',
+    blocks: [
+      { h: '入海' },
+      { t: `长安东郊东南有一泓深潭，潭心海眼下通龙宫，踏入即到；${lgIn.npc}在潭边吹螺引路，${lgOut.npc}在龙宫海眼旁送你回${MAPS[lgOut.to].name}，都不收钱。` },
+      { h: '水晶宫' },
+      { row: [['鲛绡坊'], [priceText(lgShop) + '（比江州便宜）', 'gold']], x: CMD_X },
+      { row: [['客栈'], ['安海居：回满气血法力并睡到卯时']], x: CMD_X },
+      { t: `东海龙王是${SECTS.longgong.name}掌门：仙族弟子修到 ${JOIN_LV} 级可在此拜师（${SECTS.longgong.tag}法术）；已是本门弟子，差事也在这里领。` },
+      { h: '海床猎场（宫墙之外）' },
+      { t: `海床出没：${LONGGONG_POOL.map(m => `${MONSTERS[m.id].name} Lv.${m.lv}`).join(' · ')}，等级高于江州苇荡；海眼登陆处与入海大道不遇敌。` },
+      { t: '龟丞相与巡海夜叉各有一件差事；战败仍在长安客栈醒来。', c: 'dim' },
     ],
   });
 

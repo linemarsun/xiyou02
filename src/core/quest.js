@@ -92,6 +92,29 @@ export const QUESTS = [
     reward: { gold: 320, xp: 150, items: { '蟠桃': 1 } },
     prereq: 'jzToad',
   },
+  // —— v0.38.0 东海龙宫任务链：龟丞相 → 巡海夜叉 ——
+  {
+    id: 'lgWorm',
+    giver: '龟丞相',
+    title: '海藻田之患',
+    give: '老臣奉旨看管龙宫的海藻田，近来海毛虫成群啃食，藻田眼见要荒，大王日日催问。少侠替老臣清掉三条，龙宫自有谢仪！',
+    running: '海毛虫还在藻田里啃呢，少侠再去海床上走走。',
+    done: '好！三条海毛虫一除，藻田保住了。这是大王赏的谢仪，请少侠收下。',
+    type: 'kill', target: 'seaWorm', need: 3,
+    reward: { gold: 300, xp: 130, items: { '回魔丹': 2 } },
+    prereq: null,
+  },
+  {
+    id: 'lgTurtle',
+    giver: '巡海夜叉',
+    title: '老鼋挡潮',
+    give: '夜叉巡海，潮口却叫几只成精的老鼋堵了，潮汐不通，整座龙宫都憋闷！少侠替我收拾三只老鼋，夜叉记你一功！',
+    running: '老鼋壳硬，少侠当心。潮口还堵着呢。',
+    done: '痛快！三只老鼋伏法，潮汐又通了。这枚蟠桃是夜叉的谢仪，休要推辞！',
+    type: 'kill', target: 'turtle', need: 3,
+    reward: { gold: 380, xp: 170, items: { '蟠桃': 1 } },
+    prereq: 'lgWorm',
+  },
 ];
 
 // —— 存档友好的任务簿（挂 hero.quests）——
@@ -218,9 +241,12 @@ export const QUEST_SPOTS = {
   toadPatrol:     { spot: { map: 'aolai',   tx: 6.2,  ty: 24.8 },  hunt: { map: 'aolai',  tx: 46,   ty: 25 } },
   jzToad:         { spot: { map: 'jiangzhou', tx: 30.5, ty: 9.5 }, hunt: { map: 'jiangzhou', tx: 50, ty: 24 } },
   jzTurtle:       { spot: { map: 'jiangzhou', tx: 24.5, ty: 30.5 }, hunt: { map: 'jiangzhou', tx: 56, ty: 22 } },
+  // v0.38.0 东海龙宫：猎场在宫墙之外的海床（西南 / 东南）
+  lgWorm:         { spot: { map: 'longgong', tx: 30.5, ty: 21.5 }, hunt: { map: 'longgong', tx: 16, ty: 39 } },
+  lgTurtle:       { spot: { map: 'longgong', tx: 36.5, ty: 30.5 }, hunt: { map: 'longgong', tx: 50, ty: 44 } },
 };
 
-const ROUTE_MAP_NAMES = { changan: '长安城', east: '长安东郊', aolai: '傲来国', huaguo: '花果山', jiangzhou: '江州城' };
+const ROUTE_MAP_NAMES = { changan: '长安城', east: '长安东郊', aolai: '傲来国', huaguo: '花果山', jiangzhou: '江州城', longgong: '东海龙宫' };
 
 // 跨图边表（全部为免费步行出口；中心 tile 为寻路落点）
 const ROUTE_EDGES = [
@@ -228,6 +254,8 @@ const ROUTE_EDGES = [
   { a: 'changan', b: 'aolai',  aExit: { tx: 0.5,   ty: 45.5 }, bExit: { tx: 0.5, ty: 24.5 } },
   { a: 'aolai',   b: 'huaguo', aExit: { tx: 62.5,  ty: 26 },   bExit: { tx: 0.5, ty: 26 } },
   { a: 'east',    b: 'jiangzhou', aExit: { tx: 62.5, ty: 19.5 }, bExit: { tx: 0.5, ty: 26 } },
+  // 东郊东南海眼 ⇄ 龙宫西侧海眼（踏入即传送，等同免费步行出口）
+  { a: 'east',    b: 'longgong', aExit: { tx: 45.5, ty: 31.5 }, bExit: { tx: 4.5, ty: 25.5 } },
 ];
 
 // 任务当前应去的目的地：可接/可交付 → 发布人；进行中杀怪任务 → 猎区

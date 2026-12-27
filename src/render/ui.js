@@ -6,7 +6,7 @@ import { VIEW_W, VIEW_H, TILE, PAL } from '../core/constants.js';
 import { worldMinimapColors, buildWorld, MAPS, TRAVEL_ROUTES, npcsOfMap } from '../core/world.js';
 import { dayTint } from '../core/daycycle.js';
 import {
-  WORLD_MAP_BOX, ATLAS_NODES, ATLAS_LINKS, GATE_GUIDE, atlasCard, mapBtnRect,
+  WORLD_MAP_BOX, ATLAS_NODES, ATLAS_LINKS, GATE_GUIDE, atlasCard, atlasSubFont, mapBtnRect,
   ATLAS_MARK_BTN, ATLAS_LEGEND_CAP, ATLAS_PIN_COLORS, keyNpcsOf, atlasLegendRect, atlasLegendRowRect,
   atlasNpcPins, atlasNpcHit, npcTagKind,
 } from '../core/atlas.js';
@@ -862,12 +862,14 @@ export function drawTravelConfirm(ctx, G) {
   ctx.fillText(t.title, x + 14, y + 22);
   ctx.font = '10px "KaiTi", "SimSun", serif';
   ctx.fillStyle = '#e8dcc0';
-  const text = t.intro || '';
-  for (let i = 0; i * 26 < text.length; i++) {
-    ctx.fillText(text.slice(i * 26, i * 26 + 26), x + 14, y + 40 + i * 13);
+  // 引路词按像素宽折行（框内 208px），至多两行放得下；旧版按「每行 26 字」硬切，10px 字一行要 260px，会顶出边框
+  const lines = wrapText(ctx, t.intro || '', w - 28);
+  for (let i = 0; i < Math.min(2, lines.length); i++) {
+    ctx.fillText(i === 1 && lines.length > 2 ? lines[i].slice(0, -1) + '…' : lines[i], x + 14, y + 40 + i * 13);
   }
   ctx.fillStyle = '#9ad06a';
-  ctx.fillText(`${t.costLabel || '船资'} ${t.cost} 文（现有 ${t.gold} 文）`, x + 14, y + 70);
+  if (t.cost > 0) ctx.fillText(`${t.costLabel || '船资'} ${t.cost} 文（现有 ${t.gold} 文）`, x + 14, y + 70);
+  else ctx.fillText(t.freeText || '引路不收钱', x + 14, y + 70);   // 海眼传送（v0.38.0）：免费
   // 按钮
   for (const [b, label, col] of [[TRAVEL_BTN.confirm, t.confirmLabel || '出 发', '#4a7e34'], [TRAVEL_BTN.cancel, t.cancelLabel || '再想想', '#6a5a3a']]) {
     ctx.fillStyle = col;
@@ -910,7 +912,7 @@ function drawPinNumber(ctx, n, cx, cy, color) {
 }
 
 /**
- * 天下舆图：五张地图示意卡 + 连线 + 当前位置 + 城门/渡口指引 + 要人标注（v0.35.0）
+ * 天下舆图：六张地图示意卡 + 连线 + 当前位置 + 城门/渡口指引 + 要人标注（v0.35.0）
  * G: { world, hero, time, npcMark, hoverMap }   npcMark 缺省视为开；hoverMap = { btn, npc } | null（名录行 / 图钉的悬停序号）
  */
 export function drawWorldMap(ctx, G) {
@@ -951,20 +953,26 @@ export function drawWorldMap(ctx, G) {
     } else {
       x1 = ca.x; y1 = ca.y + ca.h / 2; x2 = cb.x + cb.w; y2 = cb.y + cb.h / 2;
     }
+    // path：给定的折线（绝对坐标），绕开中间的卡片；否则两卡片侧边中点连一条直线
+    const pts = lk.path || [[x1, y1], [x2, y2]];
     ctx.save();
     ctx.strokeStyle = 'rgba(216,179,74,0.72)';
     ctx.lineWidth = 1.4;
     ctx.setLineDash(lk.dashed ? [4, 3] : []);
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.stroke();
     ctx.setLineDash([]);
-    // 终点箭头
-    const ang = Math.atan2(y2 - y1, x2 - x1);
+    // 终点箭头（沿最后一段方向）
+    const last = pts[pts.length - 1], prev = pts[pts.length - 2];
+    const ang = Math.atan2(last[1] - prev[1], last[0] - prev[0]);
     const ah = 6, aw = 0.42;
     ctx.fillStyle = 'rgba(216,179,74,0.9)';
     ctx.beginPath();
-    ctx.moveTo(x2, y2);
-    ctx.lineTo(x2 - ah * Math.cos(ang - aw), y2 - ah * Math.sin(ang - aw));
-    ctx.lineTo(x2 - ah * Math.cos(ang + aw), y2 - ah * Math.sin(ang + aw));
+    ctx.moveTo(last[0], last[1]);
+    ctx.lineTo(last[0] - ah * Math.cos(ang - aw), last[1] - ah * Math.sin(ang - aw));
+    ctx.lineTo(last[0] - ah * Math.cos(ang + aw), last[1] - ah * Math.sin(ang + aw));
     ctx.closePath(); ctx.fill();
     // 连线标签
     if (lk.label) {
@@ -1011,8 +1019,10 @@ export function drawWorldMap(ctx, G) {
       ctx.strokeStyle = 'rgba(201,162,39,0.95)';
       ctx.strokeRect(hx - 2.5, hy - 2.5, 5, 5);
     }
-    // 副标题
-    ctx.font = `8px ${FONT}`;
+    // 副标题：字号按估宽自适应（atlasSubFont），再用实际字宽兜底，保证收在卡片内、不压两侧连线与邻卡
+    let subFs = atlasSubFont(n.sub, card.w);
+    ctx.font = `${subFs}px ${FONT}`;
+    while (subFs > 6 && ctx.measureText(n.sub).width > card.w - 4) { subFs -= 0.5; ctx.font = `${subFs}px ${FONT}`; }
     ctx.fillStyle = cur ? '#e8d8a8' : '#a8956a';
     ctx.fillText(n.sub, n.tx + n.tw / 2, n.ty + n.th + 11);
   }
@@ -1114,13 +1124,14 @@ export function drawWorldMap(ctx, G) {
   const rightRows = GATE_GUIDE.filter(g => g.map !== 'changan')
     .map(g => ({ text: `${mapName(g.map)} ${g.dir}${g.gate} → ${g.dest}`, map: g.map }));
   ctx.font = `9px ${FONT}`;
+  // 行距 12：右列自龙宫入图后共 7 行，末行字底要留在速查框内
   leftRows.forEach((r, i) => {
     ctx.fillStyle = r.map === curId ? '#f4e6b8' : '#bfae86';
-    ctx.fillText(r.text, gx + 10, gy + 33 + i * 13);
+    ctx.fillText(r.text, gx + 10, gy + 33 + i * 12);
   });
   rightRows.forEach((r, i) => {
     ctx.fillStyle = r.map === curId ? '#f4e6b8' : '#bfae86';
-    ctx.fillText(r.text, gx + 232, gy + 33 + i * 13);
+    ctx.fillText(r.text, gx + 232, gy + 33 + i * 12);
   });
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
@@ -1191,16 +1202,18 @@ export function sectCardState(hero, sect) {
   return { ok: c.ok, reason: c.msg };
 }
 
-/** 拜师面板：当前种族的四个门派卡片 + 拜入门下按钮。G.sectPick = { sel } */
+/** 拜师面板：当前种族的四个门派卡片 + 拜入门下按钮。G.sectPick = { sel, only? }
+ *  only（v0.38.0）：门派掌门处只列本门一张卡（东海龙王 → 龙宫） */
 export function drawSectPanel(ctx, hero, G) {
   const { x, y, w, h } = SECT_PANEL;
   const race = raceOf(hero);
-  const sects = sectsFor(race.id);
+  const only = G.sectPick && G.sectPick.only && SECTS[G.sectPick.only] ? G.sectPick.only : null;
+  const sects = only ? [SECTS[only]] : sectsFor(race.id);
   const sel = G.sectPick ? G.sectPick.sel : null;
   panel(ctx, x, y, w, h, 0.96);
   ctx.font = `bold 14px ${FONT}`;
   ctx.fillStyle = '#f4df9a';
-  ctx.fillText('拜 师 · ' + race.name + '门派', x + 14, y + 24);
+  ctx.fillText('拜 师 · ' + (only ? SECTS[only].name : race.name + '门派'), x + 14, y + 24);
   ctx.font = `10px ${FONT}`;
   ctx.textAlign = 'right';
   const joined = sectOf(hero);
