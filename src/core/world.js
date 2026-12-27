@@ -32,6 +32,7 @@ export const BUILDINGS = [
   { id: 'moon',     name: '月老祠',   sign: '月老祠',   bx: 101, by: 16, bw: 6, bh: 4, roofH: 12, tiers: 2 },
   { id: 'pottery',  name: '陶器店',   sign: '陶器店',   bx: 72,  by: 27, bw: 6, bh: 4, roofH: 10 },
   { id: 'flower',   name: '花店',     sign: '花店',     bx: 80,  by: 27, bw: 6, bh: 4, roofH: 10 },
+  { id: 'weapon',   name: '武器铺',   sign: '武器铺',   bx: 90,  by: 27, bw: 6, bh: 4, roofH: 10 }, // v0.35.0 新手行头一站式
 
   // —— 西市（西北坊）——
   { id: 'inn',      name: '长安客栈', sign: '长安客栈', bx: 4,  by: 7,  bw: 7, bh: 4, roofH: 12, art: 'inn' },
@@ -85,32 +86,36 @@ export const ARCHWAYS = [
 
 // NPC 数据（skin 复用剑侠客骨架换装；dialog 为逐句台词；shop 关联商店）
 export const CHANGAN_NPCS = [
-  { name: '钟馗·道陵', skin: 'zhongkui', x: 64.5, y: 22.5, dir: 'left', quest: 'zhongkuiGhosts', x: 64.5, y: 22.5, dir: 'left', quest: 'zhongkuiGhosts',
+  { name: '钟馗·道陵', tag: '捉鬼', skin: 'zhongkui', x: 64.5, y: 22.5, dir: 'left', quest: 'zhongkuiGhosts', x: 64.5, y: 22.5, dir: 'left', quest: 'zhongkuiGhosts',
     dialog: ['吾乃钟馗，专管天下妖祟。长安城外，魑魅魍魉蠢蠢欲动。',
              '少侠若有胆魄，替我下山捉妖，镇邪谢仪绝不含糊。今日轮值何方妖祟，接了任务便知。'] },
-  { name: '车夫·赵长运', skin: 'vendor', x: 10.5, y: 50.5, dir: 'down', travel: true,
+  { name: '车夫·赵长运', tag: '车夫·傲来', skin: 'vendor', x: 10.5, y: 50.5, dir: 'down', travel: true,
     dialog: ['这位少侠，去傲来国可要坐俺的牛车？二十文一位，童叟无欺！',
              '出了金光门一路向东，海边换海船，风平浪静半日就到。'] },
-  { name: '守门兵·甲', skin: 'guard', x: 52.2, y: 84.6, dir: 'right', quest: 'guardBandit',
+  { name: '守门兵·甲', tag: '缉盗', skin: 'guard', x: 52.2, y: 84.6, dir: 'right', quest: 'guardBandit',
     dialog: ['长安重地，不得喧哗。守好这明德门，才有太平日子。',
              '进了南门便是朱雀大街，一路向北可直抵皇城朱雀门。'] },
   { name: '守门兵·乙', skin: 'guard', x: 59.8, y: 84.6, dir: 'left',
     dialog: ['站住——哦，是自己人，失礼了。',
              '东门春明门外便是长安东郊，近来树妖野狗成群，少侠出城多备些金创药。'] },
-  { name: '货郎·张', skin: 'vendor', x: 74.5, y: 14.2, dir: 'down', shop: 'grocery',
+  { name: '货郎·张', tag: '杂货铺', skin: 'vendor', x: 74.5, y: 14.2, dir: 'down', shop: 'grocery',
     dialog: ['客官上眼瞧瞧，针头线脑、金创药，通通有咧！',
              '出门在外，穷家富路，药可不能省。'] },
-  { name: '回春堂·华重生', skin: 'doctor', x: 90.5, y: 14.2, dir: 'down', shop: 'medicine', quest: 'doctorTreant',
+  { name: '回春堂·华重生', tag: '回春堂', skin: 'doctor', x: 90.5, y: 14.2, dir: 'down', shop: 'medicine', quest: 'doctorTreant',
     dialog: ['本堂药材地道，金创药比别家便宜两文。',
              '伤病无小事，少了药可寸步难行哖。'] },
-  { name: '张铁匠·老邱', skin: 'smith', x: 74.5, y: 22.6, dir: 'down', shop: 'smith',
+  { name: '张铁匠·老邱', tag: '铁匠铺', skin: 'smith', x: 74.5, y: 22.6, dir: 'down', shop: 'smith',
     dialog: ['好剑配侠客。我这儿的剑，削铁如泥！',
              '银两攒够了来换青锋剑，东郊的妖物惹不起硬刚。'] },
-  { name: '师门传送仙', skin: 'taoist', x: 92.5, y: 35.5, dir: 'down', sectGate: true,
+  { name: '武器铺·霍大枪', skin: 'guard', tag: '武器铺', x: 90.5, y: 33.4, dir: 'down', shop: 'weapon',
+    dialog: ['刀枪剑戟，一应俱全！刚出道的少侠，四件行头在这儿一站备齐。',
+             '铁剑、粗布头巾、粗布长衫、草鞋，穿上就能出城练手；价钱与铁匠铺一般无二。',
+             '手头紧就先买剑和鞋，剩下的打几只野狗攒够钱再来。'] },
+  { name: '师门传送仙', tag: '师门', skin: 'taoist', x: 92.5, y: 35.5, dir: 'down', sectGate: true,
     dialog: ['吾乃师门传送仙，奉三界掌门之命，在此接引新入门的弟子。',
              '人、仙、魔三族各有四派，择一门拜入便习得本门法术。修到三级，便可来此择师。',
              '已拜师的弟子，可来此领师门差事：斩妖、寻物、拜山，每日十件，连续完成另有嘉奖。'] },
-  { name: '东市车夫', skin: 'boatman', x: 101.5, y: 35.5, dir: 'down', travel: true,
+  { name: '东市车夫', tag: '驿车·江州', skin: 'boatman', x: 101.5, y: 35.5, dir: 'down', travel: true,
     dialog: ['东市车夫在此！去江州城走驿道，四十文一程，半日就到。',
              '往东出春明门是东郊大路；去傲来国，到西市找赵长运的牛车。'] },
   { name: '智黎华', skin: 'scholar', x: 65.5, y: 36.5, dir: 'down',
@@ -122,28 +127,28 @@ export const CHANGAN_NPCS = [
   { name: '擂台主·司马亮', skin: 'escort', x: 96.5, y: 23.6, dir: 'down',
     dialog: ['这东市擂台，三日后有比武大会，敢来一试么？',
              '拳脚无眼，上台前先去铁匠铺换口好剑。'] },
-  { name: '长安客栈·波罗星', skin: 'merchant', x: 7.5, y: 14.2, dir: 'down', inn: true,
+  { name: '长安客栈·波罗星', tag: '客栈', skin: 'merchant', x: 7.5, y: 14.2, dir: 'down', inn: true,
     dialog: ['客官打尖还是住店？长安客栈上房备得齐齐整整。',
              '若在东郊失手，掌柜的自会差人把你抬回来。'] },
   { name: '胡姬·胡嫣', skin: 'dancer', x: 16.5, y: 14.2, dir: 'down',
     dialog: ['葡萄美酒夜光杯——胡姬酒肆，今朝有酒今朝醉。',
              '西域来的商队刚走，留了几坛好酒，客官可要尝尝？'] },
-  { name: '长安钱庄·孟长安', skin: 'merchant', x: 24.5, y: 14.2, dir: 'down', bank: true,
+  { name: '长安钱庄·孟长安', tag: '钱庄', skin: 'merchant', x: 24.5, y: 14.2, dir: 'down', bank: true,
     dialog: ['钱庄汇通天下，存银取银童叟无欺。',
              '战败至多折损随身银两，存进钱庄的文钱稳当得很，少侠放心。'] },
-  { name: '长安当铺·九算子', skin: 'pawnbroker', x: 32.5, y: 14.2, dir: 'down', pawn: true,
+  { name: '长安当铺·九算子', tag: '当铺', skin: 'pawnbroker', x: 32.5, y: 14.2, dir: 'down', pawn: true,
     dialog: ['当铺九算子，识货如神，童叟无欺。',
              '行囊里的闲物本铺按六成价收，也可寄存在库房，不收保管费。'] },
   { name: '西市车夫', skin: 'boatman', x: 30.5, y: 35.5, dir: 'down',
     dialog: ['西市车夫听候差遣！将军府、长信坊、七巧坊都可去得。',
              '西市里香料珠宝最是齐全，少侠不妨四处逛逛。'] },
-  { name: '镖师·赛天威', skin: 'escort', x: 8.5, y: 62.5, dir: 'down', quest: 'escortWolves',
+  { name: '镖师·赛天威', tag: '镖局', skin: 'escort', x: 8.5, y: 62.5, dir: 'down', quest: 'escortWolves',
     dialog: ['长信镖局，镖行天下！这长安城里没人不给三分薄面。',
              '走镖靠的是眼力，东郊一带最近不太平，遇上山贼万不可留手。'] },
   { name: '庙祝', skin: 'shrinekeeper', x: 44.5, y: 62.5, dir: 'down',
     dialog: ['土地庙虽小，保佑这一方百姓丰衣足食。',
              '少侠且添一炷香，出门在外，平安最要紧。'] },
-  { name: '慈恩寺·方丈', skin: 'monk', x: 84.5, y: 64.5, dir: 'down', towerGate: true,
+  { name: '慈恩寺·方丈', tag: '雁塔', skin: 'monk', x: 84.5, y: 64.5, dir: 'down', towerGate: true,
     dialog: ['阿弥陀佛。大雁塔七层浮屠，藏尽西行求来的经卷。',
              '近来塔中镇着的妖物蠢蠢欲动，贫僧年迈，只得托请少侠登塔降妖。',
              '七层塔关，层层有守塔妖；通了此层方开上一层，首通另有寺中谢礼。',
@@ -752,13 +757,13 @@ export const HUAGUO_POOL = [
 
 // 花果山 NPC（猢狲伯开店；美猴王之影 BOSS 挑战）
 export const HUAGUO_NPCS = [
-  { name: '老猴贩·猢狲伯', skin: 'vendor', x: 14.5, y: 24.5, dir: 'down', shop: 'mountain',
+  { name: '老猴贩·猢狲伯', tag: '猴贩', skin: 'vendor', x: 14.5, y: 24.5, dir: 'down', shop: 'mountain',
     dialog: ['哎呦客人！花果山的宝贝可多咧——猴王同款的紫金行头，识货的才配！',
              '寒铁重剑、猴王战甲……都是美猴王当年用剩的，便宜卖你！'] },
   { name: '猴群斥候·小溜', skin: 'escort', x: 30.5, y: 22.5, dir: 'down',
     dialog: ['吱吱！山顶水帘洞有位大王的影子，可凶了！',
              '没一身好行头千万别上去——俺们猴族的架，可不是好打的！'] },
-  { name: '美猴王之影', skin: 'guard', x: 34.5, y: 8.5, dir: 'down', boss: 'monkeyKing',
+  { name: '美猴王之影', tag: '猴王', skin: 'guard', x: 34.5, y: 8.5, dir: 'down', boss: 'monkeyKing',
     dialog: ['（一道金光人影盘坐洞前）吾乃花果山美猴王之影……',
              '（睁眼）小小凡人，也敢窥我水帘洞？接俺老孙一棒！'] },
 ]
@@ -802,10 +807,10 @@ export function resolveTravel(hero, route) {
 }
 
 const AO_LAI_NPCS = [
-  { name: '船夫·海叔', skin: 'escort', x: 6.2, y: 24.8, dir: 'right', quest: 'toadPatrol', travel: true,
+  { name: '船夫·海叔', tag: '船夫·长安', skin: 'escort', x: 6.2, y: 24.8, dir: 'right', quest: 'toadPatrol', travel: true,
     dialog: ['俺在这渡口撑了三十年船，海里的门道都懂。',
              '花果山脚的蛤蟆精越来越凶，船客都不敢走了。少侠若能收拾它，俺请你坐头排！'] },
-  { name: '鱼贩·阿螺', skin: 'vendor', x: 20.5, y: 27.5, dir: 'down', quest: 'seaWormHunt',
+  { name: '鱼贩·阿螺', tag: '鱼贩', skin: 'vendor', x: 20.5, y: 27.5, dir: 'down', quest: 'seaWormHunt',
     dialog: '鲜鱼嘞——傲来刚上岸的海货！',
     dialog2: null },
   { name: '渔翁·老欧', skin: 'smith', x: 25.5, y: 18.5, dir: 'down',
@@ -959,19 +964,19 @@ export const JIANGZHOU_POOL = [
 
 // 江州城 NPC：客栈 / 药铺 / 驿使 / 捕头 / 渔婆 / 说书 / 绣娘 / 船家
 export const JIANGZHOU_NPCS = [
-  { name: '江州客栈·柳掌柜', skin: 'merchant', x: 8.5, y: 10.5, dir: 'down', inn: true,
+  { name: '江州客栈·柳掌柜', tag: '客栈', skin: 'merchant', x: 8.5, y: 10.5, dir: 'down', inn: true,
     dialog: ['客官打尖还是住店？江州客栈临水而建，夜里有橹声伴你入眠。',
              '上楼歇一夜，气血法力都回满；被妖物打败了，伙计也会把你抬回来。'] },
-  { name: '仁和堂·沈药师', skin: 'doctor', x: 7.5, y: 17.5, dir: 'down', shop: 'jiangzhou',
+  { name: '仁和堂·沈药师', tag: '仁和堂', skin: 'doctor', x: 7.5, y: 17.5, dir: 'down', shop: 'jiangzhou',
     dialog: ['仁和堂的药材，江州城里数第一。金创药、回魔丹都比别处便宜一文。',
              '苇荡里蛤蟆精、老鼋横行，伤着了可不划算，出门多带两瓶。'] },
-  { name: '江州驿·马快脚', skin: 'escort', x: 8.5, y: 26.5, dir: 'right', travel: true,
+  { name: '江州驿·马快脚', tag: '驿车·长安', skin: 'escort', x: 8.5, y: 26.5, dir: 'right', travel: true,
     dialog: ['江州驿的快马，一日千里！回长安东市，四十文一程。',
              '城西石桥出去是往东郊的大路；城东石桥那头，便是苇荡。'] },
-  { name: '江州捕头·雷震', skin: 'guard', x: 30.5, y: 9.5, dir: 'down', quest: 'jzToad',
+  { name: '江州捕头·雷震', tag: '捕头', skin: 'guard', x: 30.5, y: 9.5, dir: 'down', quest: 'jzToad',
     dialog: ['江州城近来水患不止，城东苇荡的蛤蟆精聚众成精，扰得渔船不敢出港。',
              '少侠若能除去三只蛤蟆精，府衙的赏格绝不含糊！'] },
-  { name: '渔婆·阿萍', skin: 'lady', x: 24.5, y: 30.5, dir: 'left', quest: 'jzTurtle',
+  { name: '渔婆·阿萍', tag: '渔婆', skin: 'lady', x: 24.5, y: 30.5, dir: 'left', quest: 'jzTurtle',
     dialog: ['老身打了一辈子鱼，苇荡里那些老鼋如今已成精作怪，翻船伤人。',
              '少侠若肯替老身收拾两只老鼋，婆婆把压箱底的谢仪都给你。'] },
   { name: '说书先生·陆半仙', skin: 'scholar', x: 26.5, y: 27.5, dir: 'down',
@@ -984,6 +989,15 @@ export const JIANGZHOU_NPCS = [
     dialog: ['苇荡水深，船往南去可到洪州。眼下没船，少侠且等等。',
              '芦苇里蛤蟆精多得是，走夜路可得留神脚下。'] },
 ];
+
+// 各地 NPC 数据表（tile 坐标；舆图要人标注按地图取表，东郊野外无 NPC）
+export function npcsOfMap(mapId) {
+  if (mapId === 'changan') return CHANGAN_NPCS;
+  if (mapId === 'aolai') return AO_LAI_NPCS;
+  if (mapId === 'huaguo') return HUAGUO_NPCS;
+  if (mapId === 'jiangzhou') return JIANGZHOU_NPCS;
+  return [];
+}
 
 function buildJiangzhou() {
   const W = JIANGZHOU_W, H = JIANGZHOU_H;

@@ -3,10 +3,12 @@
 // v0.7.0：适配 112×88 新城池小地图；整体上调字号、行高与面板尺寸，配合高分渲染提升可读性。
 
 import { VIEW_W, VIEW_H, TILE, PAL } from '../core/constants.js';
-import { worldMinimapColors, buildWorld, MAPS, TRAVEL_ROUTES } from '../core/world.js';
+import { worldMinimapColors, buildWorld, MAPS, TRAVEL_ROUTES, npcsOfMap } from '../core/world.js';
 import { dayTint } from '../core/daycycle.js';
 import {
   WORLD_MAP_BOX, ATLAS_NODES, ATLAS_LINKS, GATE_GUIDE, atlasCard, mapBtnRect,
+  ATLAS_MARK_BTN, ATLAS_LEGEND_CAP, ATLAS_PIN_COLORS, keyNpcsOf, atlasLegendRect, atlasLegendRowRect,
+  atlasNpcPins, atlasNpcHit, npcTagKind,
 } from '../core/atlas.js';
 import {
   RACES, SECTS, BASE_SPELLS, JOIN_LV, ATTR_ORDER, ATTRS, attrGain, rolesFor, sectsFor, raceOf, sectOf, roleOf, canJoin,
@@ -892,9 +894,24 @@ function atlasThumb(id, mapW, mapH) {
   return ATLAS_THUMB[id];
 }
 
+// 图钉号码用的 3×5 点阵数字（v0.35.0；「1」只占 1 列，两位数在 7px 的钉面里也放得下）
+const PIN_DIGITS = ['111101101101111', '11111', '111001111100111', '111001111001111', '101101111001001',
+  '111100111001111', '111100111101111', '111001001010010', '111101111101111', '111101111001111'];
+function drawPinNumber(ctx, n, cx, cy, color) {
+  const ds = String(n).split('');
+  const w = ds.reduce((s, d) => s + (d === '1' ? 1 : 3) + 1, -1);   // 数字间留 1px
+  let x = Math.round(cx - w / 2);
+  ctx.fillStyle = color;
+  for (const d of ds) {
+    const g = PIN_DIGITS[+d], gw = d === '1' ? 1 : 3;
+    for (let r = 0; r < 5; r++) for (let c = 0; c < gw; c++) if (g[r * gw + c] === '1') ctx.fillRect(x + c, cy - 2 + r, 1, 1);
+    x += gw + 1;
+  }
+}
+
 /**
- * 天下舆图：五张地图示意卡 + 连线 + 当前位置 + 城门/渡口指引
- * G: { world, hero, time }
+ * 天下舆图：五张地图示意卡 + 连线 + 当前位置 + 城门/渡口指引 + 要人标注（v0.35.0）
+ * G: { world, hero, time, npcMark, hoverMap }   npcMark 缺省视为开；hoverMap = { btn, npc } | null（名录行 / 图钉的悬停序号）
  */
 export function drawWorldMap(ctx, G) {
   const { world, hero } = G;
@@ -998,6 +1015,83 @@ export function drawWorldMap(ctx, G) {
     ctx.font = `8px ${FONT}`;
     ctx.fillStyle = cur ? '#e8d8a8' : '#a8956a';
     ctx.fillText(n.sub, n.tx + n.tw / 2, n.ty + n.th + 11);
+  }
+
+  // —— v0.35.0 要人标注：各缩略图上的图钉 + 右侧「要人标注」开关与当前地图的要人名录 ——
+  const markOn = G.npcMark !== false;
+  const hover = G.hoverMap || null;
+  if (markOn) {
+    for (const n of ATLAS_NODES) {
+      for (const p of atlasNpcPins(n, npcsOfMap(n.id))) {
+        const x = Math.round(p.x), y = Math.round(p.y);
+        const color = ATLAS_PIN_COLORS[npcTagKind(p.npc)] || '#f4df9a';
+        if (n.id !== curId) {
+          // 其它地图：5px 小钉，只报个「这儿有要人」
+          ctx.fillStyle = 'rgba(10,7,4,0.85)';
+          ctx.fillRect(x - 3.5, y - 3.5, 7, 7);
+          ctx.fillStyle = color;
+          ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
+          continue;
+        }
+        // 当前地图：9px 编号图钉（号码与名录一致），悬停时外加白框
+        const hot = !!hover && hover.npc === p.index;
+        if (hot) { ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.fillRect(x - 5.5, y - 5.5, 11, 11); }
+        ctx.fillStyle = '#120c06';
+        ctx.fillRect(x - 4.5, y - 4.5, 9, 9);
+        ctx.fillStyle = color;
+        ctx.fillRect(x - 3.5, y - 3.5, 7, 7);
+        drawPinNumber(ctx, p.index + 1, x, y, '#1a120a');
+      }
+    }
+  }
+  {
+    // 「要人标注」开关（常驻，点一下开 / 关）
+    const b = ATLAS_MARK_BTN, hot = !!hover && hover.btn;
+    ctx.fillStyle = hot ? 'rgba(60,46,20,0.96)' : 'rgba(18,13,8,0.9)';
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.strokeStyle = hot || markOn ? '#f4df9a' : 'rgba(201,162,39,0.55)';
+    ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+    ctx.strokeStyle = '#a8956a';
+    ctx.strokeRect(b.x + 4.5, b.y + 4.5, 5, 5);
+    if (markOn) { ctx.fillStyle = '#f4df9a'; ctx.fillRect(b.x + 6, b.y + 6, 2, 2); }
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = `9px ${FONT}`;
+    ctx.fillStyle = markOn ? '#f4e6b8' : '#bfae86';
+    ctx.fillText(markOn ? '要人标注：开' : '要人标注：关', b.x + 13, b.y + 10);
+  }
+  if (markOn) {
+    // 要人名录：当前地图带 tag 的 NPC，按序号列出；点谁就寻路去找谁
+    const list = keyNpcsOf(npcsOfMap(curId)).slice(0, ATLAS_LEGEND_CAP);
+    const L = atlasLegendRect(keyNpcsOf(npcsOfMap(curId)).length);
+    ctx.fillStyle = 'rgba(18,13,8,0.9)';
+    ctx.fillRect(L.x, L.y, L.w, L.h);
+    ctx.strokeStyle = 'rgba(201,162,39,0.55)';
+    ctx.strokeRect(L.x + 0.5, L.y + 0.5, L.w - 1, L.h - 1);
+    ctx.font = `bold 10px ${FONT}`;
+    ctx.fillStyle = '#f4df9a';
+    ctx.fillText('要人名录', L.x + 6, L.y + 12);
+    ctx.textAlign = 'right';
+    ctx.font = `8px ${FONT}`;
+    ctx.fillStyle = '#a8956a';
+    ctx.fillText((curNode && curNode.name) || '', L.x + L.w - 6, L.y + 12);
+    ctx.textAlign = 'left';
+    ctx.font = `9px ${FONT}`;
+    list.forEach((npc, i) => {
+      const r = atlasLegendRowRect(i), hot = !!hover && hover.npc === i;
+      if (hot) { ctx.fillStyle = 'rgba(244,223,154,0.16)'; ctx.fillRect(r.x, r.y, r.w, r.h); }
+      ctx.fillStyle = '#120c06';
+      ctx.fillRect(r.x + 0.5, r.y + 1.5, 7, 7);
+      ctx.fillStyle = ATLAS_PIN_COLORS[npcTagKind(npc)] || '#f4df9a';
+      ctx.fillRect(r.x + 1.5, r.y + 2.5, 5, 5);
+      ctx.fillStyle = hot ? '#ffffff' : '#e8d8a8';
+      ctx.fillText(npc.tag, r.x + 11, r.y + 8.5);
+    });
+    // 提示行：悬停某行 / 某钉时显示这位要人的全名
+    const hotNpc = hover && hover.npc !== null && hover.npc !== undefined ? list[hover.npc] : null;
+    ctx.font = `8px ${FONT}`;
+    ctx.fillStyle = '#a8956a';
+    ctx.fillText(hotNpc ? hotNpc.name : (list.length ? '点名录或图钉即寻路' : '此地没有要人'), L.x + 6, L.y + L.h - 4);
   }
 
   // 底部：城门 / 渡口指引速查

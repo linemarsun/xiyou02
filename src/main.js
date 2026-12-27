@@ -9,7 +9,7 @@ import {
 } from './core/battle.js';
 import { SHOPS, goodsLabel, buyItem } from './core/shop.js';
 import { makeQuestBook, onKills, npcQuestAction, deliverQuest, acceptQuest, questById, questDestination, planQuestRoute, questRows, autoQuestGoal } from './core/quest.js';
-import { routeForNpc, resolveTravel, MAPS } from './core/world.js';
+import { routeForNpc, resolveTravel, MAPS, npcsOfMap } from './core/world.js';
 import { findPath, pathToNpc, pathToExit, pathToBuilding , nearestWalkable } from './core/pathfind.js';
 import { DAY_CYCLE } from './core/daycycle.js';
 import { drawQuestPanel, drawTravelConfirm, TRAVEL_BTN, SHOP_PAGE, forgeBtnRect, FORGE_SLOTS, shopPageCount, drawQuestTracker, QUEST_PANEL, questGuideRect, QUEST_TRACKER, QUEST_AUTO_BTN, QUEST_PAGE_SIZE, questPageCount, QUEST_PAGE_BTN } from './render/ui.js';
@@ -33,7 +33,10 @@ import {
   tasksOf, syncDay, canTakeSectTask, takeSectTask, onSectKills, onSectVisit, turnInSectTask, giveUpSectTask,
   sectTaskWaypoint, SECT_GIVER, SECT_TASK_KIND, sectTaskReward,
 } from './core/secttask.js';
-import { mapBtnRect, minimapRect } from './core/atlas.js';
+import {
+  mapBtnRect, minimapRect, ATLAS_NODES, ATLAS_MARK_BTN, ATLAS_LEGEND_CAP,
+  keyNpcsOf, atlasLegendRowRect, atlasNpcHit,
+} from './core/atlas.js';
 import { drawBattle, BATTLE_MENU, hitEnemy, hitAlly, SKILL_PICK, buildSkillPick } from './render/battle.js';
 import { drawTitle, drawSelect, paintTitleBackdrop, TITLE_BUTTONS, TITLE_BUTTONS_WITH_SAVE, NAME_BOX, SELECT_RACE_TABS, selectRoleRect } from './render/title.js';
 import { makeSprite, normalize } from './render/sprites.js';
@@ -43,6 +46,10 @@ import {
 } from './core/sect.js';
 
 const SAVE_KEY = 'dahua3pixel_save_v2';
+// 界面偏好（v0.35.0 舆图要人标注开关等）：与存档分键存放，删档 / 读档都不影响
+const OPTS_KEY = 'dahua3pixel_opts_v1';
+function loadOpts() { try { return JSON.parse(localStorage.getItem(OPTS_KEY) || '{}') || {}; } catch (_) { return {}; } }
+function saveOpts() { try { localStorage.setItem(OPTS_KEY, JSON.stringify({ npcMark: G.npcMark })); } catch (_) {} }
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
 ctx.imageSmoothingEnabled = false;
@@ -187,8 +194,11 @@ const G = {
   tower: false,        // 大雁塔 · 七层镇妖面板（模态，v0.31.0）
   towerBattle: null,   // 大雁塔当前挑战层（胜后结算首通礼；非塔战为 null）
   worldMap: false,      // 天下舆图浮层（全局地图）
+  npcMark: true,        // 舆图要人标注（v0.35.0）：默认开，读界面偏好覆盖
+  hoverMap: null,       // 舆图上悬停的要人（{ btn, npc } | null）
   fade: 0,              // 转场黑幕 alpha
 };
+G.npcMark = loadOpts().npcMark !== false;
 const MAP_NAMES = { changan: '长安城', east: '长安东郊', aolai: '傲来国', huaguo: '花果山', jiangzhou: '江州城' };
 
 // 精灵引用后置（构建地图时填充）
@@ -228,6 +238,7 @@ function switchMap(mapId, sx, sy, sdir) {
   G.dialog = null;
   G.panel = null;
   G.worldMap = false;
+  G.hoverMap = null;
   centerCam(true);
 }
 
@@ -246,6 +257,42 @@ function applyPath(res, meta) {
   G.pathStuck = 0;
   G.pathRetry = 0;
   return true;
+}
+
+// 天下舆图上的悬停（v0.35.0）：开关 / 名录行 / 当前地图的图钉 → { btn, npc }；悬在空白处为 null
+function worldMapHover(p) {
+  const inR = r => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+  if (inR(ATLAS_MARK_BTN)) return { btn: true, npc: null };
+  if (!G.npcMark) return null;
+  const row = keyNpcsOf(npcsOfMap(world.id)).slice(0, ATLAS_LEGEND_CAP).findIndex((_, i) => inR(atlasLegendRowRect(i)));
+  const pin = atlasNpcHit(ATLAS_NODES.find(n => n.id === world.id), npcsOfMap(world.id), p);
+  return row >= 0 ? { btn: false, npc: row } : (pin ? { btn: false, npc: pin.index } : null);
+}
+
+// 天下舆图（模态）点击：开关不关图；点名录 / 图钉 → 关图并寻路去找这位要人；点其它处关图
+function handleWorldMapClick(p) {
+  const hv = worldMapHover(p);
+  if (hv && hv.btn) {
+    G.npcMark = !G.npcMark;
+    saveOpts();
+    G.hoverMap = null;
+    return;
+  }
+  G.worldMap = false;
+  G.hoverMap = null;
+  if (!hv) return;
+  const key = keyNpcsOf(npcsOfMap(world.id))[hv.npc];
+  const n = key && npcs.find(x => x.name === key.name);
+  if (!n) return;
+  const d = Math.hypot(n.x - hero.x, n.y - hero.y);
+  if (d < 52) { openDialog(n); return; }
+  if (applyPath(pathToNpc(world, n, hero.x, hero.y), { kind: 'npc', name: n.name })) {
+    G.pendingTalk = n;
+    pushMsg('【寻路】前往' + n.name + '……', '#d8ccb0');
+  } else {
+    clearPath();
+    pushMsg('【寻路】走不到' + n.name + '身边。', '#9a8a60');
+  }
 }
 
 /* ---------- 任务自动寻路（v0.24.0 指引明路） ---------- */
@@ -882,6 +929,7 @@ window.addEventListener('keydown', e => {
   }
   if (e.code === 'KeyM' && state === 'game') {
     G.worldMap = !G.worldMap;
+    G.hoverMap = null;
     if (G.worldMap) clearPath();
     return;
   }
@@ -954,8 +1002,9 @@ canvas.addEventListener('mousemove', e => {
   }
   else if (state === 'battle') G.hoverBtn = (!G.targeting && battle && battle.phase === 'command') ? hitBtn(BATTLE_MENU.btns, p.x, p.y) : null;
   else if (state === 'game') {
-    if (G.worldMap) G.hoverBtn = null;
+    if (G.worldMap) { G.hoverBtn = null; G.hoverMap = worldMapHover(p); }   // 舆图上：开关 / 名录 / 图钉可点（v0.35.0）
     else {
+      G.hoverMap = null;
       const mb = mapBtnRect(world), mr = minimapRect(world);
       const inR = r => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
       G.hoverBtn = (inR(mb) || inR(mr)) ? 'worldmap' : hitBtn(ACTION_BAR.btns, p.x, p.y);
@@ -965,9 +1014,9 @@ canvas.addEventListener('mousemove', e => {
   // 选目标：敌方法术 / 攻击 / 捕捉 → 命中敌人；我方增益法术 → 命中我方
   const cursorHover = state === 'battle' && G.targeting && battle &&
     (G.targeting === 'ally' ? hitAlly(battle, p.x, p.y, sprites) : hitEnemy(battle, p.x, p.y, sprites));
-  canvas.style.cursor = (G.hoverBtn || cursorHover || selHover || (state === 'game' && G.worldMap)) ? 'pointer' : 'default';
+  canvas.style.cursor = (G.hoverBtn || cursorHover || selHover || G.hoverMap) ? 'pointer' : 'default';
 });
-canvas.addEventListener('mouseleave', () => { G.mouse.inside = false; G.hoverBtn = null; selHover = null; });
+canvas.addEventListener('mouseleave', () => { G.mouse.inside = false; G.hoverBtn = null; G.hoverMap = null; selHover = null; });
 
 canvas.addEventListener('mousedown', e => {
   const p = toInner(e);
@@ -1067,8 +1116,8 @@ canvas.addEventListener('mousedown', e => {
     if (hit(TRAVEL_BTN.cancel)) { G.innConfirm = null; return; }
     return;
   }
-  // 天下舆图浮层（模态）：任意点击关闭
-  if (G.worldMap) { G.worldMap = false; return; }
+  // 天下舆图浮层（模态，v0.35.0）：点开关不关图；点名录 / 图钉 → 关图寻路；点其它处关图
+  if (G.worldMap) { handleWorldMapClick(p); return; }
   // 小地图 / 天下舆图按钮 → 打开全局地图
   {
     const mb = mapBtnRect(world), mr = minimapRect(world);
@@ -1504,7 +1553,7 @@ function frame(now) {
     if (G.sectPick) drawSectPanel(ctx, hero, G);
     if (G.sectTask) drawSectTaskPanel(ctx, hero, canTakeSectTask(hero));
     if (G.tower) drawTowerPanel(ctx, hero); // 大雁塔 · 七层镇妖（v0.31.0）
-    if (G.worldMap) drawWorldMap(ctx, { world, hero, time: G.time });
+    if (G.worldMap) drawWorldMap(ctx, { world, hero, time: G.time, npcMark: G.npcMark, hoverMap: G.hoverMap });
     // 定时存档
     saveTimer += dt;
     if (saveTimer > AUTOSAVE_SEC) { saveTimer = 0; saveGame(); }
@@ -1695,6 +1744,7 @@ if (qs.get('debug') === '1') {
     if (qs.get('panel') === 'skills') G.panel = 'skills';
     if (qs.get('travel') === '1') openTravelConfirm(npcs.find(n => n.travel) || npcs[0]);
     if (qs.get('worldmap') === '1') G.worldMap = true;
+    if (qs.get('npcmark') === '0') G.npcMark = false; // 截图用：关掉舆图要人标注
     if (qs.get('panel') === 'guardians') G.panel = 'guardians';
     if (qs.get('panel') === 'shop' && npcs.length) openShop(shopNpc());
     if (qs.get('sect') === '1') openSectPick(); // 拜师面板

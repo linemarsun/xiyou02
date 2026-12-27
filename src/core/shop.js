@@ -13,6 +13,18 @@ export const WEAPONS = {
 
 // 商店注册表
 export const SHOPS = {
+  // v0.35.0 武器铺：新手行头一站式 —— 铁剑 / 粗布头巾 / 粗布长衫 / 草鞋即「新手四件套」，
+  // 四件合计恰为新档初始的 START_GOLD（200 文）；与铁匠铺 / 杂货铺同价，只是不必跑三家
+  weapon: {
+    name: '武器铺 · 霍大枪',
+    goods: [
+      { kind: 'weapon', id: '铁剑', price: 80 },
+      { kind: 'helmet', id: '粗布头巾', price: 40 },
+      { kind: 'armor', id: '粗布长衫', price: 50 },
+      { kind: 'boots', id: '草鞋', price: 30 },
+      { kind: 'trinket', id: '平安符', price: 60 },
+    ],
+  },
   grocery: {
     name: '杂货铺 · 货郎张',
     goods: [

@@ -213,10 +213,10 @@ ok(!isBlocked(world, Math.floor(world.petSpawn.x / TILE), Math.floor(world.petSp
   }
   ok(npcStandOk, '全部 NPC 站位可通行');
 }
-ok(world.npcs.length === 26, `长安 NPC 共 26 位（实际 ${world.npcs.length}）`);
+ok(world.npcs.length === 27, `长安 NPC 共 27 位（实际 ${world.npcs.length}）`);
 ok(world.npcs.every(n => n.dialog && n.dialog.length >= 2), '长安 NPC 台词齐备');
-ok(CHANGAN_NPCS.length === 26 && world.npcs.length === CHANGAN_NPCS.length, '长安 NPC 数据表与生成一致（含车夫/钟馗 26 位）');
-for (const [name, shop] of [['货郎·张', 'grocery'], ['回春堂·华重生', 'medicine'], ['张铁匠·老邱', 'smith']]) {
+ok(CHANGAN_NPCS.length === 27 && world.npcs.length === CHANGAN_NPCS.length, '长安 NPC 数据表与生成一致（含车夫/钟馗/武器铺 27 位）');
+for (const [name, shop] of [['货郎·张', 'grocery'], ['回春堂·华重生', 'medicine'], ['张铁匠·老邱', 'smith'], ['武器铺·霍大枪', 'weapon']]) {
   const n = world.npcs.find(x => x.name === name);
   ok(n && n.shop === shop, `商店 NPC「${name}」关联 ${shop}`);
 }
@@ -744,8 +744,8 @@ section('长安东郊与多地图');
   ok(!isBlocked(ca, Math.floor(backSouth.sx / TILE), Math.floor(backSouth.sy / TILE)) && exitAt(ca, Math.floor(backSouth.sx / TILE), Math.floor(backSouth.sy / TILE)) === null, '东郊南口回城落点在明德门内广场且不落传送区');
   const caBackAolai = buildWorld('aolai').exits.find(e => e.to === 'changan');
   ok(caBackAolai && !isBlocked(ca, Math.floor(caBackAolai.sx / TILE), Math.floor(caBackAolai.sy / TILE)) && exitAt(ca, Math.floor(caBackAolai.sx / TILE), Math.floor(caBackAolai.sy / TILE)) === null, '傲来西渡口回城落点在金光门内石街且不落传送区');
-  ok(ca.npcs.length === 26 && ca.npcs.every(n => n.dialog && n.dialog.length >= 2), '长安 NPC 26 位、台词齐备');
-  ok(ca.npcs.filter(n => n.shop).length === 3 && ['grocery', 'medicine', 'smith'].every(id => ca.npcs.some(n => n.shop === id)), '商店 NPC 开店关联（杂货/回春堂/铁匠）');
+  ok(ca.npcs.length === 27 && ca.npcs.every(n => n.dialog && n.dialog.length >= 2), '长安 NPC 27 位、台词齐备');
+  ok(ca.npcs.filter(n => n.shop).length === 4 && ['grocery', 'medicine', 'smith', 'weapon'].every(id => ca.npcs.some(n => n.shop === id)), '商店 NPC 开店关联（杂货/回春堂/铁匠/武器铺）');
   ok(!inBattleZone(ca, 56, 30), '城内安全区不遇敌');
   ok(Object.keys(MAPS).length === 5 && MAPS.changan.w === MAP_W && MAPS.huaguo && MAPS.aolai && MAPS.jiangzhou && MAPS.jiangzhou.w === 72, '地图注册表尺寸与常量一致（含傲来/花果山/江州）');
 
@@ -2219,7 +2219,7 @@ section('界面回归：三界归宗（布局 / 命中 / 徽记 / 立绘）');
   const within = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
   const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const view = { x: 0, y: 0, w: VIEW_W, h: VIEW_H };
-  ok(VERSION === '0.10.0' && RELEASE === '0.34.0' && RELEASE_NAME === '纤毫毕现', '发布版本号与版本名同步更新（当前 0.34.0），存档兼容版本保持 0.10.0');
+  ok(VERSION === '0.10.0' && RELEASE === '0.36.0' && RELEASE_NAME === '按图索骥', '发布版本号与版本名同步更新（当前 0.36.0），存档兼容版本保持 0.10.0');
   // 创建角色
   ok(SELECT_RACE_TABS.length === 3 && SELECT_RACE_TABS.map(t => t.id).join() === RACE_ORDER.join() && SELECT_RACE_TABS.every(t => within(t, view)), '创建角色：人 / 仙 / 魔三个种族页签按序排列且在视口内');
   const info = { x: 236, y: 92, w: 268, h: 176 }; // drawSelect 右侧属性面板
@@ -2615,11 +2615,14 @@ section('玩法说明（v0.29.0：文案与数据表同源 · 每页排版不溢
     const ls = wrapGuide('一二三四，五六。', 40, one);
     ok(ls.length === 2 && ls[0] === '一二三四，' && ls[1] === '五六。', 'wrapGuide 逐字换行，标点不落在行首（挂在上一行末尾）');
     ok(wrapGuide('', 40, one).length === 1 && wrapGuide('', 40, one)[0] === '' && wrapGuide('甲\n乙', 40, one).join() === '甲,乙', 'wrapGuide 空串返回一个空行，换行符强制断行');
+    // v0.35.0：数字 / 英文串不在中间断开（「共 200 文」不会拆成「20 / 0 文」）
+    const mix = (t, fs) => Array.from(t).reduce((n, ch) => n + (ch.codePointAt(0) < 128 ? 0.55 : 1), 0) * fs;
+    ok(wrapGuide('四件共 200 文，刚好买齐。', 50, mix).join('|') === '四件共 |200 文，|刚好买齐。', 'wrapGuide 遇到数字整体挪到下一行，不拆成「20 / 0」');
   }
 
   /* ---- 装备页：三条获取途径齐全；价目 / 掉落 / 锻造数字与数据表同源 ---- */
   const equipPages = guidePagesOf('equip');
-  ok(equipPages.length === 4 && ['怎么获取', '商店价目', '打怪掉落', '锻造与规则'].every(t => equipPages.some(p => p.title === t)), '装备页签四页：怎么获取 / 商店价目 / 打怪掉落 / 锻造与规则');
+  ok(equipPages.length === 5 && ['怎么获取', '新手行头', '商店价目', '打怪掉落', '锻造与规则'].every(t => equipPages.some(p => p.title === t)), '装备页签五页：怎么获取 / 新手行头 / 商店价目 / 打怪掉落 / 锻造与规则');
   ok(['途径一 · 商店购买', '途径二 · 打怪掉落', '途径三 · 铁匠锻造'].every(s => textOf(pageOf('equip', '怎么获取')).includes(s)), '装备获取总览写全三条途径：商店购买 / 打怪掉落 / 铁匠锻造');
   ok(textOf(pageOf('equip', '锻造与规则')).includes('武器加攻击') && textOf(pageOf('equip', '锻造与规则')).includes('锻造等级清零'), '锻造页写明各部位主属性与换装清零锻造');
   { // 商店价目：全游戏出售的装备逐件对上（店家 / 部位 / 名称 / 价格 / 店主）
@@ -2628,8 +2631,9 @@ section('玩法说明（v0.29.0：文案与数据表同源 · 每页排版不溢
     const listed = shops.flatMap(s => s.kinds.flatMap(k => k.items.map(it => ({ shop: s.id, kind: k.kind, id: it.id, price: it.price }))));
     ok(listed.length === sold.length && sold.every(g => listed.some(l => l.shop === g.shop && l.kind === g.kind && l.id === g.id && l.price === g.price)), `商店价目与 SHOPS 逐件一致（共 ${sold.length} 件装备）`);
     ok(shops.every(s => [...CHANGAN_NPCS, ...HUAGUO_NPCS].some(n => n.shop === s.id && n.name === s.npc)), '价目页的店主名与世界里挂 shop 的 NPC 一致');
-    const t = textOf(pageOf('equip', '商店价目'));
-    ok(sold.every(g => t.includes(`${g.id} ${g.price}`)) && shops.every(s => t.includes(s.npc) && t.includes(s.where)), '价目页文案逐件写出「名称 价格」及店铺所在与店主');
+    const t = s => textOf(pageOf('equip', s.starter ? '新手行头' : '商店价目'));   // 新手行头店单独成页（v0.35.0）
+    ok(shops.every(s => s.kinds.every(k => k.items.every(it => t(s).includes(`${it.id} ${it.price}`))) && t(s).includes(s.npc) && t(s).includes(s.where)),
+      '价目页 / 新手行头页文案逐件写出「名称 价格」及店铺所在与店主');
   }
   { // 打怪掉落：掉落表里每条装备掉落恰好列一次，概率一致
     const zones = guideGearDrops();
@@ -3029,6 +3033,99 @@ section('8× 超精细网格（v0.34）：人物 192×416 / 宠物 192×256 / �
   ok(titleSrc.includes('PS = 0.4375'), '选人立绘 PS 0.4375（显示尺寸与 2× / 4× 版一致）');
   ok(gameSrc.includes('paintShenLong8x(), 144, 208'), '神龙 8× 精灵接入 buildSprites');
   ok(gameSrc.includes('NPC_SPR_CACHE') && gameSrc.includes('function npcSkinSprites'), 'NPC 换装精灵全局共享缓存（8× 画布不随地图重复）');
+}
+
+/* ================= v0.35.0 东市武器铺 ================= */
+import { npcsOfMap } from '../src/core/world.js';
+section('东市武器铺（v0.35.0）：新手四件套一站买齐');
+{
+  const shop = SHOPS.weapon;
+  const starter = guideShopGear().find(s => s.starter);
+  const pageOfGuide = (tab, title) => GUIDE_PAGES.find(p => p.tab === tab && p.title === title);
+  const textOfGuide = p => p.blocks.map(b => b.h || b.t || (b.row ? b.row.map(c => c[0]).join(' ') : '')).filter(s => s).join('\n');
+  ok(!!shop && shop.name.includes('霍大枪') && !!starter && starter.id === 'weapon' && starter.npc === '武器铺·霍大枪', '武器铺注册在案，店主霍大枪在长安东市开店');
+  // equipGear 按装备表价扣钱，货架价必须等于表价；四件套与铁匠铺同价，佩饰与杂货铺同价
+  const twins = [...SHOPS.smith.goods, ...SHOPS.grocery.goods];
+  ok(shop.goods.every(g => {
+    const table = GEAR_KINDS[g.kind] && GEAR_KINDS[g.kind].table[g.id];
+    const twin = twins.find(x => x.kind === g.kind && x.id === g.id);
+    return table && table.price === g.price && twin && twin.price === g.price;
+  }), '武器铺每件货都与装备表同价，且与铁匠铺 / 杂货铺同价');
+  ok(starter.suit.length === 4 && starter.suitCost === START_GOLD, `新手四件套 ${starter.suit.map(it => it.id).join(' + ')} = ${starter.suitCost} 文，恰为开局银两 ${START_GOLD} 文`);
+  // 实买：新角色花光开局银两正好买齐四件，且每件都穿上了
+  const newbie = makeHeroState('新人');
+  const bought = shop.goods.filter(g => g.kind !== 'trinket').map(g => buyItem(newbie, 'weapon', g.id));
+  ok(bought.every(r => r.ok) && newbie.gold === 0 && newbie.gear.weapon === '铁剑' && newbie.gear.helmet === '粗布头巾'
+    && newbie.gear.armor === '粗布长衫' && newbie.gear.boots === '草鞋', '新角色开局银两正好买齐四件（铁剑 / 粗布头巾 / 粗布长衫 / 草鞋），买到即穿');
+  ok(buyItem(newbie, 'weapon', '平安符').ok === false, '买齐四件后一文不剩，平安符要攒了钱再来');
+  const page = GUIDE_PAGES.find(p => p.tab === 'equip' && p.title === '新手行头');
+  ok(!!page && page.blocks.some(b => b.t && b.t.includes(`开局有 ${START_GOLD} 文`) && b.t.includes(`四件共 ${START_GOLD} 文，刚好买齐`)), '「新手行头」页的开局银两与四件合计价都从数据派生');
+  ok(textOfGuide(pageOfGuide('equip', '怎么获取')).includes('后四页：新手行头 · 商店价目 · 打怪掉落 · 锻造与规则'), '装备总览页的翻页提示点出「新手行头」');
+}
+{
+  // 建筑与店主落位：店在东市第三排东侧，门前可站、可寻路抵达，不与既有建筑 / 邻近 NPC 挤在一起
+  const ca = buildWorld('changan');
+  const b = BUILDINGS.find(x => x.id === 'weapon');
+  const npc = ca.npcs.find(n => n.shop === 'weapon');
+  ok(!!b && b.bx === 90 && b.by === 27 && b.bw === 6 && b.bh === 4 && b.sign === '武器铺', '武器铺落在东市第三排东侧（x90–95，y27–30），挂「武器铺」匾');
+  ok(!!npc && npc.skin === 'guard' && !isBlocked(ca, Math.floor(npc.x / TILE), Math.floor(npc.y / TILE)), '店主霍大枪站在店门前石街上，站位可通行');
+  const door = { x: (b.bx + b.bw / 2) * TILE, y: (b.by + b.bh) * TILE + TILE / 2 };
+  ok(!isBlocked(ca, Math.floor(door.x / TILE), Math.floor(door.y / TILE))
+    && !(Math.floor(npc.x / TILE) === Math.floor(door.x / TILE) && Math.floor(npc.y / TILE) === Math.floor(door.y / TILE)), '店门正前方一格可站立且未被店主占住');
+  const toShop = pathToBuilding(ca, b, ca.spawn.x, ca.spawn.y), toNpc = pathToNpc(ca, npc, ca.spawn.x, ca.spawn.y);
+  ok(!!toShop && toShop.path.every(p => canStandAt(ca, p.x, p.y)) && !!toNpc && toNpc.path.every(p => canStandAt(ca, p.x, p.y)), '从出生点可寻路走到武器铺门前与霍大枪身边');
+  ok(!ca.npcs.some(n => n !== npc && Math.hypot(n.x - npc.x, n.y - npc.y) < 2.5 * TILE), '店主与邻近 NPC（师门传送仙等）相隔 2.5 格以上');
+  ok(!BUILDINGS.some(o => o.id !== 'weapon' && b.bx < o.bx + o.bw && o.bx < b.bx + b.bw && b.by < o.by + o.bh && o.by < b.by + b.bh), '武器铺与既有建筑不重叠');
+  ok(!ca.decors.some(d => d.x >= b.bx && d.x < b.bx + b.bw && d.y >= b.by && d.y < b.by + b.bh), '武器铺 footprint 内没有货摊 / 告示等装饰压着');
+}
+
+/* ================= v0.36.0 舆图要人标注 ================= */
+import {
+  ATLAS_MARK_BTN, ATLAS_LEGEND, ATLAS_LEGEND_CAP, ATLAS_PIN, ATLAS_PIN_COLORS,
+  keyNpcsOf, atlasLegendRect, atlasLegendRowRect, atlasNpcPins, atlasNpcHit, npcTagKind,
+} from '../src/core/atlas.js';
+section('舆图要人标注（v0.36.0）：标签 / 图钉 / 名录 / 开关');
+{
+  const counts = ATLAS_NODES.map(n => [n.id, keyNpcsOf(npcsOfMap(n.id)).length]);
+  const all = ATLAS_NODES.flatMap(n => npcsOfMap(n.id));
+  ok(npcsOfMap('east').length === 0 && all.length === CHANGAN_NPCS.length + 14, 'npcsOfMap 取到各地数据表（东郊野外无 NPC）');
+  ok(all.every(n => !n.tag || (Array.from(n.tag).length <= 5 && n.dialog)), '要人标签不长于 5 字，且要人都有台词');
+  ok(all.filter(n => n.shop || n.travel || n.sectGate || n.towerGate || n.boss || n.inn || n.bank || n.pawn).every(n => n.tag), '开店 / 传送 / 师门 / 雁塔 / BOSS / 客栈钱庄当铺的 NPC 都带要人标签');
+  ok(counts.every(([, n]) => n <= ATLAS_LEGEND_CAP), `各地要人数不超过名录容量 ${ATLAS_LEGEND_CAP}（${counts.map(([id, n]) => id + ' ' + n).join('，')}）`);
+  ok(counts.find(c => c[0] === 'changan')[1] === 14 && counts.find(c => c[0] === 'east')[1] === 0, '长安 14 位要人（含武器铺），东郊野外无要人');
+  // 图钉：都在缩略图内、互不重叠、离真实位置不远；点钉能找回对应的要人
+  for (const n of ATLAS_NODES) {
+    const npcs = npcsOfMap(n.id), pins = atlasNpcPins(n, npcs);
+    const inside = pins.every(p => p.x - p.w / 2 >= n.tx && p.x + p.w / 2 <= n.tx + n.tw && p.y - p.h / 2 >= n.ty && p.y + p.h / 2 <= n.ty + n.th);
+    const sep = pins.every((p, i) => pins.every((q, j) => i <= j || Math.abs(p.x - q.x) >= p.w + 1 - 1e-6 || Math.abs(p.y - q.y) >= p.h + 1 - 1e-6));
+    const hit = pins.every(p => { const h = atlasNpcHit(n, npcs, { x: p.x, y: p.y }); return h && h.index === p.index && h.npc === p.npc; });
+    const near = pins.every(p => Math.hypot(p.x - (n.tx + p.npc.x / n.mapW * n.tw), p.y - (n.ty + p.npc.y / n.mapH * n.th)) <= 4 * (ATLAS_PIN + 1) + 1e-6);
+    ok(pins.length === keyNpcsOf(npcs).length && inside && sep && hit && near, `${n.name}：${pins.length} 枚图钉都在缩略图内、互不重叠、离真实位置不远，点钉命中`);
+  }
+  ok(atlasNpcHit(ATLAS_NODES[0], npcsOfMap('changan'), { x: 400, y: 70 }) === null && atlasNpcHit(ATLAS_NODES[0], npcsOfMap('changan'), null) === null, '点在图钉之外 / 没有坐标时不命中');
+  // 名录版式：右侧空列，开关在上；不压节点卡片、不压底部速查框、不出面板
+  const cards = ATLAS_NODES.map(atlasCard);
+  const bottomBox = { x: WORLD_MAP_BOX.x + 14, y: WORLD_MAP_BOX.y + 242, w: WORLD_MAP_BOX.w - 28, h: WORLD_MAP_BOX.h - 254 };
+  const within = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+  const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const full = atlasLegendRect(ATLAS_LEGEND_CAP);
+  ok(within(ATLAS_MARK_BTN, WORLD_MAP_BOX) && within(full, WORLD_MAP_BOX) && full.y >= ATLAS_MARK_BTN.y + ATLAS_MARK_BTN.h, '开关与满员名录都在舆图面板内，开关在名录上方');
+  ok(!overlap(ATLAS_MARK_BTN, bottomBox) && !overlap(full, bottomBox), '开关与名录都不压底部「城门 · 渡口指引」');
+  ok(cards.every(c => !overlap(ATLAS_MARK_BTN, c) && !overlap(full, c)) && ATLAS_MARK_BTN.x >= Math.max(...cards.map(c => c.x + c.w)), '开关与名录排在最右一张卡片右侧的空列，不压五张节点卡片');
+  const rows = Array.from({ length: ATLAS_LEGEND_CAP }, (_, i) => atlasLegendRowRect(i));
+  ok(rows.every((r, i) => within(r, full) && (i === 0 || r.y >= rows[i - 1].y + rows[i - 1].h - 1e-6)) && rows[0].y >= ATLAS_LEGEND.y + ATLAS_LEGEND.header, '名录每一行的热区都在框内且逐行不重叠');
+  ok(atlasLegendRect(0).h < atlasLegendRect(5).h && atlasLegendRect(99).h === full.h, '名录外框按要人数伸缩，最多到容量为止');
+  ok(Object.values(ATLAS_PIN_COLORS).every(c => /^#[0-9a-f]{6}$/i.test(c)) && all.filter(n => n.tag).every(n => ATLAS_PIN_COLORS[npcTagKind(n)]), '图钉配色齐全，每位要人都能归到一类');
+}
+{
+  const mainSrc = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  const uiSrc = readFileSync(new URL('../src/render/ui.js', import.meta.url), 'utf8');
+  ok(mainSrc.includes('if (G.worldMap) { handleWorldMapClick(p); return; }') && mainSrc.includes('G.npcMark = !G.npcMark;') && mainSrc.includes('saveOpts();'), 'main.js 接入：舆图点击分流 → 点开关不关图并写入界面偏好');
+  ok(mainSrc.includes("applyPath(pathToNpc(world, n, hero.x, hero.y), { kind: 'npc', name: n.name })") && mainSrc.includes('G.pendingTalk = n;'), 'main.js 接入：点名录 / 图钉 → 寻路到要人身边并交谈');
+  ok(mainSrc.includes('G.npcMark = loadOpts().npcMark !== false;') && mainSrc.includes("'dahua3pixel_opts_v1'") && mainSrc.includes("qs.get('npcmark') === '0'"), '标注开关默认开、读独立的界面偏好键持久化，调试参数可关');
+  ok(mainSrc.includes('npcMark: G.npcMark, hoverMap: G.hoverMap') && mainSrc.includes('G.hoverMap = worldMapHover(p);') && mainSrc.includes('selHover || G.hoverMap) ?'), '舆图绘制拿到开关与悬停状态；手型只在开关 / 名录 / 图钉上亮');
+  ok(uiSrc.includes("'要人标注：开'") && uiSrc.includes("'要人名录'") && uiSrc.includes('drawPinNumber(ctx, p.index + 1, x, y') && uiSrc.includes('atlasLegendRowRect(i)'), 'ui.js 绘制：开关 / 名录 / 编号图钉');
+  ok(GUIDE_PAGES.some(p => p.tab === 'start' && p.blocks.some(b => b.t && b.t.includes('要人名录'))), '上手页写明舆图「要人名录」点谁寻路找谁');
 }
 
 console.log('');

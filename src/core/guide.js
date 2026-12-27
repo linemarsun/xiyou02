@@ -3,7 +3,7 @@
 //       日后改数值，说明自动跟着变。只有操作方式、规则这类叙述性文字手写。
 
 import {
-  MONSTERS, DROP_TABLE, captureRate, CAPTURE_FLOOR, CAPTURE_BLEED, FLEE_RATE, xpNeeded, FEED, INTIMACY_TIERS,
+  MONSTERS, DROP_TABLE, captureRate, CAPTURE_FLOOR, CAPTURE_BLEED, FLEE_RATE, xpNeeded, FEED, INTIMACY_TIERS, START_GOLD,
 } from './battle.js';
 import { SHOPS } from './shop.js';
 import { GEAR_KINDS, FORGE_CAP, forgeCost, equipLoot, makeGear } from './gear.js';
@@ -32,13 +32,19 @@ const NO_LINE_START = '，。、；：）」』】！？…·';
 const CN = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
 const cheng = rate => CN[Math.round(rate * 10)] + '成';
 
-// 逐字换行（measure(text, fs) 返回宽度）
+// 逐字换行（measure(text, fs) 返回宽度）；数字 / 英文串不在中间断开，整串挪到下一行
 export function wrapGuide(text, maxWidth, measure, fs = GUIDE_FS) {
   const lines = [];
   let cur = '';
   for (const ch of String(text || '')) {
     if (ch === '\n') { lines.push(cur); cur = ''; continue; }
-    if (cur && measure(cur + ch, fs) > maxWidth && !NO_LINE_START.includes(ch)) { lines.push(cur); cur = ch; }
+    if (cur && measure(cur + ch, fs) > maxWidth && !NO_LINE_START.includes(ch)) {
+      const token = /[0-9A-Za-z]+$/.exec(cur);
+      if (token && /[0-9A-Za-z]/.test(ch) && cur.length > token[0].length) {
+        lines.push(cur.slice(0, cur.length - token[0].length));
+        cur = cur.slice(cur.length - token[0].length) + ch;
+      } else { lines.push(cur); cur = ch; }
+    }
     else cur += ch;
   }
   if (cur) lines.push(cur);
@@ -79,7 +85,9 @@ export function layoutGuidePage(page, box, measure) {
 /* ---------- 派生数据 ---------- */
 const GEAR_ORDER = ['weapon', 'helmet', 'armor', 'boots', 'trinket'];
 // 出售装备的店铺（按总览顺序）；店主名从世界里挂 shop 的 NPC 取，回归有校验
+// starter：新手行头店（v0.35.0 武器铺）—— 各部位最低一档一站买齐，单独成页；其余店铺进「商店价目」页
 const GEAR_SHOPS = [
+  { id: 'weapon', short: '武器铺', where: '长安东市', starter: true },
   { id: 'smith', short: '铁匠铺', where: '长安东市' },
   { id: 'grocery', short: '杂货铺', where: '长安东市' },
   { id: 'mountain', short: '老猴贩', where: '花果山' },
@@ -102,7 +110,7 @@ const priceText = its => its.map(it => `${it.id} ${it.price}`).join(' · ');
 const cjkLen = s => Array.from(s).reduce((n, ch) => n + (ch.codePointAt(0) < 128 ? 0.55 : 1), 0);
 const kindsText = (npc, labels) => (cjkLen(npc) + cjkLen(labels.join(' / ')) <= 20 ? labels.join(' / ') : labels.join('/'));
 
-// 各店出售的装备（按部位归并）
+// 各店出售的装备（按部位归并）；starter 店另算「新手四件套」（武器 / 头盔 / 铠甲 / 靴子各一件）的合计价，与开局银两对照
 export function guideShopGear() {
   return GEAR_SHOPS.map(s => {
     const byKind = {};
@@ -110,9 +118,11 @@ export function guideShopGear() {
       if (GEAR_KINDS[g.kind]) (byKind[g.kind] = byKind[g.kind] || []).push({ id: g.id, price: g.price });
     }
     const npc = shopNpc(s.id);
+    const suit = ['weapon', 'helmet', 'armor', 'boots'].map(k => (byKind[k] || [])[0]).filter(Boolean);
     return {
       ...s, npc: npc ? npc.name : '',
       kinds: GEAR_ORDER.filter(k => byKind[k]).map(k => ({ kind: k, label: GEAR_KINDS[k].label, items: byKind[k] })),
+      suit, suitCost: suit.reduce((n, it) => n + it.price, 0),
     };
   });
 }
@@ -146,11 +156,20 @@ const CMD_X = [0, 40];        // 通用两列：名目 / 说明
 
 function equipPages() {
   const shops = guideShopGear();
+  const starter = shops.find(s => s.starter) || null;   // 新手行头店（武器铺）；没有就不出这一页
+  const priced = shops.filter(s => !s.starter);          // 进「商店价目」页的店铺
   const drops = guideGearDrops();
   const costs = Array.from({ length: FORGE_CAP }, (_, lv) => forgeCost('weapon', lv));
   // 折银示例：身上已是七星宝剑的主角拾得铁剑 → 走 equipLoot 的折银分支取真实数额
   const richer = { gear: Object.assign(makeGear(), { weapon: '七星宝剑' }) };
   const silver = equipLoot(richer, 'weapon', '铁剑').convert;
+  // 总览行：新手店只报「新手四件套」，免得五个部位全列出来撑破列宽
+  const overviewRow = s => (s.starter
+    ? { row: [[s.where, 'blue'], [`${s.npc}：新手四件套${s.kinds.some(k => k.kind === 'trinket') ? ' · 佩饰' : ''}`]], x: OVERVIEW_X }
+    : { row: [[s.where, 'blue'], [`${s.npc}：${kindsText(s.npc, s.kinds.map(k => k.label))}`]], x: OVERVIEW_X });
+  const suitNames = starter ? starter.suit.map(it => it.id).join('、') : '';
+  const suitVerdict = !starter ? '' : starter.suitCost === START_GOLD ? '刚好买齐'
+    : starter.suitCost < START_GOLD ? '买齐还有余' : '一次买不齐';
   return [
     {
       tab: 'equip', title: '怎么获取',
@@ -158,20 +177,32 @@ function equipPages() {
         { h: '装备五个部位' },
         { t: '武器 / 头盔 / 铠甲 / 靴子 / 佩饰，每个部位只穿一件。买到或拾到的装备会自动穿上，人物外观随之改变。' },
         { h: '途径一 · 商店购买' },
-        ...shops.map(s => ({ row: [[s.where, 'blue'], [`${s.npc}：${kindsText(s.npc, s.kinds.map(k => k.label))}`]], x: OVERVIEW_X })),
+        ...shops.map(overviewRow),
         { t: '走到店主身边交谈即可进店。不清楚店在哪？点击店铺或 NPC，会自动走到门前。', c: 'dim' },
         { h: '途径二 · 打怪掉落' },
         { t: '战斗胜利后怪物有几率掉落装备。拾取时自动与身上同部位比较：更好就免费换上，不如就折半换成银两。' },
         { h: '途径三 · 铁匠锻造' },
         { t: `在铁匠铺花银两，把身上的装备强化到最多 +${FORGE_CAP}。` },
-        { t: '后三页：商店价目 · 打怪掉落 · 锻造与规则', c: 'dim' },
+        { t: `后${starter ? '四' : '三'}页：${[starter && '新手行头', '商店价目', '打怪掉落', '锻造与规则'].filter(Boolean).join(' · ')}`, c: 'dim' },
       ],
     },
+    ...(starter ? [{
+      tab: 'equip', title: '新手行头',
+      blocks: [
+        { t: '新角色身上一件装备也没有，第一站去武器铺。', c: 'dim' },
+        { h: `${starter.short} · ${starter.where}（${starter.npc}）` },
+        ...starter.kinds.map(k => ({ row: [[k.label], [priceText(k.items), 'gold']], x: SHOP_X })),
+        { h: '怎么买' },
+        { t: `开局有 ${START_GOLD} 文。${suitNames}四件共 ${starter.suitCost} 文，${suitVerdict}；佩饰另计。` },
+        { t: '这四件与铁匠铺同价，在武器铺一站买齐，省得跑几家。买到即穿，人物外观随之改变。' },
+        { t: '出城打几场攒了银两，再去铁匠铺换更好的装备。', c: 'dim' },
+      ],
+    }] : []),
     {
       tab: 'equip', title: '商店价目',
       blocks: [
         { t: '单位：文。买到即穿，而且只能买比身上更好的。', c: 'dim' },
-        ...shops.flatMap(s => [
+        ...priced.flatMap(s => [
           { h: `${s.short} · ${s.where}（${s.npc}）` },
           ...s.kinds.map(k => ({ row: [[k.label], [priceText(k.items), 'gold']], x: SHOP_X })),
         ]),
@@ -223,7 +254,7 @@ function buildPages() {
       { h: '行走' },
       { t: 'W A S D 或方向键移动；点击地面自动寻路，再点别处即改道。' },
       { t: '点击 NPC 会自动走过去交谈；已经走近时按 E 也能交谈。' },
-      { t: '点击城门楼或城门洞自动出城；按 M 或点小地图打开天下舆图。' },
+      { t: '点击城门楼或城门洞自动出城；按 M 或点小地图打开天下舆图，右侧「要人名录」点谁就寻路去找谁。' },
       { h: '界面与存档' },
       { t: '底部操作栏：人物 · 技能 · 守护 · 包裹 · 任务 · 系统 · 说明。' },
       { t: `点「系统」立即存档；此外每 ${AUTOSAVE_SEC} 秒自动存档一次，关闭页面也会存档。` },

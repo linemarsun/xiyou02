@@ -44,6 +44,80 @@ export const GATE_GUIDE = [
   { map: 'jiangzhou', dir: '西门', gate: '石桥', to: 'east',   dest: '长安东郊' },
 ];
 
+/* ================= v0.35.0 舆图要人标注 ================= */
+// 节点卡片右侧的空列（x 370–472）：上为「要人标注」开关（常驻），下为当前地图的要人名录（点谁就寻路去找谁）
+export const ATLAS_MARK_BTN = { x: 370, y: 46, w: 102, h: 13 };
+export const ATLAS_LEGEND = { x: 370, y: 62, w: 102, rowPitch: 10.5, header: 18, hint: 12, pad: 3, maxBottom: 260 };
+export const ATLAS_PIN = 9;   // 当前地图的编号图钉边长（含 1px 描边；号码用 3×5 点阵）；其它地图只画 5px 小钉
+
+// 要人：带 tag 的 NPC（开店 / 任务 / 传送 / 客栈钱庄当铺 / 师门 / 雁塔 / BOSS）
+export function keyNpcsOf(npcs) {
+  return (npcs || []).filter(n => n.tag);
+}
+
+// 名录容量：由版式算出（各地要人数不得超过，回归测试把关）
+export const ATLAS_LEGEND_CAP = Math.floor((ATLAS_LEGEND.maxBottom - ATLAS_LEGEND.y - ATLAS_LEGEND.header - ATLAS_LEGEND.hint - ATLAS_LEGEND.pad) / ATLAS_LEGEND.rowPitch);
+
+// 名录外框：按要人数伸缩（无要人时只剩标题与提示行）
+export function atlasLegendRect(n) {
+  const L = ATLAS_LEGEND;
+  return { x: L.x, y: L.y, w: L.w, h: L.header + Math.min(n, ATLAS_LEGEND_CAP) * L.rowPitch + L.hint + L.pad };
+}
+
+// 名录第 i 行的悬停 / 点击热区
+export function atlasLegendRowRect(i) {
+  const L = ATLAS_LEGEND;
+  return { x: L.x + 3, y: L.y + L.header + i * L.rowPitch, w: L.w - 6, h: L.rowPitch };
+}
+
+// 图钉落位：先按 NPC 在地图上的位置映射进缩略图（整颗钉留在图内），与先放的钉子重叠就就近外挪一格
+export function atlasNpcPins(node, npcs) {
+  const half = ATLAS_PIN / 2, step = ATLAS_PIN + 1;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const inside = (x, y) => x - half >= node.tx && x + half <= node.tx + node.tw && y - half >= node.ty && y + half <= node.ty + node.th;
+  // 两钉中心在任一轴上不足 step 即算相撞；留 1e-6 容差，正好相隔 step（留 1px 缝）不算
+  const near = (a, x, y) => Math.abs(a.x - x) < step - 1e-6 && Math.abs(a.y - y) < step - 1e-6;
+  const pins = [];
+  keyNpcsOf(npcs).forEach((npc, index) => {
+    const cx = clamp(node.tx + clamp(npc.x / node.mapW, 0, 1) * node.tw, node.tx + half, node.tx + node.tw - half);
+    const cy = clamp(node.ty + clamp(npc.y / node.mapH, 0, 1) * node.th, node.ty + half, node.ty + node.th - half);
+    let x = cx, y = cy;
+    if (pins.some(p => near(p, x, y))) {
+      // 候选位：按格距一圈圈外扩，离原位近的优先；都排不下就留在原位（允许重叠，不跑出缩略图）
+      const cand = [];
+      for (let r = 1; r <= 5; r++) {
+        for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) === r) cand.push({ x: cx + dx * step, y: cy + dy * step });
+        }
+      }
+      cand.sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+      const pick = cand.find(c => inside(c.x, c.y) && !pins.some(p => near(p, c.x, c.y)));
+      if (pick) { x = pick.x; y = pick.y; }
+    }
+    pins.push({ npc, index, x, y, w: ATLAS_PIN, h: ATLAS_PIN });
+  });
+  return pins;
+}
+
+// 命中检测：点在图钉上（外扩 1px 便于点中）→ 该钉 { npc, index, x, y }；否则 null
+export function atlasNpcHit(node, npcs, p) {
+  if (!node || !p) return null;
+  return atlasNpcPins(node, npcs).find(q => Math.abs(p.x - q.x) <= q.w / 2 + 1 && Math.abs(p.y - q.y) <= q.h / 2 + 1) || null;
+}
+
+// 图钉配色类别（按 NPC 的功能字段）
+export function npcTagKind(npc) {
+  if (npc.boss) return 'boss';
+  if (npc.quest) return 'quest';
+  if (npc.travel) return 'travel';
+  if (npc.shop) return 'shop';
+  if (npc.inn || npc.bank || npc.pawn) return 'service';
+  return 'gate';
+}
+export const ATLAS_PIN_COLORS = {
+  shop: '#f4df9a', quest: '#9ad86a', travel: '#8cc8e8', service: '#e8a8c8', gate: '#c0a0e8', boss: '#e86058',
+};
+
 // 小地图 / 天下舆图按钮（HUD 点击热区，main.js 命中检测与 ui.js 绘制共用）
 export function minimapRect(world) {
   const mW = Math.round(world.w * 0.75), mH = Math.round(world.h * 0.75);
